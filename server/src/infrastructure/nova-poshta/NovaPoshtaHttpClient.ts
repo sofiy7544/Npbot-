@@ -15,6 +15,7 @@ import type {
   NovaPoshtaClient,
   NpCity,
   NpWarehouse,
+  WarehouseKind,
   CreateTtnInput,
   CreateTtnOutput,
 } from "../../application/ports/nova-poshta.js";
@@ -22,7 +23,7 @@ import type { NpCacheRepository, FailedRequestRepository } from "../../applicati
 import { type Result, ok, err, AppError, isRetryable } from "../../shared/result.js";
 import { makeLogger } from "../../shared/logger.js";
 import { loadConfig, type AppConfig } from "../../shared/config.js";
-import { isMockMode, mockFindCity, mockFindWarehouse, mockCreateTtn, mockTestApiKey } from "./np-mock.js";
+import { isMockMode, mockFindCity, mockFindWarehouse, mockCreateTtn, mockTestApiKey, mockSearchCities, mockListWarehouses } from "./np-mock.js";
 
 const log = makeLogger("np-client");
 
@@ -107,6 +108,59 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     return ok(result);
   }
 
+  async searchCities(query: string, limit = 10): Promise<Result<NpCity[]>> {
+    const q = query.trim();
+    if (q.length < 2) return ok([]);
+    if (isMockMode()) return ok(mockSearchCities(q, limit).map((c) => this.mapMockCity(c)));
+
+    const args = { q: q.toLowerCase(), limit };
+    const cacheKey = this.hash("searchCities", args);
+    const cached = await this.cache.get(cacheKey).catch(() => null);
+    if (cached) return ok(cached as NpCity[]);
+
+    const r = await this.call<{ Ref: string; Description: string; DescriptionRu: string; Area: string; AreaDescription: string }>(
+      "Address",
+      "getCities",
+      { FindByString: q, Limit: String(limit) },
+    );
+    if (!r.ok) return err(r.error);
+    const result: NpCity[] = r.value.data.map((c) => ({
+      ref: c.Ref, description: c.Description, descriptionRu: c.DescriptionRu, area: c.AreaDescription ?? "", areaRef: c.Area,
+    }));
+    await this.cache.set(cacheKey, "searchCities", args, result, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+    return ok(result);
+  }
+
+  async listWarehouses(opts: { cityRef: string; kind: WarehouseKind; query?: string; limit?: number }): Promise<Result<NpWarehouse[]>> {
+    const limit = opts.limit ?? 50;
+    const isPostomat = opts.kind === "postomat";
+    if (isMockMode()) {
+      return ok(mockListWarehouses({ cityRef: opts.cityRef, type: opts.kind, query: opts.query, limit })
+        .map((m) => this.mapMockWarehouse(m, { cityRef: opts.cityRef, isPostomat })));
+    }
+
+    // Весь список міста кешуємо, фільтр — у пам'яті (НП не шукає за довільним текстом надійно).
+    const args = { cityRef: opts.cityRef, kind: opts.kind };
+    const cacheKey = this.hash("listWarehouses", args);
+    let all = (await this.cache.get(cacheKey).catch(() => null)) as NpWarehouse[] | null;
+    if (!all) {
+      const r = await this.call<{ Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string }>(
+        "Address",
+        "getWarehouses",
+        { CityRef: opts.cityRef, TypeOfWarehouseRef: isPostomat ? POSTOMAT_TYPE_REF : BRANCH_TYPE_REF, Limit: "1000" },
+      );
+      if (!r.ok) return err(r.error);
+      all = r.value.data.map((w) => ({
+        ref: w.Ref, number: w.Number, description: w.Description, shortAddress: w.ShortAddress,
+        cityRef: w.CityRef, typeOfWarehouseRef: w.TypeOfWarehouse, isPostomat,
+      }));
+      all.sort((a, b) => Number(a.number) - Number(b.number));
+      await this.cache.set(cacheKey, "listWarehouses", args, all, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+    }
+    const q = (opts.query ?? "").toLowerCase().trim().replace(/^№/, "");
+    return ok(all.filter((w) => !q || w.number.startsWith(q) || w.description.toLowerCase().includes(q)).slice(0, limit));
+  }
+
   async findWarehouse(opts: { cityRef: string; number: string; isPostomat: boolean }): Promise<Result<NpWarehouse | null>> {
     if (isMockMode()) {
       const m = await mockFindWarehouse({ cityRef: opts.cityRef, number: opts.number, type: opts.isPostomat ? "postomat" : "branch" });
@@ -180,7 +234,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     const lastName = parts[0] ?? "Клієнт";
     const firstName = parts.length > 1 ? parts.slice(1).join(" ") : "Клієнт";
 
-    const props = {
+    const props: Record<string, unknown> = {
       PayerType: input.payerType,
       PaymentMethod: input.paymentMethod,
       DateTime: new Date().toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric" }),
@@ -205,6 +259,18 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       RecipientType: "PrivatePerson",
     };
 
+    // Кур'єр до дверей без Ref адреси: НП приймає текстову адресу при NewAddress=1.
+    if (!input.warehouseRecipientRef && input.courierAddress) {
+      props.RecipientAddressName = input.courierAddress.slice(0, 150);
+    }
+
+    // Накладений платіж: НП збирає гроші з отримувача і повертає відправнику.
+    if (input.codAmount && input.codAmount > 0) {
+      props.BackwardDeliveryData = [
+        { PayerType: "Recipient", CargoType: "Money", RedeliveryString: String(Math.round(input.codAmount)) },
+      ];
+    }
+
     const r = await this.call<{ Ref: string; CostOnSite: number; EstimatedDeliveryDate: string; IntDocNumber: string }>(
       "InternetDocument",
       "save",
@@ -225,7 +291,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
 
   async trackTtn(ttn: string, phone: string): Promise<Result<{ status: string; statusCode: string; warehouseRecipient: string | null }>> {
     if (isMockMode()) {
-      return ok({ status: "Прибуло у відділення", statusCode: "9", warehouseRecipient: null });
+      return ok({ status: "Прибув у відділення", statusCode: "7", warehouseRecipient: null });
     }
     const r = await this.call<{ Status: string; StatusCode: string; WarehouseRecipient: string }>(
       "TrackingDocument",

@@ -1,0 +1,196 @@
+/**
+ * HTTP surface of the hub:
+ *
+ *   GET  /health                         Postgres + Redis probe (Railway healthcheck)
+ *   POST /api/orders                     order from the site (docs/order-api.js)
+ *   POST /api/tg/order                   same, legacy payload of docs/premium-patch.js
+ *   GET  /api/np/cities?q=               NP city autocomplete for checkout
+ *   GET  /api/np/warehouses?cityRef=&type=branch|postomat&q=
+ *   /api/crm/*                           CRM API (Bearer ADMIN_API_TOKEN) — see crm-routes.ts
+ *   GET  /crm                            CRM web UI (server/public/crm)
+ */
+import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import { readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import type { PrismaClient } from "@prisma/client";
+import type { Redis } from "ioredis";
+import type { AppConfig } from "../../shared/config.js";
+import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
+import type { OrderService } from "../../application/use-cases/orders/OrderService.js";
+import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
+import type { SyncOrderStatusesUseCase } from "../../application/use-cases/orders/SyncOrderStatusesUseCase.js";
+import { OrderBodySchema, siteOrderToInput } from "./site-order.js";
+import { registerCrmRoutes } from "./crm-routes.js";
+import { makeLogger } from "../../shared/logger.js";
+
+const log = makeLogger("http");
+
+export type HttpDeps = {
+  cfg: AppConfig;
+  prisma: PrismaClient;
+  redis: Redis;
+  np: NovaPoshtaClient;
+  orders: OrderService;
+  createTtn: CreateTtnForOrderUseCase;
+  sync: SyncOrderStatusesUseCase;
+};
+
+/** server/public — works from src/ (tsx) and dist/ (node) alike. */
+const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../public");
+const CRM_FILES: Record<string, string> = {
+  "app.js": "application/javascript; charset=utf-8",
+  "app.css": "text/css; charset=utf-8",
+};
+
+async function probe(fn: () => Promise<unknown>, ms = 2000): Promise<{ ok: boolean; error?: string }> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      fn(),
+      new Promise((_, rej) => {
+        timer = setTimeout(() => rej(new Error(`timeout ${ms}ms`)), ms);
+      }),
+    ]);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> {
+  const { cfg } = deps;
+  const app = Fastify({ logger: false, trustProxy: true, bodyLimit: 256 * 1024 });
+
+  // BigInt ids і Prisma Decimal → JSON
+  app.setReplySerializer((payload) =>
+    JSON.stringify(payload, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
+  );
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+      },
+    },
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  });
+
+  const devOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true); // curl, same-origin
+      if (cfg.SITE_ORIGINS.includes(origin)) return cb(null, true);
+      if (cfg.NODE_ENV !== "production" && devOrigin.test(origin)) return cb(null, true);
+      cb(null, false);
+    },
+    methods: ["GET", "POST", "PATCH"],
+  });
+
+  await app.register(rateLimit, { global: false });
+
+  app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
+    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+    if (status >= 500) log.error({ err: error.stack, url: req.url }, "http.error");
+    reply.code(status).send({ ok: false, error: status >= 500 ? "Внутрішня помилка сервера" : error.message });
+  });
+
+  // ── Health ─────────────────────────────────────────────────
+  const startedAt = Date.now();
+  app.get("/", async () => ({ status: "alive", uptimeSec: Math.round((Date.now() - startedAt) / 1000) }));
+  app.get("/health", async (_req, reply) => {
+    const [db, redis] = await Promise.all([
+      probe(() => deps.prisma.$queryRaw`SELECT 1`),
+      probe(() => deps.redis.ping()),
+    ]);
+    const healthy = db.ok && redis.ok;
+    reply.code(healthy ? 200 : 503);
+    return { status: healthy ? "ok" : "degraded", uptimeSec: Math.round((Date.now() - startedAt) / 1000), checks: { postgres: db, redis } };
+  });
+
+  // ── Orders from the site ───────────────────────────────────
+  const orderRoute = {
+    config: { rateLimit: { max: cfg.ORDER_RATE_LIMIT_PER_MIN, timeWindow: "1 minute" } },
+  };
+  const acceptOrder = async (body: unknown, actor: string) => {
+    const parsed = OrderBodySchema.safeParse(body);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      return { code: 400, body: { ok: false, error: `Невірні дані замовлення: ${first?.path.join(".")} — ${first?.message}` } };
+    }
+    if (parsed.data.website) {
+      log.warn({ actor }, "order.honeypot");
+      return { code: 200, body: { ok: true } }; // бот — мовчки ігноруємо
+    }
+    const r = await deps.orders.create(siteOrderToInput(parsed.data), actor);
+    if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
+    return { code: r.value.created ? 201 : 200, body: { ok: true, number: r.value.order.number, duplicate: !r.value.created } };
+  };
+
+  app.post("/api/orders", orderRoute, async (req, reply) => {
+    const r = await acceptOrder(req.body, "site");
+    return reply.code(r.code).send(r.body);
+  });
+  app.post("/api/tg/order", orderRoute, async (req, reply) => {
+    const r = await acceptOrder(req.body, "site-legacy");
+    return reply.code(r.code).send(r.body);
+  });
+
+  // ── Nova Poshta lookups for checkout ───────────────────────
+  const npRoute = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } };
+  app.get("/api/np/cities", npRoute, async (req, reply) => {
+    const q = z.object({ q: z.string().trim().max(60).default("") }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ ok: false, error: "q" });
+    const r = await deps.np.searchCities(q.data.q, 10);
+    if (!r.ok) return reply.code(502).send({ ok: false, error: "Нова Пошта не відповідає, спробуйте ще раз" });
+    return { ok: true, items: r.value.map((c) => ({ ref: c.ref, name: c.description, area: c.area })) };
+  });
+  app.get("/api/np/warehouses", npRoute, async (req, reply) => {
+    const q = z
+      .object({
+        cityRef: z.string().trim().min(8).max(64),
+        type: z.enum(["branch", "postomat"]).default("branch"),
+        q: z.string().trim().max(60).optional(),
+      })
+      .safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ ok: false, error: "cityRef/type" });
+    const r = await deps.np.listWarehouses({ cityRef: q.data.cityRef, kind: q.data.type, query: q.data.q, limit: 50 });
+    if (!r.ok) return reply.code(502).send({ ok: false, error: "Нова Пошта не відповідає, спробуйте ще раз" });
+    return {
+      ok: true,
+      items: r.value.map((w) => ({ ref: w.ref, number: w.number, name: w.description, address: w.shortAddress })),
+    };
+  });
+
+  // ── CRM ────────────────────────────────────────────────────
+  await registerCrmRoutes(app, deps);
+
+  const sendCrmFile = async (name: string, type: string, reply: import("fastify").FastifyReply) => {
+    const body = await readFile(join(PUBLIC_DIR, "crm", name));
+    return reply.header("content-type", type).header("cache-control", "no-cache").send(body);
+  };
+  app.get("/crm", async (_req, reply) => sendCrmFile("index.html", "text/html; charset=utf-8", reply));
+  app.get("/crm/:file", async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    const type = CRM_FILES[file];
+    if (!type) return reply.code(404).send({ ok: false, error: "not found" });
+    return sendCrmFile(file, type, reply);
+  });
+
+  return app;
+}
+
+export async function startHttpServer(app: FastifyInstance, host: string, port: number): Promise<void> {
+  await app.listen({ host, port });
+  log.info({ host, port }, "http.listening");
+}

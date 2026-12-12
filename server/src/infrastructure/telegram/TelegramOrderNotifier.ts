@@ -1,0 +1,96 @@
+/**
+ * Дублює замовлення в одну або кілька Telegram-груп (ORDER_NOTIFY_CHAT_IDS).
+ * Кожен чат — окрема спроба: збій в одній групі не заважає іншим і не ламає замовлення.
+ */
+import { InlineKeyboard, type Api } from "grammy";
+import type { Order } from "@prisma/client";
+import type { OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
+import { makeLogger } from "../../shared/logger.js";
+
+const log = makeLogger("tg.notify");
+
+const esc = (s: unknown) =>
+  String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const uah = (n: number) => `${n.toLocaleString("uk-UA")} ₴`;
+
+const DELIVERY_LABEL: Record<string, string> = {
+  NP_BRANCH: "НП · відділення",
+  NP_POSTOMAT: "НП · поштомат",
+  NP_COURIER: "НП · кур'єр",
+};
+const PAYMENT_LABEL: Record<string, string> = {
+  COD: "Накладений платіж",
+  PREPAID: "Передоплата",
+  ONLINE: "Онлайн-оплата",
+};
+const SOURCE_LABEL: Record<string, string> = {
+  SITE: "сайт",
+  TELEGRAM: "Telegram",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook",
+  THREADS: "Threads",
+  MANUAL: "вручну",
+};
+
+export function renderNewOrder(o: OrderWithItems): string {
+  const lines: string[] = [];
+  lines.push(`🛒 <b>Нове замовлення ${esc(o.number)}</b> · ${esc(SOURCE_LABEL[o.source] ?? o.source)}`);
+  lines.push("");
+  for (const it of o.items) {
+    const color = it.color ? ` · ${esc(it.color)}` : "";
+    lines.push(`• ${esc(it.name)}${color} × ${it.qty} — ${uah(it.unitPrice * it.qty)}`);
+  }
+  lines.push("");
+  if (o.discount) lines.push(`Знижка: −${uah(o.discount)}`);
+  if (o.shippingCost) lines.push(`Доставка: ${uah(o.shippingCost)}`);
+  if (o.codFee) lines.push(`Комісія наложки: ${uah(o.codFee)}`);
+  lines.push(`<b>Разом: ${uah(o.total)}</b>`);
+  lines.push(`💳 ${esc(PAYMENT_LABEL[o.paymentType] ?? o.paymentType)}${o.paymentMethod ? ` (${esc(o.paymentMethod)})` : ""}`);
+  lines.push("");
+  lines.push(`👤 ${esc(o.lastName)} ${esc(o.firstName)}`);
+  lines.push(`📞 ${esc(o.phone)}`);
+  if (o.email) lines.push(`✉️ ${esc(o.email)}`);
+  const place =
+    o.deliveryType === "NP_COURIER"
+      ? esc(o.courierAddress ?? o.warehouseText ?? "—")
+      : o.warehouseNumber
+        ? `№${esc(o.warehouseNumber)}${o.warehouseText ? ` — ${esc(o.warehouseText)}` : ""}`
+        : esc(o.warehouseText ?? "—");
+  lines.push(`🚚 ${esc(DELIVERY_LABEL[o.deliveryType] ?? o.deliveryType)}: ${esc(o.cityName)}, ${place}`);
+  if (o.comment) lines.push(`💬 ${esc(o.comment)}`);
+  return lines.join("\n");
+}
+
+export class TelegramOrderNotifier implements OrderNotifier {
+  constructor(
+    private readonly api: Api,
+    private readonly chatIds: readonly number[],
+    private readonly crmUrl: string,
+  ) {}
+
+  async orderCreated(order: OrderWithItems): Promise<void> {
+    const kb = new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
+    if (/^https:\/\//.test(this.crmUrl)) kb.url("Відкрити в CRM", `${this.crmUrl}/crm#order-${order.id}`);
+    await this.broadcast(renderNewOrder(order), kb);
+  }
+
+  async orderUpdate(order: Order, text: string): Promise<void> {
+    await this.broadcast(`<b>${esc(order.number)}</b> · ${esc(order.lastName)} ${esc(order.firstName)}\n${text}`);
+  }
+
+  private async broadcast(text: string, kb?: InlineKeyboard): Promise<void> {
+    await Promise.all(
+      this.chatIds.map(async (chatId) => {
+        try {
+          await this.api.sendMessage(chatId, text, {
+            parse_mode: "HTML",
+            link_preview_options: { is_disabled: true },
+            ...(kb ? { reply_markup: kb } : {}),
+          });
+        } catch (e) {
+          log.warn({ chatId, err: String(e) }, "notify.failed");
+        }
+      }),
+    );
+  }
+}

@@ -27,6 +27,12 @@ import { NpRawFetcherHttp } from "./infrastructure/nova-poshta/NpRawFetcherHttp.
 import { IngestMessageUseCase } from "./application/use-cases/IngestMessageUseCase.js";
 import { CreateTtnUseCase } from "./application/use-cases/CreateTtnUseCase.js";
 import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehousesUseCase.js";
+import { OrderService } from "./application/use-cases/orders/OrderService.js";
+import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
+import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
+import { noopNotifier, type OrderNotifier } from "./application/ports/notifier.js";
+import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
+import { Api } from "grammy";
 
 export type AppContainer = ReturnType<typeof buildContainer> extends Promise<infer T> ? T : never;
 
@@ -56,6 +62,16 @@ export async function buildContainer() {
   const createTtnUseCase = new CreateTtnUseCase(draftRepo, shipmentRepo, customerRepo, failedRepo, np);
   const syncWarehousesUseCase = new SyncNpWarehousesUseCase(prisma, npRawFetcher);
 
+  // ── Orders / CRM ──────────────────────────────────────────
+  // Сповіщення працюють за наявності токена, навіть якщо сам бот (polling) вимкнено.
+  const notifier: OrderNotifier =
+    config.TG_BOT_TOKEN && config.ORDER_NOTIFY_CHAT_IDS.length
+      ? new TelegramOrderNotifier(new Api(config.TG_BOT_TOKEN), config.ORDER_NOTIFY_CHAT_IDS, config.PUBLIC_URL.replace(/\/$/, ""))
+      : noopNotifier;
+  const orderService = new OrderService(prisma, notifier, config.ORDER_NUMBER_PREFIX);
+  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, notifier, config);
+  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, notifier);
+
   return {
     config,
     prisma,
@@ -75,5 +91,9 @@ export async function buildContainer() {
     ingestMessageUseCase,
     createTtnUseCase,
     syncWarehousesUseCase,
+    notifier,
+    orderService,
+    createTtnForOrder,
+    syncOrderStatuses,
   } as const;
 }

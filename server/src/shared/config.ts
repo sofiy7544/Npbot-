@@ -17,7 +17,12 @@ const Schema = z.object({
   LOG_FILE: z.string().default("logs/bot.log"),
 
   // ─── Telegram ─────────────────────────────────────────────
-  TG_BOT_TOKEN: z.string().min(40, "Telegram bot token looks malformed"),
+  // true → бот не запускається (лише HTTP API + CRM). Зручно для локальних тестів.
+  TG_BOT_DISABLED: z
+    .string()
+    .default("")
+    .transform((s) => s.toLowerCase() === "true"),
+  TG_BOT_TOKEN: z.string().default(""),
   TG_WEBHOOK_URL: z.string().url().optional(),       // if set → webhook mode; else long-polling
   TG_WEBHOOK_SECRET: z.string().optional(),
   ALLOWED_CHAT_IDS: z
@@ -88,12 +93,38 @@ const Schema = z.object({
     .transform((s) => s.toLowerCase() !== "false"),
   ADMIN_API_HOST: z.string().default("0.0.0.0"),
   ADMIN_API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-  // Empty = admin API auth disabled (the admin server is not wired up yet).
-  // If you DO set it, it must be strong — a short token is worse than none.
+  // Пароль/токен входу в CRM (/crm) і для /api/crm/*. Порожньо — CRM вимкнена.
+  // Мінімум 16 символів.
   ADMIN_API_TOKEN: z
     .string()
     .default("")
     .refine((s) => s === "" || s.length >= 16, "Set a strong ADMIN_API_TOKEN (≥16 chars) or leave it empty"),
+
+  // ─── Shop / CRM ───────────────────────────────────────────
+  // Домени сайту, яким дозволено слати замовлення (CORS). Через кому.
+  SITE_ORIGINS: z
+    .string()
+    .default("https://stanleybrand.com.ua,https://www.stanleybrand.com.ua")
+    .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean)),
+  // Telegram-групи, куди дублюються нові замовлення. Через кому.
+  ORDER_NOTIFY_CHAT_IDS: z
+    .string()
+    .default("")
+    .transform((s) =>
+      s
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((x) => Number(x))
+        .filter((n) => Number.isFinite(n)),
+    ),
+  ORDER_NUMBER_PREFIX: z.string().default("SB"),
+  // Публічна адреса сервера (для кнопки «Відкрити в CRM» у Telegram), напр. https://hub.example.com
+  PUBLIC_URL: z.string().default(""),
+  // Як часто оновлювати статуси посилок НП (хв). 0 — вимкнено.
+  STATUS_SYNC_MINUTES: z.coerce.number().int().min(0).max(1440).default(30),
+  // Максимум замовлень з однієї IP за хвилину.
+  ORDER_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(10),
 
   // ─── Observability ────────────────────────────────────────
   // Set by the cloud platform (Railway/Render/Fly inject PORT). When present the
@@ -103,13 +134,23 @@ const Schema = z.object({
   METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(9464),
 });
 
+const CheckedSchema = Schema.superRefine((c, ctx) => {
+  if (!c.TG_BOT_DISABLED && c.TG_BOT_TOKEN.length < 40) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["TG_BOT_TOKEN"],
+      message: "Telegram bot token looks malformed (or set TG_BOT_DISABLED=true to run without the bot)",
+    });
+  }
+});
+
 export type AppConfig = Readonly<z.infer<typeof Schema>>;
 
 let cached: AppConfig | null = null;
 
 export function loadConfig(): AppConfig {
   if (cached) return cached;
-  const parsed = Schema.safeParse(process.env);
+  const parsed = CheckedSchema.safeParse(process.env);
   if (!parsed.success) {
     // eslint-disable-next-line no-console
     console.error("\n❌ Config validation failed:\n");

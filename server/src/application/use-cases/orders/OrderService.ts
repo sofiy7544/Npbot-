@@ -1,0 +1,326 @@
+/**
+ * Orders: create (from any channel), read and edit (CRM).
+ *
+ * Channel-agnostic on purpose: the site, the Telegram bot and — in stage 2 — the AI
+ * agent for Instagram / Facebook / Threads all create orders through `create()`.
+ */
+import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma, PrismaClient } from "@prisma/client";
+import { Phone } from "../../../domain/value-objects/Phone.js";
+import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
+import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
+import { type Result, ok, err, AppError } from "../../../shared/result.js";
+import { makeLogger } from "../../../shared/logger.js";
+
+const log = makeLogger("orders");
+
+export type OrderItemInput = {
+  sku: string;
+  name: string;
+  color?: string | null;
+  qty: number;
+  unitPrice: number;
+  weightKg?: number | null;
+};
+
+export type OrderInput = {
+  externalId?: string | null;
+  source: OrderSource;
+  conversationId?: bigint | null;
+
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email?: string | null;
+
+  deliveryType: DeliveryType;
+  cityName: string;
+  cityRef?: string | null;
+  warehouseNumber?: string | null;
+  warehouseRef?: string | null;
+  warehouseText?: string | null;
+  courierAddress?: string | null;
+
+  paymentType: PaymentType;
+  paymentMethod?: string | null;
+
+  items: OrderItemInput[];
+  discount?: number;
+  shippingCost?: number;
+  codFee?: number;
+  /** Суми, які порахував клієнт (сайт). Сервер рахує сам і позначає розбіжність. */
+  declaredSubtotal?: number | null;
+  declaredTotal?: number | null;
+
+  comment?: string | null;
+  lang?: string | null;
+  raw?: unknown;
+};
+
+export type OrderUpdate = Partial<{
+  status: OrderStatus;
+  managerNote: string | null;
+  isPaid: boolean;
+  prepaidAmount: number;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string | null;
+  deliveryType: DeliveryType;
+  cityName: string;
+  cityRef: string | null;
+  warehouseNumber: string | null;
+  warehouseRef: string | null;
+  warehouseText: string | null;
+  courierAddress: string | null;
+  paymentType: PaymentType;
+}>;
+
+/** Статуси, які менеджер може виставити вручну (решту рухає НП). */
+const MANUAL_STATUSES: readonly OrderStatus[] = ["NEW", "CONFIRMED", "CANCELLED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED"];
+
+export class OrderService {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly notifier: OrderNotifier,
+    private readonly numberPrefix: string,
+  ) {}
+
+  /** Створює замовлення. Ідемпотентно за externalId: повтор повертає існуюче (created=false). */
+  async create(input: OrderInput, actor: string): Promise<Result<{ order: OrderWithItems; created: boolean }>> {
+    if (!input.items.length) return err(new AppError("validation.missing_field", "Замовлення без товарів", { field: "items" }));
+
+    if (input.externalId) {
+      const existing = await this.prisma.order.findUnique({ where: { externalId: input.externalId }, include: { items: true } });
+      if (existing) return ok({ order: existing, created: false });
+    }
+
+    const phone = Phone.tryParse(input.phone);
+    const subtotal = input.items.reduce((s, it) => s + it.unitPrice * it.qty, 0);
+    const discount = Math.max(0, Math.round(input.discount ?? 0));
+    const shippingCost = Math.max(0, Math.round(input.shippingCost ?? 0));
+    const codFee = Math.max(0, Math.round(input.codFee ?? 0));
+    const total = Math.max(0, subtotal - discount + shippingCost + codFee);
+
+    const warnings: Record<string, unknown>[] = [];
+    if (!phone) warnings.push({ kind: "phone_invalid", phone: input.phone });
+    if (input.declaredTotal != null && Math.round(input.declaredTotal) !== total) {
+      warnings.push({ kind: "total_mismatch", declared: input.declaredTotal, computed: total });
+    }
+    if (input.items.some((it) => !it.unitPrice)) warnings.push({ kind: "item_without_price" });
+
+    try {
+      const order = await this.prisma.$transaction(async (tx) => {
+        const customer = phone
+          ? await tx.customer.upsert({
+              where: { phone: phone.value },
+              create: {
+                phone: phone.value,
+                email: input.email ?? null,
+                fullName: `${input.lastName} ${input.firstName}`.trim(),
+                cityName: input.cityName,
+                totalOrders: 1,
+                lastOrderAt: new Date(),
+              },
+              update: {
+                totalOrders: { increment: 1 },
+                lastOrderAt: new Date(),
+                cityName: input.cityName,
+                ...(input.email ? { email: input.email } : {}),
+              },
+            })
+          : null;
+
+        const created = await tx.order.create({
+          data: {
+            number: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            externalId: input.externalId ?? null,
+            source: input.source,
+            customerId: customer?.id ?? null,
+            conversationId: input.conversationId ?? null,
+            firstName: input.firstName.trim(),
+            lastName: input.lastName.trim(),
+            phone: phone?.value ?? input.phone.trim(),
+            email: input.email ?? null,
+            deliveryType: input.deliveryType,
+            cityName: input.cityName.trim(),
+            cityRef: input.cityRef ?? null,
+            warehouseNumber: input.warehouseNumber ?? null,
+            warehouseRef: input.warehouseRef ?? null,
+            warehouseText: input.warehouseText ?? null,
+            courierAddress: input.courierAddress ?? null,
+            paymentType: input.paymentType,
+            paymentMethod: input.paymentMethod ?? null,
+            subtotal,
+            discount,
+            shippingCost,
+            codFee,
+            total,
+            comment: input.comment ?? null,
+            lang: input.lang ?? null,
+            rawPayload: (input.raw ?? {}) as Prisma.InputJsonValue,
+            items: {
+              create: input.items.map((it) => ({
+                sku: it.sku,
+                name: it.name,
+                color: it.color ?? null,
+                qty: it.qty,
+                unitPrice: Math.round(it.unitPrice),
+                weightKg: it.weightKg ?? null,
+              })),
+            },
+            events: {
+              create: [
+                { type: "created", actor, payload: { source: input.source } },
+                ...warnings.map((w) => ({ type: "warning", actor: "system", payload: w as Prisma.InputJsonValue })),
+              ],
+            },
+          },
+        });
+        return tx.order.update({
+          where: { id: created.id },
+          data: { number: formatOrderNumber(this.numberPrefix, created.id) },
+          include: { items: true },
+        });
+      });
+
+      log.info({ orderId: order.id, number: order.number, source: order.source, total: order.total }, "order.created");
+      void this.notifier.orderCreated(order).catch((e) => log.warn({ err: String(e) }, "order.notify_failed"));
+      return ok({ order, created: true });
+    } catch (e) {
+      // Гонка двох однакових запитів: другий упирається в unique(externalId).
+      if (input.externalId && (e as { code?: string }).code === "P2002") {
+        const existing = await this.prisma.order.findUnique({ where: { externalId: input.externalId }, include: { items: true } });
+        if (existing) return ok({ order: existing, created: false });
+      }
+      log.error({ err: String(e) }, "order.create_failed");
+      return err(new AppError("db.transaction_failed", "Не вдалося зберегти замовлення", {}, e));
+    }
+  }
+
+  async list(opts: { status?: OrderStatus; q?: string; page?: number; pageSize?: number }) {
+    const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
+    const page = Math.max(opts.page ?? 1, 1);
+    const q = opts.q?.trim();
+    const where: Prisma.OrderWhereInput = {
+      ...(opts.status ? { status: opts.status } : {}),
+      ...(q
+        ? {
+            OR: [
+              { number: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q.replace(/[^\d+]/g, "") || q } },
+              { lastName: { contains: q, mode: "insensitive" } },
+              { firstName: { contains: q, mode: "insensitive" } },
+              { cityName: { contains: q, mode: "insensitive" } },
+              { shipments: { some: { ttn: { contains: q } } } },
+            ],
+          }
+        : {}),
+    };
+    const [total, items] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          items: true,
+          shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
+        },
+      }),
+    ]);
+    return { total, page, pageSize, items };
+  }
+
+  get(id: bigint) {
+    return this.prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: true,
+        events: { orderBy: { createdAt: "desc" } },
+        shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+        customer: true,
+      },
+    });
+  }
+
+  async update(id: bigint, patch: OrderUpdate, actor: string): Promise<Result<Order>> {
+    const before = await this.prisma.order.findUnique({ where: { id } });
+    if (!before) return err(new AppError("db.not_found", "Замовлення не знайдено", { id: String(id) }));
+
+    const data: Prisma.OrderUpdateInput = {};
+    const events: Prisma.OrderEventCreateWithoutOrderInput[] = [];
+
+    if (patch.status && patch.status !== before.status) {
+      if (!MANUAL_STATUSES.includes(patch.status)) {
+        return err(new AppError("validation.invalid_input", "Недопустимий статус", { status: patch.status }));
+      }
+      data.status = patch.status;
+      if (patch.status === "CONFIRMED") data.confirmedAt = new Date();
+      if (["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].includes(patch.status)) data.closedAt = new Date();
+      events.push({ type: "status_changed", actor, payload: { from: before.status, to: patch.status } });
+    }
+    if (patch.phone !== undefined) {
+      const p = Phone.tryParse(patch.phone);
+      if (!p) return err(new AppError("validation.invalid_input", "Невірний номер телефону", { phone: patch.phone }));
+      data.phone = p.value;
+    }
+    const plain = [
+      "managerNote", "isPaid", "prepaidAmount", "firstName", "lastName", "email", "deliveryType",
+      "cityName", "cityRef", "warehouseNumber", "warehouseRef", "warehouseText", "courierAddress", "paymentType",
+    ] as const;
+    const changed: Record<string, unknown> = {};
+    for (const k of plain) {
+      if (patch[k] !== undefined && patch[k] !== (before as Record<string, unknown>)[k]) {
+        (data as Record<string, unknown>)[k] = patch[k];
+        changed[k] = patch[k];
+      }
+    }
+    // Нотатка менеджера пишеться окремою подією, щоб історія читалась.
+    if ("managerNote" in changed) {
+      events.push({ type: "note", actor, payload: { text: String(changed.managerNote ?? "") } });
+      delete changed.managerNote;
+    }
+    if ("isPaid" in changed) events.push({ type: "paid", actor, payload: { isPaid: Boolean(changed.isPaid) } });
+    if (Object.keys(changed).length) events.push({ type: "edited", actor, payload: changed as Prisma.InputJsonValue });
+
+    if (!events.length) return ok(before);
+    data.events = { create: events };
+
+    const order = await this.prisma.order.update({ where: { id }, data });
+    if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
+      const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";
+      void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}`).catch(() => {});
+    }
+    return ok(order);
+  }
+
+  async stats() {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const [byStatus, last30, revenue30] = await Promise.all([
+      this.prisma.order.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.prisma.order.count({ where: { createdAt: { gte: since } } }),
+      this.prisma.order.aggregate({ where: { status: "DELIVERED", closedAt: { gte: since } }, _sum: { total: true } }),
+    ]);
+    const counts = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
+    return { byStatus: counts, ordersLast30d: last30, deliveredRevenueLast30d: revenue30._sum.total ?? 0 };
+  }
+
+  customers(opts: { q?: string; take?: number }) {
+    const q = opts.q?.trim();
+    return this.prisma.customer.findMany({
+      where: q
+        ? {
+            OR: [
+              { phone: { contains: q.replace(/[^\d+]/g, "") || q } },
+              { fullName: { contains: q, mode: "insensitive" } },
+              { cityName: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {},
+      orderBy: { lastOrderAt: { sort: "desc", nulls: "last" } },
+      take: Math.min(opts.take ?? 100, 500),
+      include: { _count: { select: { orders: true } } },
+    });
+  }
+}

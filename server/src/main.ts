@@ -1,16 +1,12 @@
 /**
- * Composition root + entry point.
+ * Composition root + entry point of the Stanley hub.
  *
- * Lifecycle:
- *   1. Load + validate config (fail fast on misconfig)
- *   2. Init Prisma + Redis connections
- *   3. Build DI container
- *   4. Register Telegram handlers
- *   5. Start bot (polling or webhook)
- *   6. Wait for SIGTERM/SIGINT → graceful shutdown
+ * One process runs:
+ *   - HTTP: order intake from the site, NP lookups, CRM API + UI, /health
+ *   - Telegram bot (unless TG_BOT_DISABLED=true): text orders → TTN, «Створити ТТН» on site orders
+ *   - NP status sync every STATUS_SYNC_MINUTES
  *
- * Separate process: `npm run worker` runs BullMQ workers
- * Separate process: `npm run admin` runs Fastify admin API
+ * Separate process (optional): `npm run worker` — BullMQ jobs (draft sweeper, weekly NP warehouse sync).
  */
 import { loadConfig } from "./shared/config.js";
 import { log } from "./shared/logger.js";
@@ -20,57 +16,78 @@ import { registerHandlers } from "./presentation/bot/handlers.js";
 import { closePrisma } from "./infrastructure/persistence/prisma.js";
 import { closeRedis } from "./infrastructure/redis/redis.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
-import { startHealthServer, stopHealthServer } from "./presentation/health/server.js";
+import { buildHttpServer, startHttpServer } from "./presentation/http/server.js";
 
 async function main() {
   const cfg = loadConfig();
   log.info({
     nodeEnv: cfg.NODE_ENV,
     mode: isMockMode() ? "MOCK" : "PRODUCTION",
-    hasWebhook: !!cfg.TG_WEBHOOK_URL,
-    allowedChats: cfg.ALLOWED_CHAT_IDS.length,
+    bot: cfg.TG_BOT_DISABLED ? "disabled" : "enabled",
+    crm: cfg.ADMIN_API_TOKEN ? "enabled" : "disabled (no ADMIN_API_TOKEN)",
+    orderNotifyChats: cfg.ORDER_NOTIFY_CHAT_IDS.length,
   }, "app.starting");
 
   const container = await buildContainer();
-  const telegramBot = new TelegramBot(cfg.TG_BOT_TOKEN, container.rateLimiter);
 
-  registerHandlers(telegramBot.bot, {
-    ingest: container.ingestMessageUseCase,
-    createTtn: container.createTtnUseCase,
-    draftRepo: container.draftRepo,
-    np: container.np,
-  });
+  // ── HTTP (orders, NP lookups, CRM) ─────────────────────────
+  const http = cfg.ADMIN_API_ENABLED
+    ? await buildHttpServer({
+        cfg,
+        prisma: container.prisma,
+        redis: container.redis,
+        np: container.np,
+        orders: container.orderService,
+        createTtn: container.createTtnForOrder,
+        sync: container.syncOrderStatuses,
+      })
+    : null;
+  if (http) await startHttpServer(http, cfg.ADMIN_API_HOST, cfg.PORT ?? cfg.ADMIN_API_PORT);
 
-  await telegramBot.start();
+  // ── Telegram bot ───────────────────────────────────────────
+  let telegramBot: TelegramBot | null = null;
+  if (!cfg.TG_BOT_DISABLED) {
+    telegramBot = new TelegramBot(cfg.TG_BOT_TOKEN, container.rateLimiter);
+    registerHandlers(telegramBot.bot, {
+      ingest: container.ingestMessageUseCase,
+      createTtn: container.createTtnUseCase,
+      createTtnForOrder: container.createTtnForOrder,
+      draftRepo: container.draftRepo,
+      np: container.np,
+      orderChats: [...cfg.ORDER_NOTIFY_CHAT_IDS, ...cfg.ALLOWED_CHAT_IDS],
+      adminIds: cfg.ADMIN_TG_IDS,
+    });
+    await telegramBot.start();
+  }
 
-  // Only binds when the platform gave us a PORT; no-op locally.
-  const healthServer = startHealthServer(cfg.PORT, { prisma: container.prisma, redis: container.redis });
+  // ── NP status sync ─────────────────────────────────────────
+  let syncTimer: NodeJS.Timeout | null = null;
+  if (cfg.STATUS_SYNC_MINUTES > 0) {
+    const tick = () =>
+      container.syncOrderStatuses.execute().catch((e) => log.error({ err: String(e) }, "sync.failed"));
+    syncTimer = setInterval(tick, cfg.STATUS_SYNC_MINUTES * 60_000);
+    setTimeout(tick, 15_000); // перший прохід — невдовзі після старту
+  }
 
   log.info("app.ready");
 
-  // ── Graceful shutdown ────────────────────────────────────
+  // ── Graceful shutdown ──────────────────────────────────────
   let shuttingDown = false;
   async function shutdown(signal: string) {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info({ signal }, "app.shutdown.start");
-
-    // Stop accepting new updates
-    await telegramBot.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
-    await stopHealthServer(healthServer).catch((e) => log.warn({ err: String(e) }, "shutdown.health_failed"));
-
-    // Close DB / Redis connections
+    if (syncTimer) clearInterval(syncTimer);
+    if (telegramBot) await telegramBot.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
+    if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));
     await closeRedis().catch((e) => log.warn({ err: String(e) }, "shutdown.redis_failed"));
-
     log.info("app.shutdown.done");
     setTimeout(() => process.exit(0), 100);
   }
 
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
-
-  // Catch unhandled — never crash silently
   process.on("unhandledRejection", (reason) => log.error({ reason: String(reason) }, "process.unhandled_rejection"));
   process.on("uncaughtException", (err) => log.fatal({ err: err.stack }, "process.uncaught_exception"));
 }

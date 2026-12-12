@@ -8,6 +8,7 @@ import type { Bot, Context } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { IngestMessageUseCase } from "../../application/use-cases/IngestMessageUseCase.js";
 import type { CreateTtnUseCase } from "../../application/use-cases/CreateTtnUseCase.js";
+import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
 import { makeLogger } from "../../shared/logger.js";
@@ -20,6 +21,11 @@ export type Handlers = {
   createTtn: CreateTtnUseCase;
   draftRepo: DraftRepository;
   np: NovaPoshtaClient;
+  createTtnForOrder: CreateTtnForOrderUseCase;
+  /** Чати, де кнопка «Створити ТТН» на замовленнях сайту доступна всім учасникам. */
+  orderChats: readonly number[];
+  /** Адміни — можуть натискати кнопку в будь-якому чаті. */
+  adminIds: readonly number[];
 };
 
 export function registerHandlers(bot: Bot, deps: Handlers): void {
@@ -156,6 +162,29 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       warehouse: s.warehouseType === "COURIER" ? `Кур'єр: ${s.courierAddress ?? "—"}` :
         `${s.warehouseType === "POSTOMAT" ? "Поштомат" : "Відділення"} №${s.warehouseNumber}`,
     }), { parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() => {});
+  });
+
+  // ── Замовлення з сайту/CRM: «📦 Створити ТТН» у групі ─────
+  bot.callbackQuery(/^order_ttn:(\d+)$/, async (ctx) => {
+    const orderId = BigInt(ctx.match[1]);
+    const chatId = ctx.chat?.id;
+    const allowed =
+      deps.adminIds.includes(ctx.from.id) || (chatId !== undefined && deps.orderChats.includes(chatId));
+    if (!allowed) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу до створення ТТН", show_alert: true });
+      return;
+    }
+    await ctx.answerCallbackQuery({ text: "Створюю ТТН…" });
+    const r = await deps.createTtnForOrder.execute(orderId, `telegram:${ctx.from.id}`);
+    if (!r.ok) {
+      await ctx.reply(`❌ ${r.error.message}`, {
+        reply_parameters: ctx.callbackQuery.message ? { message_id: ctx.callbackQuery.message.message_id } : undefined,
+      }).catch(() => {});
+      return;
+    }
+    // Прибираємо кнопку — повідомлення про ТТН надішле нотифікатор у всі групи.
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+    log.info({ orderId: String(orderId), ttn: r.value.ttn, by: ctx.from.id }, "order.ttn_from_tg");
   });
 
   bot.on("callback_query:data", async (ctx) => {

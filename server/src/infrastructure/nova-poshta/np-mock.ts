@@ -60,6 +60,37 @@ export function mockFindCity(query: string): NPCity | null {
   return null;
 }
 
+export function mockSearchCities(query: string, limit = 10): NPCity[] {
+  const ql = query.toLowerCase().trim();
+  if (!ql) return [];
+  return MOCK_CITIES
+    .filter((c) => c.name.toLowerCase().includes(ql))
+    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)))
+    .slice(0, limit)
+    .map(toNPCity);
+}
+
+/** 30 відділень і 15 поштоматів на будь-яке місто — достатньо для тестів форми. */
+export function mockListWarehouses(opts: { cityRef: string; type: "branch" | "postomat"; query?: string; limit?: number }): NPWarehouse[] {
+  const cityName = MOCK_CITIES.find((c) => c.ref === opts.cityRef)?.name ?? "Невідоме";
+  const isPostomat = opts.type === "postomat";
+  const all: NPWarehouse[] = [];
+  for (let i = 1; i <= (isPostomat ? 15 : 30); i++) {
+    const number = isPostomat ? String(20000 + i) : String(i);
+    all.push({
+      Ref: `mock-${opts.type}-${opts.cityRef.slice(0, 8)}-${number}`,
+      Number: number,
+      Description: isPostomat
+        ? `Поштомат №${number}: вул. Тестова, ${i} (м. ${cityName})`
+        : `Відділення №${number}: вул. Тестова, ${i}, м. ${cityName}`,
+      ShortAddress: `вул. Тестова, ${i}`,
+      TypeOfWarehouse: isPostomat ? "f9316480-5f2d-425d-bc2c-ac7cd29decf0" : "841339c7-591a-42e2-8233-7a0a00f0ed6f",
+    });
+  }
+  const q = (opts.query ?? "").toLowerCase().trim();
+  return all.filter((w) => !q || w.Number.startsWith(q) || w.Description.toLowerCase().includes(q)).slice(0, opts.limit ?? 50);
+}
+
 export function mockFindWarehouse(opts: {
   cityRef: string;
   number: string;
@@ -67,7 +98,7 @@ export function mockFindWarehouse(opts: {
 }): NPWarehouse | null {
   const cityName = MOCK_CITIES.find((c) => c.ref === opts.cityRef)?.name ?? "Невідоме";
   const n = parseInt(opts.number, 10);
-  if (isNaN(n) || n < 1 || n > 9999) return null;
+  if (isNaN(n) || n < 1 || n > 99999) return null;
 
   // Mock typical NP structure
   const ref = `mock-${opts.type}-${opts.cityRef.slice(0, 8)}-${opts.number}`;

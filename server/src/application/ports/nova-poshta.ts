@@ -33,7 +33,8 @@ export type CreateTtnInput = {
   // Package
   weightKg: number;
   volumeM3?: number;
-  cost: number;                 // UAH
+  cost: number;                 // UAH (оголошена вартість)
+  codAmount?: number;           // UAH — накладений платіж (сума, яку НП збере з отримувача)
   description: string;
 
   // Service
@@ -50,8 +51,14 @@ export type CreateTtnOutput = {
   rawResponse: unknown;
 };
 
+export type WarehouseKind = "branch" | "postomat";
+
 export interface NovaPoshtaClient {
   findCity(query: string): Promise<Result<NpCity | null>>;
+  /** Автопідбір міст для форми замовлення (до `limit` варіантів). */
+  searchCities(query: string, limit?: number): Promise<Result<NpCity[]>>;
+  /** Відділення/поштомати міста; `query` фільтрує за номером або адресою. */
+  listWarehouses(opts: { cityRef: string; kind: WarehouseKind; query?: string; limit?: number }): Promise<Result<NpWarehouse[]>>;
   findWarehouse(opts: { cityRef: string; number: string; isPostomat: boolean }): Promise<Result<NpWarehouse | null>>;
   createTtn(input: CreateTtnInput): Promise<Result<CreateTtnOutput>>;
   trackTtn(ttn: string, phone: string): Promise<Result<{ status: string; statusCode: string; warehouseRecipient: string | null }>>;
