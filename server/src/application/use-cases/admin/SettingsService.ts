@@ -12,6 +12,22 @@ export const SETTINGS_SCHEMA = {
   "ai.instructions": z.string().max(4000),
   /** Повідомляти групи про кожне нове повідомлення, а не лише про перше непрочитане. */
   "notify.everyMessage": z.boolean(),
+
+  // ── Етап 4: автопілот сторіс і постів (CRM → «Маркетинг» → «Автопілот») ──
+  /** Автопілот увімкнено: сам планує й готує публікації на 2 дні вперед. */
+  "autopilot.enabled": z.boolean(),
+  /** approve — кожну публікацію підтверджують (CRM або кнопка в Telegram); auto — публікує сам. */
+  "autopilot.mode": z.enum(["approve", "auto"]),
+  "autopilot.storiesPerDay": z.number().int().min(0).max(10),
+  "autopilot.postsPerWeek": z.number().int().min(0).max(21),
+  /** Вікно публікацій за Києвом: з hourFrom:00 до hourTo:00. */
+  "autopilot.hourFrom": z.number().int().min(0).max(23),
+  "autopilot.hourTo": z.number().int().min(1).max(24),
+  "autopilot.channels": z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2),
+  /** Вказівки для ІІ: тон, акції, про що писати. */
+  "autopilot.notes": z.string().max(2000),
+  /** Які товари рекламувати (артикули). Порожньо — автоматично: акції й хіти з наявних. */
+  "autopilot.skus": z.array(z.string().max(80)).max(200),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -21,16 +37,25 @@ export const SETTINGS_DEFAULTS: Settings = {
   "ai.enabled": true,
   "ai.instructions": "",
   "notify.everyMessage": false,
+  "autopilot.enabled": false,
+  "autopilot.mode": "approve",
+  "autopilot.storiesPerDay": 2,
+  "autopilot.postsPerWeek": 3,
+  "autopilot.hourFrom": 10,
+  "autopilot.hourTo": 20,
+  "autopilot.channels": ["INSTAGRAM", "FACEBOOK"],
+  "autopilot.notes": "",
+  "autopilot.skus": [],
 };
 
 export const SettingsPatchSchema = z
-  .object({
-    "ai.enabled": SETTINGS_SCHEMA["ai.enabled"],
-    "ai.instructions": SETTINGS_SCHEMA["ai.instructions"],
-    "notify.everyMessage": SETTINGS_SCHEMA["notify.everyMessage"],
-  })
+  .object(SETTINGS_SCHEMA)
   .partial()
-  .strict();
+  .strict()
+  .refine(
+    (p) => p["autopilot.hourFrom"] === undefined || p["autopilot.hourTo"] === undefined || p["autopilot.hourFrom"] < p["autopilot.hourTo"],
+    { message: "Вікно публікацій: «з» має бути раніше, ніж «до»", path: ["autopilot.hourTo"] },
+  );
 
 const CACHE_MS = 10_000;
 

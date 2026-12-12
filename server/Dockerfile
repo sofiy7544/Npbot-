@@ -24,8 +24,11 @@ RUN npx prisma generate && npx tsc -p tsconfig.json
 # ─── Stage 3: runtime ─────────────────────────────────────────────
 FROM node:20-alpine AS runtime
 WORKDIR /app
-RUN apk add --no-cache openssl3 tini && \
-    addgroup -S app && adduser -S app -G app
+# font-dejavu + fontconfig: кирилиця на картинках сторіс/постів (sharp малює текст через SVG).
+# sharp ставить готовий libvips для musl із npm (@img/sharp-linuxmusl-x64) — компілювати нічого не треба.
+RUN apk add --no-cache openssl3 tini fontconfig font-dejavu && \
+    addgroup -S app && adduser -S app -G app && \
+    mkdir -p /app/data/media && chown -R app:app /app/data
 
 ENV NODE_ENV=production
 ENV NODE_OPTIONS="--enable-source-maps"

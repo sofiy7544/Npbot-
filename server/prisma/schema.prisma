@@ -682,6 +682,7 @@ model TelegramChat {
   type          String   @default("group")          // private | group | supergroup | channel
   notifyOrders  Boolean  @default(false)            // нові замовлення + кнопка «Створити ТТН»
   notifyDialogs Boolean  @default(false)            // діалоги, що потребують людини
+  notifyContent Boolean  @default(false)            // автопілот: сторіс/пости на підтвердження
   isActive      Boolean  @default(true)             // false — бота видалили з групи
   addedBy       String?
   createdAt     DateTime @default(now())
@@ -713,4 +714,63 @@ model StaffUser {
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// ЕТАП 4: МАРКЕТИНГ (реклама Meta, автопілот сторіс і постів)
+// ─────────────────────────────────────────────────────────────────────
+
+enum ContentKind {
+  STORY       // 1080×1920, Instagram + Facebook Stories
+  POST        // 1080×1350, стрічка Instagram + пост сторінки Facebook
+}
+
+enum ContentStatus {
+  DRAFT       // чекає підтвердження (CRM або кнопка в Telegram)
+  SCHEDULED   // підтверджено — опублікується в scheduledAt
+  PUBLISHING  // зараз публікується
+  PUBLISHED
+  FAILED      // не вийшло після кількох спроб — див. error
+  REJECTED    // пропущено
+}
+
+/// Сторіс або пост, який згенерував автопілот (або менеджер кнопкою «Згенерувати»).
+model ContentPost {
+  id            BigInt        @id @default(autoincrement())
+  kind          ContentKind
+  channels      String[]                               // INSTAGRAM, FACEBOOK
+  productSku    String?
+  headline      String        @default("")
+  subline       String        @default("")
+  caption       String        @db.Text
+  imageFile     String?                                // файл у MEDIA_DIR (публічно: /media/<файл>)
+  status        ContentStatus @default(DRAFT)
+  slotKey       String?       @unique                  // слот автопілота, напр. STORY:2026-12-13T10:45 — без дублів
+  scheduledAt   DateTime?
+  publishedAt   DateTime?
+  attempts      Int           @default(0)
+  nextAttemptAt DateTime?
+  externalIds   Json          @default("{}")           // { INSTAGRAM: { id, permalink }, FACEBOOK: { id } }
+  error         String?       @db.Text
+  createdBy     String                                 // ai | template | manager:<ім'я>
+  tgMessages    Json          @default("[]")           // повідомлення на підтвердження в Telegram
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([status, scheduledAt])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Витрати на рекламу за день (знімок з Meta Marketing API, оновлюється щогодини).
+model AdSpendDaily {
+  accountId   String
+  day         String                                   // YYYY-MM-DD за Києвом
+  spend       Decimal  @db.Decimal(12, 2)
+  currency    String   @default("UAH")
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  results     Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@id([accountId, day])
 }

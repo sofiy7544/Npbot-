@@ -7,6 +7,8 @@
  *     customer DMs → AI sales assistant (TG_CUSTOMER_CHAT=true)
  *   - Meta webhook (Messenger + Instagram Direct) → AI sales assistant / CRM «Діалоги»
  *   - NP status sync every STATUS_SYNC_MINUTES
+ *   - Маркетинг (етап 4): автопілот сторіс/постів і знімок витрат на рекламу — кожні MARKETING_TICK_MINUTES,
+ *     у цьому ж процесі (Railway запускає один сервіс), з Redis-замком від подвійного запуску.
  *
  * Separate process (optional): `npm run worker` — BullMQ jobs (draft sweeper, weekly NP warehouse sync).
  */
@@ -59,6 +61,15 @@ async function main() {
           catalog: container.catalog,
           fetchSiteCatalog: () => container.catalog.fetchExternal(),
         },
+        marketing: {
+          ads: container.ads,
+          pages: container.pages,
+          content: container.content,
+          settings: container.settings,
+          media: container.media,
+          publishLive: () => Boolean(cfg.META_PAGE_ACCESS_TOKEN),
+          aiLive: () => Boolean(cfg.ANTHROPIC_API_KEY),
+        },
       })
     : null;
   if (http) await startHttpServer(http, cfg.ADMIN_API_HOST, cfg.PORT ?? cfg.ADMIN_API_PORT);
@@ -78,6 +89,7 @@ async function main() {
       customerChat: cfg.TG_CUSTOMER_CHAT ? container.handleIncoming : null,
       allowedChatIds: cfg.ALLOWED_CHAT_IDS,
       chats: container.telegramChats,
+      content: container.content,
     });
     await telegramBot.start();
   }
@@ -91,6 +103,28 @@ async function main() {
     setTimeout(tick, 15_000); // перший прохід — невдовзі після старту
   }
 
+  // ── Маркетинг: автопілот + знімок витрат на рекламу ───────
+  let marketingTimer: NodeJS.Timeout | null = null;
+  if (cfg.MARKETING_TICK_MINUTES > 0) {
+    let lastSnapshot = 0;
+    const tick = async () => {
+      // Замок: якщо колись запуститься друга копія сервера, публікація не задвоїться.
+      const locked = await container.redis.set("lock:marketing-tick", String(process.pid), "EX", 240, "NX").catch(() => null);
+      if (!locked) return;
+      try {
+        await container.content.tick();
+        if (Date.now() - lastSnapshot > 55 * 60_000) {
+          lastSnapshot = Date.now();
+          await container.ads.snapshot().catch((e) => log.warn({ err: String(e) }, "ads.snapshot_failed"));
+        }
+      } finally {
+        await container.redis.del("lock:marketing-tick").catch(() => 0);
+      }
+    };
+    marketingTimer = setInterval(() => void tick().catch((e) => log.error({ err: String(e) }, "marketing.tick_failed")), cfg.MARKETING_TICK_MINUTES * 60_000);
+    setTimeout(() => void tick().catch(() => undefined), 30_000);
+  }
+
   log.info("app.ready");
 
   // ── Graceful shutdown ──────────────────────────────────────
@@ -100,6 +134,7 @@ async function main() {
     shuttingDown = true;
     log.info({ signal }, "app.shutdown.start");
     if (syncTimer) clearInterval(syncTimer);
+    if (marketingTimer) clearInterval(marketingTimer);
     if (telegramBot) await telegramBot.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));

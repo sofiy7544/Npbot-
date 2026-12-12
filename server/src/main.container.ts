@@ -45,6 +45,14 @@ import { SettingsService } from "./application/use-cases/admin/SettingsService.j
 import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
 import { StaffService } from "./application/use-cases/admin/StaffService.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
+import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
+import { AdsService, type AdsCreds } from "./application/use-cases/marketing/AdsService.js";
+import { PagesService } from "./application/use-cases/marketing/PagesService.js";
+import { ContentGenerator } from "./application/use-cases/marketing/ContentGenerator.js";
+import { ContentService } from "./application/use-cases/marketing/ContentService.js";
+import { ContentPublisher } from "./infrastructure/meta/ContentPublisher.js";
+import { MediaStore, makePhotoLoader } from "./infrastructure/media/ContentRenderer.js";
+import { TelegramContentNotifier } from "./infrastructure/telegram/TelegramContentNotifier.js";
 import { makeLogger } from "./shared/logger.js";
 
 const log = makeLogger("container");
@@ -163,6 +171,35 @@ export async function buildContainer() {
     notifyEveryMessage: () => settings.get("notify.everyMessage"),
   });
 
+  // ── Етап 4: маркетинг ─────────────────────────────────────
+  // Облікові дані читаються через функції — щоб їх можна було змінити без перезапуску (етап 5).
+  const graph = new MetaGraphClient(() => config.META_GRAPH_VERSION);
+  const metaCreds = () => ({ pageToken: config.META_PAGE_ACCESS_TOKEN, pageId: config.META_PAGE_ID, igUserId: config.META_IG_USER_ID });
+  const adsCreds = (): AdsCreds => {
+    const token = config.META_ADS_TOKEN || config.META_PAGE_ACCESS_TOKEN;
+    return config.META_AD_ACCOUNT_ID && token ? { accountId: config.META_AD_ACCOUNT_ID, token } : null;
+  };
+  const ads = new AdsService({ prisma, redis, graph, creds: adsCreds });
+  const pages = new PagesService({
+    graph,
+    redis,
+    creds: metaCreds,
+    ads,
+    webhookConfigured: () => Boolean(config.META_VERIFY_TOKEN && config.META_APP_SECRET),
+  });
+  const contentLlm = config.ANTHROPIC_API_KEY ? anthropicLlm(config.ANTHROPIC_API_KEY) : null;
+  const media = new MediaStore(config.MEDIA_DIR);
+  const content = new ContentService({
+    prisma,
+    settings,
+    generator: new ContentGenerator(() => (contentLlm ? { create: contentLlm, model: config.AI_MODEL } : null)),
+    publisher: new ContentPublisher(graph, metaCreds),
+    media,
+    loadPhoto: makePhotoLoader(() => siteBase(config)),
+    publicUrl: () => config.PUBLIC_URL,
+    notifier: new TelegramContentNotifier(() => tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
+  });
+
   return {
     config,
     prisma,
@@ -197,5 +234,20 @@ export async function buildContainer() {
     dashboard,
     telegramChats,
     bootstrapCatalog,
+    graph,
+    ads,
+    pages,
+    content,
+    media,
   } as const;
+}
+
+/** Адреса сайту, від якої рахуються відносні шляхи фото (img/…). */
+export function siteBase(cfg: { CATALOG_URL: string; SITE_ORIGINS: readonly string[] }): string {
+  try {
+    if (cfg.CATALOG_URL) return new URL(".", cfg.CATALOG_URL).href;
+    return cfg.SITE_ORIGINS[0] ? `${cfg.SITE_ORIGINS[0].replace(/\/$/, "")}/` : "";
+  } catch {
+    return "";
+  }
 }

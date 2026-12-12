@@ -14,6 +14,7 @@ import { actorOf, StaffError, type Principal } from "../../application/use-cases
 import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsService.js";
 import { codFee, shippingCost } from "../../domain/shop-rules.js";
 import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
+import { MARKETING_OWNER_ONLY, registerMarketingRoutes } from "./marketing-routes.js";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
 const DeliveryEnum = z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]);
@@ -158,12 +159,18 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         return reply.code(403).send({ ok: false, error: "Ваша роль — лише перегляд" });
       }
       const path = req.url.split("?")[0]!;
-      const ownerOnly = OWNER_ONLY.some((r) => r.test(path)) || (path === "/api/crm/settings" && req.method !== "GET");
+      const ownerOnly =
+        OWNER_ONLY.some((r) => r.test(path)) ||
+        (path === "/api/crm/settings" && req.method !== "GET") ||
+        MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
     });
     const actor = (req: FastifyRequest) => actorOf(req.principal!);
+
+    // ── Маркетинг (етап 4) ──────────────────────────────────
+    if (deps.marketing) await registerMarketingRoutes(crm, deps.marketing, actor, (req) => req.principal!.name);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
@@ -172,7 +179,15 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
 
     // ── Огляд ───────────────────────────────────────────────
     crm.get("/stats", async () => ({ ok: true, ...(await orders.stats()) }));
-    crm.get("/dashboard", async () => ({ ok: true, ...(await admin.dashboard.overview()) }));
+    crm.get("/dashboard", async () => {
+      const m = deps.marketing;
+      const [base, adsToday, content] = await Promise.all([
+        admin.dashboard.overview(),
+        m ? m.ads.today().catch(() => null) : null,
+        m ? m.content.overview().catch(() => null) : null,
+      ]);
+      return { ok: true, ...base, marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo } : null };
+    });
 
     // ── Замовлення ──────────────────────────────────────────
     crm.get("/orders", async (req, reply) => {
@@ -413,6 +428,13 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
             webhookUrl: base ? `${base}/webhooks/meta` : null,
           },
           ai: { key: Boolean(cfg.ANTHROPIC_API_KEY), model: cfg.AI_MODEL, effort: cfg.AI_EFFORT, enabled: settings["ai.enabled"] },
+          marketing: {
+            adAccount: Boolean(cfg.META_AD_ACCOUNT_ID),
+            adsToken: Boolean(cfg.META_ADS_TOKEN || cfg.META_PAGE_ACCESS_TOKEN),
+            publish: Boolean(cfg.META_PAGE_ACCESS_TOKEN),
+            publicUrl: /^https:\/\//.test(base),
+            autopilot: settings["autopilot.enabled"],
+          },
           catalog: { source: admin.catalog.loadedFrom, items: admin.catalog.all.length },
           site: { origins: cfg.SITE_ORIGINS, publicUrl: base || null, crmUrl: base ? `${base}/crm` : null },
         },
@@ -440,6 +462,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
           title: z.string().trim().max(120).optional(),
           notifyOrders: z.boolean().optional(),
           notifyDialogs: z.boolean().optional(),
+          notifyContent: z.boolean().optional(),
         })
         .strict()
         .safeParse(req.body);
@@ -452,7 +475,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.patch("/telegram-chats/:id", async (req, reply) => {
       const id = idOf(req);
       const body = z
-        .object({ title: z.string().trim().max(120), notifyOrders: z.boolean(), notifyDialogs: z.boolean(), isActive: z.boolean() })
+        .object({ title: z.string().trim().max(120), notifyOrders: z.boolean(), notifyDialogs: z.boolean(), notifyContent: z.boolean(), isActive: z.boolean() })
         .partial()
         .strict()
         .safeParse(req.body);

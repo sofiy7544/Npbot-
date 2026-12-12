@@ -13,6 +13,7 @@ import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
+import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 
@@ -41,6 +42,8 @@ export type Handlers = {
    * вмикає їх одразу.
    */
   chats?: TelegramChatService | null;
+  /** Етап 4: кнопки автопілота ✅ / 🔄 / ❌ під сторіс і постами. */
+  content?: ContentService | null;
 };
 
 const CUSTOMER_GREETING =
@@ -264,6 +267,28 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     // Прибираємо кнопку — повідомлення про ТТН надішле нотифікатор у всі групи.
     await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
     log.info({ orderId: String(orderId), ttn: r.value.ttn, by: ctx.from.id }, "order.ttn_from_tg");
+  });
+
+  // ── Автопілот: підтвердження сторіс/постів ────────────────
+  bot.callbackQuery(/^content_(ok|again|skip):(\d+)$/, async (ctx) => {
+    if (!deps.content) {
+      await ctx.answerCallbackQuery({ text: "Автопілот вимкнений на сервері", show_alert: true });
+      return;
+    }
+    const action = ctx.match[1] as "ok" | "again" | "skip";
+    const id = BigInt(ctx.match[2]!);
+    const chatId = ctx.chat?.id;
+    const allowed =
+      deps.adminIds.includes(ctx.from.id) ||
+      (chatId !== undefined && ((await deps.chats?.content().catch(() => [] as number[])) ?? []).includes(chatId));
+    if (!allowed) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу до публікацій", show_alert: true });
+      return;
+    }
+    const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || String(ctx.from.id);
+    const r = await deps.content.handleTelegramAction(action, id, `telegram:${ctx.from.id}:${name}`);
+    await ctx.answerCallbackQuery({ text: r.text.slice(0, 190) }).catch(() => {});
+    log.info({ action, id: String(id), by: ctx.from.id }, "content.tg_action");
   });
 
   bot.on("callback_query:data", async (ctx) => {

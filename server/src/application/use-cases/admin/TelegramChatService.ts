@@ -67,6 +67,15 @@ export class TelegramChatService implements ChatTargets {
     return [...new Set([...this.envChatIds, ...db])];
   }
 
+  /**
+   * Куди слати сторіс/пости автопілота на підтвердження: групи з галочкою «Контент»;
+   * якщо таких немає — групи замовлень (щоб підтвердження не губились).
+   */
+  async content(): Promise<number[]> {
+    const db = (await this.active()).filter((c) => c.notifyContent).map((c) => Number(c.chatId));
+    return db.length ? db : this.orders();
+  }
+
   /** Чи можна в цьому чаті натискати «Створити ТТН» (кнопка на картці замовлення). */
   async isOrderChat(chatId: number): Promise<boolean> {
     return (await this.orders()).includes(chatId);
@@ -92,7 +101,7 @@ export class TelegramChatService implements ChatTargets {
   async register(
     chat: { id: number; title?: string | null; type?: string },
     by: string,
-    flags: { notifyOrders?: boolean; notifyDialogs?: boolean } = {},
+    flags: { notifyOrders?: boolean; notifyDialogs?: boolean; notifyContent?: boolean } = {},
   ): Promise<TelegramChat> {
     const notifyOrders = flags.notifyOrders ?? true;
     const notifyDialogs = flags.notifyDialogs ?? true;
@@ -104,6 +113,7 @@ export class TelegramChatService implements ChatTargets {
         type: chat.type ?? (chat.id < 0 ? "supergroup" : "private"),
         notifyOrders,
         notifyDialogs,
+        notifyContent: flags.notifyContent ?? false,
         isActive: true,
         addedBy: by,
       },
@@ -113,7 +123,7 @@ export class TelegramChatService implements ChatTargets {
     return row;
   }
 
-  async update(id: bigint, patch: Partial<Pick<TelegramChat, "title" | "notifyOrders" | "notifyDialogs" | "isActive">>) {
+  async update(id: bigint, patch: Partial<Pick<TelegramChat, "title" | "notifyOrders" | "notifyDialogs" | "notifyContent" | "isActive">>) {
     const exists = await this.prisma.telegramChat.findUnique({ where: { id } });
     if (!exists) return null;
     const row = await this.prisma.telegramChat.update({ where: { id }, data: patch });

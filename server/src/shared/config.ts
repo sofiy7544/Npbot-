@@ -139,6 +139,23 @@ const Schema = z.object({
   META_IG_USER_ID: z.string().default(""),
   META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v21.0"),
 
+  // ─── Етап 4: маркетинг (реклама + автопілот публікацій) ───
+  // Рекламний акаунт Meta: «act_1234567890» або просто число (Ads Manager → номер акаунта).
+  // Порожньо — вкладка «Реклама» показує демо-дані з позначкою «демо».
+  META_AD_ACCOUNT_ID: z
+    .string()
+    .default("")
+    .transform((s) => s.trim().replace(/^act_/i, ""))
+    .refine((s) => s === "" || /^\d{5,20}$/.test(s), "META_AD_ACCOUNT_ID — це число (можна з префіксом act_)"),
+  // Токен з правами ads_read (+ ads_management для паузи кампаній). Порожньо — береться META_PAGE_ACCESS_TOKEN.
+  META_ADS_TOKEN: z.string().default(""),
+  // Куди складати згенеровані картинки сторіс/постів. Віддаються публічно за адресою PUBLIC_URL/media/<файл>
+  // (Meta забирає картинку за посиланням). На Railway диск тимчасовий — файл потрібен лише до публікації,
+  // якщо зник — згенерується знову.
+  MEDIA_DIR: z.string().default("./data/media"),
+  // Як часто автопілот перевіряє чергу публікацій (хв). 0 — вимкнено (лише ручна публікація з CRM).
+  MARKETING_TICK_MINUTES: z.coerce.number().int().min(0).max(120).default(5),
+
   // ─── Етап 2: ІІ-асистент продажів ─────────────────────────
   // Ключ Claude API. Порожньо — ІІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
   ANTHROPIC_API_KEY: z.string().default(""),

@@ -10,7 +10,8 @@
  *   POST /api/crm/login                  вхід у CRM (власник або співробітник) → токен сесії
  *   /api/crm/*                           CRM API (Bearer токен сесії або ADMIN_API_TOKEN) — see crm-routes.ts
  *   GET|POST /webhooks/meta              Messenger + Instagram Direct webhook — see meta-routes.ts
- *   GET  /crm                            CRM web UI (server/public/crm)
+ *   GET  /crm                            CRM web UI (server/public/crm); /crm/ → 302 /crm
+ *   GET  /media/:file                    картинки автопілота (публічно — Meta забирає їх за посиланням)
  */
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
@@ -38,6 +39,8 @@ import type { StaffService } from "../../application/use-cases/admin/StaffServic
 import type { DashboardService } from "../../application/use-cases/admin/DashboardService.js";
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { Catalog, CatalogItem } from "../../infrastructure/catalog/Catalog.js";
+import type { MarketingDeps } from "./marketing-routes.js";
+import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("http");
@@ -64,6 +67,8 @@ export type HttpDeps = {
     /** Каталог сайту (для «Додати нові з сайту»). */
     fetchSiteCatalog: () => Promise<CatalogItem[]>;
   };
+  /** Етап 4: реклама, сторінки, автопілот. Не задано — вкладка «Маркетинг» вимкнена. */
+  marketing?: MarketingDeps & { media: MediaStore };
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -217,6 +222,16 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     return reply.header("content-type", type).header("cache-control", "no-cache").send(body);
   };
   app.get("/crm", async (_req, reply) => sendCrmFile("index.html", "text/html; charset=utf-8", reply));
+  app.get("/crm/", async (_req, reply) => reply.redirect("/crm", 302));
+
+  // ── Картинки автопілота: Meta забирає їх за публічним посиланням ──
+  const media = deps.marketing?.media;
+  app.get("/media/:file", { config: { rateLimit: { max: 300, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    const buf = media && MediaStore.isSafeName(file) ? await media.read(file) : null;
+    if (!buf) return reply.code(404).send({ ok: false, error: "not found" });
+    return reply.header("content-type", "image/jpeg").header("cache-control", "public, max-age=86400").send(buf);
+  });
   app.get("/crm/:file", async (req, reply) => {
     const file = (req.params as { file: string }).file;
     const type = CRM_FILES[file];
