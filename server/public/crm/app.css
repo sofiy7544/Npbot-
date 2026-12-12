@@ -181,3 +181,72 @@ textarea.inp { min-height: 70px; resize: vertical; }
   .msg { max-width: 92%; }
   .dv__msgs { max-height: calc(100vh - 300px); }
 }
+
+/* ── Етап 3: центр керування ─────────────────────────────── */
+.me { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.count--info { background: var(--s-new); }
+.panel--plain { background: transparent; box-shadow: none; padding: 0; }
+.h { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 2px 8px; }
+.h:first-child { margin-top: 4px; }
+.not-owner [data-owner] { display: none !important; }
+.ro [data-write], .ro .actions, .ro .dv__compose, .ro .dv__compose + .sub, .ro [data-act="note"], .ro [data-act="prepaid"], .ro #editForm, .ro .switch input[data-act="ai"] { display: none !important; }
+
+.attns { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.attn { text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; box-shadow: var(--shadow); display: grid; gap: 2px; }
+.attn b { font-size: 26px; line-height: 1.1; }
+.attn span { color: var(--muted); font-size: 13px; }
+.attn:hover { border-color: #cfc8bd; }
+.attn--blue { border-left: 4px solid var(--s-new); }
+.attn--violet { border-left: 4px solid var(--s-conf); }
+.attn--amber { border-left: 4px solid var(--s-ship); }
+.attn--red { border-left: 4px solid var(--danger); }
+.stat .sub { margin-top: 2px; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.grid-2 .box, .grid-3 .box { margin-bottom: 0; }
+
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 16px; }
+.bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.bar i { display: block; width: 100%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 0 0; opacity: .85; }
+.bar:hover i { opacity: 1; }
+.bar em { font-style: normal; font-size: 10px; color: var(--muted); margin-top: 3px; }
+.bar__n { font-size: 10px; color: var(--muted); min-height: 13px; }
+.hbar { display: grid; grid-template-columns: 110px 1fr 34px 90px; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
+.hbar i { display: block; height: 8px; background: #f1eee8; border-radius: 4px; overflow: hidden; }
+.hbar u { display: block; height: 100%; background: var(--accent); }
+.hbar b { text-align: right; }
+.lis { display: grid; gap: 2px; }
+.li { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+.li:hover { background: #faf8f5; }
+.li__main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: #f1eee8; display: block; }
+.thumb--empty { display: block; }
+.inp--num { width: 96px; padding: 6px 8px; }
+.chk { width: 18px; height: 18px; accent-color: var(--accent); }
+tr.is-off td { opacity: .55; }
+.integ p { margin: 4px 0; }
+.integ .tag { margin: 2px 4px 2px 0; }
+.sel { user-select: all; word-break: break-all; }
+code { background: #f1eee8; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+.switch.full, .grid2 .switch { grid-column: 1 / -1; }
+
+@media (max-width: 1000px) {
+  .grid-3 { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .me { display: none; }
+  .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .attns, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .li { flex-wrap: wrap; }
+  .attns { grid-template-columns: 1fr 1fr; }
+  .attn b { font-size: 22px; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .toolbar .row-inline { width: 100%; }
+  .toolbar .search { max-width: none; flex: 1; }
+  .hbar { grid-template-columns: 90px 1fr 28px; }
+  .hbar .sub { display: none; }
+  .table td[data-l] .inp--num { width: 110px; }
+  .bars { height: 130px; }
+}

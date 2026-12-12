@@ -12,10 +12,14 @@
   <section id="login" class="login" hidden>
     <form id="loginForm" class="login__card" autocomplete="off">
       <div class="brand brand--big">Stanley <span>CRM</span></div>
-      <p class="muted">Замовлення з сайту, Telegram і соцмереж в одному місці.</p>
+      <p class="muted">Замовлення, діалоги, товари й налаштування магазину в одному місці.</p>
       <label class="field">
-        <span>Пароль (ADMIN_API_TOKEN)</span>
-        <input id="loginToken" type="password" required minlength="16" autocomplete="current-password">
+        <span>Логін <i class="muted">(власнику — залишити порожнім)</i></span>
+        <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40">
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input id="loginToken" type="password" required autocomplete="current-password">
       </label>
       <button class="btn btn--primary btn--block" type="submit">Увійти</button>
       <p id="loginError" class="error" hidden></p>
@@ -27,20 +31,29 @@
     <header class="top">
       <div class="brand">Stanley <span>CRM</span></div>
       <nav class="tabs" id="tabs">
-        <button class="tab is-active" data-tab="orders">Замовлення</button>
-        <button class="tab" data-tab="customers">Клієнти</button>
+        <button class="tab is-active" data-tab="overview">Огляд</button>
+        <button class="tab" data-tab="orders">Замовлення <i id="ordersNew" class="count count--info" hidden></i></button>
         <button class="tab" data-tab="dialogs">Діалоги <i id="dialogsUnread" class="count" hidden></i></button>
+        <button class="tab" data-tab="customers">Клієнти</button>
+        <button class="tab" data-tab="products">Товари</button>
+        <button class="tab" data-tab="settings" data-owner>Налаштування</button>
       </nav>
+      <span class="me" id="me"></span>
       <button class="btn btn--ghost" id="logout" title="Вийти">Вийти</button>
     </header>
 
-    <section class="stats" id="stats"></section>
+    <!-- Огляд -->
+    <main id="tab-overview" class="panel panel--plain"></main>
 
     <!-- Замовлення -->
-    <main id="tab-orders" class="panel">
+    <main id="tab-orders" class="panel" hidden>
       <div class="toolbar">
         <div class="pills" id="statusPills"></div>
-        <input id="search" class="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН">
+        <div class="row-inline">
+          <input id="search" class="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН">
+          <button class="btn btn--sm" id="exportCsv" title="Завантажити поточний список у таблицю">⬇︎ CSV</button>
+          <button class="btn btn--primary btn--sm" id="newOrder" data-write>+ Замовлення</button>
+        </div>
       </div>
       <div id="ordersList" class="list"></div>
       <div class="pager" id="pager"></div>
@@ -53,6 +66,23 @@
       </div>
       <div id="customersList" class="list"></div>
     </main>
+
+    <!-- Товари -->
+    <main id="tab-products" class="panel" hidden>
+      <div class="toolbar">
+        <div class="pills" id="productPills"></div>
+        <div class="row-inline">
+          <input id="productSearch" class="search" type="search" placeholder="Пошук: назва, колір, артикул">
+          <button class="btn btn--sm" id="importSite" data-write title="Додати товари, які є на сайті, але ще не в CRM">⟳ Нові з сайту</button>
+          <button class="btn btn--primary btn--sm" id="newProduct" data-write>+ Товар</button>
+        </div>
+      </div>
+      <p class="sub" id="productsNote"></p>
+      <div id="productsList" class="list"></div>
+    </main>
+
+    <!-- Налаштування (лише власник) -->
+    <main id="tab-settings" class="panel panel--plain" hidden></main>
 
     <!-- Діалоги: Instagram, Facebook, Telegram -->
     <main id="tab-dialogs" class="panel" hidden>
