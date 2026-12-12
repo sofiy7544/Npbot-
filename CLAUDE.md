@@ -20,9 +20,10 @@ SHIPPED → DELIVERED / REFUSED / RETURNED.
 
 User-facing language is Ukrainian/Russian. Match it in new strings.
 
-**Roadmap** (see README): stage 2 — AI agent answering customers in Instagram Direct /
-Facebook Messenger / Threads / Telegram (Meta webhooks → `Conversation`/`Message` tables
-already exist) and creating orders through `OrderService.create()`; stage 3 — market analytics.
+**Stage 2** (README «Етап 2»): Meta webhook (`/webhooks/meta`) + Telegram customer DMs →
+`Conversation`/`Message` → `HandleIncomingMessageUseCase` → `SalesAgent` (Claude, manual tool loop:
+search_catalog, np_find_city, np_find_warehouses, create_order → `OrderService.create()`,
+handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». Stage 3 — market analytics.
 
 ---
 
@@ -32,10 +33,14 @@ already exist) and creating orders through `OrderService.create()`; stage 3 — 
 ```
 domain/          Pure rules: value objects (Phone, Money), order-status.ts (NP code → status), fingerprint.
 application/     Use-cases + ports. orders/: OrderService (create/list/update), CreateTtnForOrderUseCase,
-                 SyncOrderStatusesUseCase. Also IngestMessage/CreateTtn (Telegram text orders), SyncNpWarehouses.
+                 SyncOrderStatusesUseCase. conversations/: ConversationService, HandleIncomingMessageUseCase
+                 (per-conversation lock), SalesAgent (Claude tool loop; LLM injectable for tests).
+                 Also IngestMessage/CreateTtn (Telegram text orders), SyncNpWarehouses.
 infrastructure/  Adapters: nova-poshta/ (HTTP client + mock), telegram/ (bot, TelegramOrderNotifier),
                  persistence/ (Prisma repos), redis/, ai/ (ClaudeExtractor), parser/.
-presentation/    http/ (Fastify: site orders, NP lookups, CRM API), bot/ (grammY handlers + views).
+                 meta/ (webhook signature + parsing, MetaGraphSender), channels/ (routing/Telegram/mock senders),
+                 catalog/ (catalog-data.json from the site, hourly refresh, local fallback).
+presentation/    http/ (Fastify: site orders, NP lookups, CRM API, meta-routes.ts webhook), bot/ (grammY handlers + views).
 jobs/            BullMQ worker + warehouse-sync job/CLI.
 shared/          config (zod-validated env), logger (pino), Result type.
 main.ts          Composition root: HTTP + bot + status-sync timer in one process (main.container.ts wires deps).
@@ -52,7 +57,10 @@ handles 264+ Ukrainian order formats, typo correction, postomat/branch detection
   client** (no server-side catalog yet) — the manager checks totals in CRM.
 - `GET /api/np/cities?q=`, `GET /api/np/warehouses?cityRef=&type=branch|postomat&q=` — checkout autocomplete.
 - `/api/crm/*` — Bearer `ADMIN_API_TOKEN` (empty → 503, CRM off). Orders list/get/patch, `POST …/ttn`,
-  `POST …/refresh-status`, customers, stats.
+  `POST …/refresh-status`, customers, stats, `conversations` (list / get / `POST …/messages` manager reply /
+  `PATCH` aiEnabled+status).
+- `GET|POST /webhooks/meta` — Meta verify + signed events (raw-body parser scoped to that plugin); 200 at once,
+  processing async.
 - `GET /crm` — UI. `GET /health` — Postgres + Redis probe (Railway healthcheck).
 
 ### Running it
