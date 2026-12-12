@@ -32,7 +32,8 @@
     "sync:warehouses:dry": "tsx src/jobs/warehouse-sync-cli.ts -- --dry-run --max=5",
     "smoke:e2e": "tsx scripts/smoke-e2e.ts",
     "test:stage4": "tsx scripts/stage4.test.ts",
-    "test:stage5": "tsx scripts/stage5.test.ts"
+    "test:stage5": "tsx scripts/stage5.test.ts && tsx scripts/observe.test.ts",
+    "test:observe": "tsx scripts/observe.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

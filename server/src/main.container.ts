@@ -43,6 +43,7 @@ import { anthropicLlm } from "./infrastructure/ai/AnthropicLlm.js";
 import { ProductService } from "./application/use-cases/admin/ProductService.js";
 import { SettingsService } from "./application/use-cases/admin/SettingsService.js";
 import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
+import { installSendGuard, ObservedMessageStore } from "./infrastructure/telegram/ChatModeGuard.js";
 import { StaffService } from "./application/use-cases/admin/StaffService.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
 import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
@@ -123,17 +124,29 @@ export async function buildContainer() {
   // Сповіщення працюють за наявності токена, навіть якщо сам бот (polling) вимкнено.
   // Етап 5: токен бота може змінитися з CRM — Api створюється під поточний токен.
   let apiMemo: { token: string; api: Api } | null = null;
+  // Режими чатів: у групи/канали не в режимі ACTIVE (OBSERVE, OFF) жоден метод не пише — сторожа на Api.
   const tgApi = (): Api | null => {
     const t = config.TG_BOT_TOKEN;
     if (!t) return null;
-    if (apiMemo?.token !== t) apiMemo = { token: t, api: new Api(t) };
+    if (apiMemo?.token !== t) {
+      const api = new Api(t);
+      installSendGuard(api, telegramChats);
+      apiMemo = { token: t, api };
+    }
     return apiMemo.api;
   };
-  const telegramChats = new TelegramChatService(prisma, config.ORDER_NOTIFY_CHAT_IDS, async (chatId, text) => {
-    const api = tgApi();
-    if (!api) throw new Error("Telegram-бот не підключений (CRM → Налаштування → Telegram-бот)");
-    await api.sendMessage(chatId, text);
-  }, () => tgApi() !== null);
+  const telegramChats: TelegramChatService = new TelegramChatService(
+    prisma,
+    config.ORDER_NOTIFY_CHAT_IDS,
+    async (chatId, text) => {
+      const api = tgApi();
+      if (!api) throw new Error("Telegram-бот не підключений (CRM → Налаштування → Telegram-бот)");
+      await api.sendMessage(chatId, text);
+    },
+    () => tgApi() !== null,
+    config.ALLOWED_CHAT_IDS,
+  );
+  const observed = new ObservedMessageStore(prisma);
   const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "instagram", TELEGRAM: "tgbot", MANUAL: "crm" };
   const notifier: OrderNotifier = new TelegramOrderNotifier(tgApi, telegramChats, () => config.PUBLIC_URL);
   // Події для «Схеми»: нове замовлення пробігає джерело → сервер → база → групи.
@@ -439,6 +452,7 @@ export async function buildContainer() {
     secretBox,
     bus,
     tgApi,
+    observed,
     site,
     metaConnect,
     integrations,

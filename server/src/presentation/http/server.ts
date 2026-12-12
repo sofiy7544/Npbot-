@@ -15,6 +15,7 @@
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
+import type { ObservedMessageStore } from "../../infrastructure/telegram/ChatModeGuard.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -67,6 +68,8 @@ export type HttpDeps = {
     staff: StaffService;
     dashboard: DashboardService;
     telegramChats: TelegramChatService;
+    /** Етап 5: повідомлення з чатів у режимі «Спостереження». */
+    observed?: ObservedMessageStore;
     catalog: Catalog;
     /** Каталог сайту (для «Додати нові з сайту»). */
     fetchSiteCatalog: () => Promise<CatalogItem[]>;

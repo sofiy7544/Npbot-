@@ -219,11 +219,13 @@ StaffUser, Setting тестової бази.
 - **Сайт:** `GET /api/public/catalog` і `POST /api/public/track` (формат — у [`server/README.md`](server/README.md#-api-для-сайту-етап-5)),
   воронка перегляди → кошик → оформлення → замовлення в «Огляді» й «Схемі».
 - **Бот:** клієнтські команди `/start /catalog /order /help` (uk/ru/en) для всіх; службові — лише адмінам і в групах.
+- **Режими Telegram-чатів:** Активний / Спостереження / Вимкнено. Канал «Posta», група «Чеки» і «ПОСТАВКИ» — у
+  «Спостереженні»: бот лише збирає повідомлення (CRM → «Переглянути повідомлення») і нічого туди не пише.
 
 Нові змінні: `SECRETS_KEY`, `DATA_DIR`, `SITE_URL`, `META_APP_ID` (усе, крім `SECRETS_KEY`, можна задати в CRM).
-Міграція `4_integrations` лише додає таблицю й колонки (наявні дані не змінюються).
+Міграції `4_integrations` і `5_tg_observe` лише додають таблиці й колонки (наявні дані не змінюються).
 
-Перевірка: `npm run test:stage5` — **очищає** IntegrationSecret, StaffUser, Setting тестової бази.
+Перевірка: `npm run test:stage5` — **очищає** IntegrationSecret, StaffUser, Setting, TelegramChat, ObservedMessage тестової бази.
 
 ## Дорожня карта
 

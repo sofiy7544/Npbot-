@@ -1143,12 +1143,19 @@
     var st = s.settings;
 
     var chats = tg.items.map(function (c) {
-      return '<tr data-chat="' + esc(c.id) + '"' + (c.isActive ? "" : ' class="is-off"') + ">" +
-        '<td data-l="Група"><b>' + esc(c.title || "без назви") + '</b><div class="sub mono">' + esc(c.chatId) + (c.isActive ? "" : " · бота видалено") + "</div></td>" +
-        '<td data-l="Замовлення"><input type="checkbox" class="chk" data-cf="notifyOrders"' + (c.notifyOrders ? " checked" : "") + "></td>" +
-        '<td data-l="Діалоги"><input type="checkbox" class="chk" data-cf="notifyDialogs"' + (c.notifyDialogs ? " checked" : "") + "></td>" +
-        '<td data-l="Контент"><input type="checkbox" class="chk" data-cf="notifyContent"' + (c.notifyContent ? " checked" : "") + "></td>" +
-        '<td><button class="btn btn--sm" data-test="' + esc(c.id) + '"' + (tg.canSend ? "" : " disabled") + '>Тест</button> ' +
+      var mode = c.mode || "OFF";
+      var active = mode === "ACTIVE";
+      var dis = mode === "OBSERVE" ? " disabled" : ""; // у вимкненому чаті галочка вмикає «Активний»
+      return '<tr data-chat="' + esc(c.id) + '" data-mode="' + esc(mode) + '"' + (c.isActive ? "" : ' class="is-off"') + ">" +
+        '<td data-l="Група"><b>' + esc(c.title || "без назви") + '</b><div class="sub mono">' + esc(c.chatId) + (c.isActive ? "" : " · бота видалено") + "</div>" +
+          (mode === "OBSERVE" || c.observedCount ? '<button class="btn btn--sm btn--ghost obs-btn" data-obs="' + esc(c.chatId) + '" data-obs-title="' + esc(c.title || c.chatId) + '">Переглянути повідомлення' + (c.observedCount ? " (" + num(c.observedCount) + ")" : "") + "</button>" : "") + "</td>" +
+        '<td data-l="Режим"><select class="inp inp--sm" data-cmode>' + CHAT_MODES.map(function (m) {
+          return '<option value="' + m[0] + '"' + (mode === m[0] ? " selected" : "") + ">" + esc(m[1]) + "</option>";
+        }).join("") + "</select></td>" +
+        '<td data-l="Замовлення"><input type="checkbox" class="chk" data-cf="notifyOrders"' + (c.notifyOrders && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
+        '<td data-l="Діалоги"><input type="checkbox" class="chk" data-cf="notifyDialogs"' + (c.notifyDialogs && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
+        '<td data-l="Контент"><input type="checkbox" class="chk" data-cf="notifyContent"' + (c.notifyContent && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
+        '<td><button class="btn btn--sm" data-test="' + esc(c.id) + '"' + (tg.canSend && active ? "" : " disabled") + '>Тест</button> ' +
         '<button class="btn btn--sm btn--ghost" data-cf-off="' + (c.isActive ? "0" : "1") + '">' + (c.isActive ? "Відключити" : "Повернути") + "</button></td></tr>";
     }).join("");
     var env = tg.envChats.length ? '<p class="sub">Також із змінних сервера (ORDER_NOTIFY_CHAT_IDS): <span class="mono">' + esc(tg.envChats.join(", ")) + "</span> — отримують усе.</p>" : "";
@@ -1174,11 +1181,13 @@
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form>' +
 
       '<h2 class="h" id="tgGroups">Telegram-групи</h2><div class="box">' +
-        '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут, увімкніть галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну (бот підкаже його командою <code>/whoami</code>).</p>' +
-        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
+        '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +
+        '<p class="sub">Режими: «Активний» — сповіщення й відповіді бота; «Спостереження» — бот лише читає й зберігає повідомлення, нічого не пише; «Вимкнено» — бот мовчить. Щоб бот бачив усі повідомлення групи (а не лише команди), зробіть його адміністратором групи.</p>' +
+        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Режим</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
         '<form id="chatForm" class="row-inline" style="margin-top:10px"><input class="inp" name="chatId" placeholder="chat id, напр. -1001234567890" required style="max-width:240px">' +
         '<input class="inp" name="title" placeholder="Назва (необов\'язково)" style="max-width:220px"><button class="btn btn--sm" type="submit">Додати групу</button></form>' +
       "</div>" +
+      '<div id="obsView" class="box obs" hidden></div>' +
 
       '<h2 class="h">Співробітники</h2><div class="box">' +
         '<p class="sub">Власник входить без логіна — паролем ADMIN_API_TOKEN. Менеджер: замовлення, діалоги, клієнти, товари. Перегляд: лише читання.</p>' +
@@ -1215,15 +1224,70 @@
     }
     if (req) req.then(loadSettings).catch(function (ex) { toast(ex.message, true); });
   });
+  // ── Режими чатів і «Спостереження» ──────────────────────
+  var CHAT_MODES = [["ACTIVE", "Активний"], ["OBSERVE", "Спостереження"], ["OFF", "Вимкнено"]];
+  var OBS = { chatId: null, title: "", items: [], next: null };
+  var OBS_KIND = { message: "", edited_message: "редаговано", channel_post: "пост", edited_channel_post: "пост, редаговано" };
+  function openObserved(chatId, title, more) {
+    if (!more) OBS = { chatId: chatId, title: title, items: [], next: null };
+    var q = "/telegram/observed?chatId=" + encodeURIComponent(chatId) + "&limit=50" + (more && OBS.next ? "&before=" + OBS.next : "");
+    return api(q).then(function (d) {
+      OBS.items = OBS.items.concat(d.items);
+      OBS.next = d.next;
+      renderObserved(!more);
+    }).catch(function (ex) { toast(ex.message, true); });
+  }
+  function renderObserved(scroll) {
+    var box = $("#obsView");
+    if (!box) return;
+    box.hidden = false;
+    var list = OBS.items.map(function (m) {
+      var who = m.fromName || m.authorSignature || (m.fromId ? "id " + m.fromId : "");
+      var kind = OBS_KIND[m.kind] || "";
+      var body = m.text || m.caption || "";
+      var meta = [];
+      if (who) meta.push('<span translate="no">' + esc(who) + "</span>");
+      meta.push("<span>" + esc(dt(m.date)) + "</span>");
+      if (kind) meta.push("<span>" + esc(kind) + "</span>");
+      if (m.hasPhoto) meta.push("<span>📷 фото</span>");
+      return '<div class="obs__item"><div class="obs__meta">' + meta.join(" · ") + ' <span class="mono">#' + esc(m.messageId) + "</span></div>" +
+        '<div class="obs__text" translate="no">' + (body ? esc(body) : '<span class="muted">(без тексту)</span>') + "</div></div>";
+    }).join("");
+    box.innerHTML = '<div class="obs__head"><h3 class="h3">Повідомлення: <span translate="no">' + esc(OBS.title) + "</span></h3>" +
+      '<button class="btn btn--sm btn--ghost" data-obs-close>Закрити</button></div>' +
+      '<p class="sub">Бот лише читає цей чат і нічого туди не пише. Найновіші — зверху.</p>' +
+      (list || '<p class="sub">Повідомлень ще немає. Якщо це група і бот не адміністратор, він бачить лише команди — зробіть його адміністратором.</p>') +
+      (OBS.next ? '<div style="margin-top:8px"><button class="btn btn--sm" data-obs-more>Ще</button></div>' : "");
+    if (scroll) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function onChatMode(e) {
+    if (e.target.dataset.cmode === undefined) return false;
+    var row = e.target.closest("[data-chat]");
+    var prev = row.dataset.mode;
+    var next = e.target.value;
+    if (next === "ACTIVE" && prev !== "ACTIVE" && !confirm("Бот зможе писати в цей чат (сповіщення, відповіді на команди). Увімкнути?")) {
+      e.target.value = prev;
+      return true;
+    }
+    api("/telegram-chats/" + row.dataset.chat, { method: "PATCH", body: { mode: next } })
+      .then(function () { toast("Режим змінено"); loadSettings(); })
+      .catch(function (ex) { toast(ex.message, true); loadSettings(); });
+    return true;
+  }
+
   $("#tab-settings").addEventListener("input", onIgInput);
   $("#tab-settings").addEventListener("change", function (e) {
     if (onIgInput(e)) return;
+    if (onChatMode(e)) return;
     var cf = e.target.dataset.cf;
     var row = e.target.closest("[data-chat]");
     if (cf && row) {
       var b = {};
       b[cf] = e.target.checked;
-      api("/telegram-chats/" + row.dataset.chat, { method: "PATCH", body: b }).then(function () { toast("Збережено"); }).catch(function (ex) { toast(ex.message, true); loadSettings(); });
+      api("/telegram-chats/" + row.dataset.chat, { method: "PATCH", body: b }).then(function (d) {
+        toast("Збережено");
+        if (d.chat && d.chat.mode !== row.dataset.mode) loadSettings();
+      }).catch(function (ex) { toast(ex.message, true); loadSettings(); });
     }
     var srow = e.target.closest("[data-staff]");
     if (srow && e.target.dataset.sf === "role") {
@@ -1233,6 +1297,10 @@
   $("#tab-settings").addEventListener("click", function (e) {
     if (onIgClick(e)) return;
     if (e.target.closest("[data-go-mk]")) { mk.sub = "pages"; showTab("marketing"); return; }
+    var ob = e.target.closest("[data-obs]");
+    if (ob) { openObserved(ob.dataset.obs, ob.dataset.obsTitle); return; }
+    if (e.target.closest("[data-obs-more]")) { openObserved(OBS.chatId, OBS.title, true); return; }
+    if (e.target.closest("[data-obs-close]")) { var ov = $("#obsView"); ov.hidden = true; ov.innerHTML = ""; return; }
     var t = e.target.closest("[data-test]");
     if (t) {
       t.disabled = true;

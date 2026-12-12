@@ -22,6 +22,7 @@ import { closeRedis } from "./infrastructure/redis/redis.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { buildHttpServer, startHttpServer } from "./presentation/http/server.js";
 import { BotSupervisor } from "./infrastructure/telegram/BotSupervisor.js";
+import { installSendGuard, observeGate } from "./infrastructure/telegram/ChatModeGuard.js";
 import { syncBotCommands } from "./presentation/bot/shop-commands.js";
 import { LiveTokens } from "./presentation/http/live-routes.js";
 import type { IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
@@ -62,6 +63,7 @@ async function main() {
           staff: container.staff,
           dashboard: container.dashboard,
           telegramChats: container.telegramChats,
+          observed: container.observed,
           catalog: container.catalog,
           fetchSiteCatalog: () => container.catalog.fetchExternal(),
         },
@@ -95,7 +97,25 @@ async function main() {
   // Етап 5: токен можна змінити з CRM → супервізор перезапускає polling (завжди рівно один бот).
   const supervisor = new BotSupervisor(
     (token) => {
-      const b = new TelegramBot(token, container.rateLimiter);
+      const chats = container.telegramChats;
+      const b = new TelegramBot(
+        token,
+        container.rateLimiter,
+        observeGate({
+          policy: chats,
+          store: container.observed,
+          onMigrate: (from, to) => chats.migrated(from, to),
+          onObserved: (chat, kind) =>
+            container.bus.emitEvent({
+              node: "tggroups",
+              kind: "observe",
+              text: `Спостереження: ${kind.includes("channel") ? "пост" : "повідомлення"}${chat.title ? ` · ${chat.title}` : ""}`,
+              path: ["tggroups", "api", "postgres"],
+            }),
+        }),
+      );
+      // Відповіді на команди, кнопки, розбір замовлень — та сама сторожа режимів, що й у сповіщень.
+      installSendGuard(b.bot.api, chats);
       // «Схема»: кожне повідомлення боту — подія (особисті → бот, групи → Telegram-групи).
       b.bot.use(async (ctx, next) => {
         if (ctx.message || ctx.callbackQuery) {
@@ -136,6 +156,8 @@ async function main() {
   container.runtime.on("change", (keys: IntegrationKey[]) => {
     if (keys.includes("TG_BOT_TOKEN")) void supervisor.sync();
   });
+  // Робочі чати магазину (Posta, Чеки, ПОСТАВКИ) — у режимі «Спостереження», якщо запису ще немає.
+  await container.telegramChats.ensureDefaults().catch((e) => log.warn({ err: String(e) }, "tg.chats.ensure_failed"));
   await supervisor.sync();
 
   // ── NP status sync ─────────────────────────────────────────

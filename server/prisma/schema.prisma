@@ -685,9 +685,44 @@ model TelegramChat {
   notifyDialogs Boolean  @default(false)            // діалоги, що потребують людини
   notifyContent Boolean  @default(false)            // автопілот: сторіс/пости на підтвердження
   isActive      Boolean  @default(true)             // false — бота видалили з групи
+  /// OFF — бот мовчить у чаті (крім /register від адміна); OBSERVE — лише читає й зберігає
+  /// повідомлення (ObservedMessage), нічого не надсилає; ACTIVE — сповіщення й відповіді.
+  mode          TgChatMode @default(OFF)
+  /// Для чого чат: shipping (ТТН із постів) | payments (чеки) | supplies (склад) | null.
+  purpose       String?
   addedBy       String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+enum TgChatMode {
+  OFF
+  OBSERVE
+  ACTIVE
+}
+
+/// Повідомлення з чатів у режимі «Спостереження» (OBSERVE): бот лише читає, нічого не пише.
+/// З них потім спроєктуємо ТТН із каналу «Posta» і фіскалізацію чеків.
+model ObservedMessage {
+  id              BigInt   @id @default(autoincrement())
+  chatId          BigInt
+  messageId       Int
+  /// 0 — оригінал; для редагувань — unix-час редагування (кожна версія — окремий рядок).
+  editDate        Int      @default(0)
+  /// message | edited_message | channel_post | edited_channel_post
+  kind            String
+  date            DateTime
+  fromId          BigInt?
+  fromName        String?
+  authorSignature String?
+  text            String?
+  caption         String?
+  hasPhoto        Boolean  @default(false)
+  raw             Json
+  createdAt       DateTime @default(now())
+
+  @@unique([chatId, messageId, editDate])
+  @@index([chatId, id])
 }
 
 /// Налаштування, які власник змінює з CRM без перезапуску сервера.

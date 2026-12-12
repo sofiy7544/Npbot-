@@ -8,7 +8,7 @@
  *   - Per-update correlation ID propagation
  *   - Graceful shutdown (drain in-flight handlers)
  */
-import { Bot, GrammyError, HttpError, type Context } from "grammy";
+import { Bot, GrammyError, HttpError, type Context, type MiddlewareFn } from "grammy";
 import { randomUUID } from "node:crypto";
 import { withContext, makeLogger } from "../../shared/logger.js";
 import { loadConfig } from "../../shared/config.js";
@@ -20,7 +20,12 @@ export class TelegramBot {
   public readonly bot: Bot;
   private isShuttingDown = false;
 
-  constructor(token: string, private readonly rateLimiter: RedisRateLimiter) {
+  constructor(
+    token: string,
+    private readonly rateLimiter: RedisRateLimiter,
+    /** Етап 5: режими чатів — «Спостереження» перехоплює оновлення ще до ліміту запитів і команд. */
+    gate?: MiddlewareFn<Context>,
+  ) {
     this.bot = new Bot(token);
 
     // Correlation ID + structured logging per update
@@ -38,6 +43,8 @@ export class TelegramBot {
         },
       );
     });
+
+    if (gate) this.bot.use(gate);
 
     // Per-user rate limiter
     this.bot.use(async (ctx, next) => {
@@ -60,6 +67,11 @@ export class TelegramBot {
     this.bot.catch((err) => {
       const ctx = err.ctx;
       const e = err.error;
+      if (e instanceof Error && e.name === "ChatModeRefused") {
+        // Чат не в режимі «Активний» — бот свідомо мовчить (див. ChatModeGuard).
+        log.info({ updateId: ctx.update.update_id, msg: e.message }, "tg.silent_chat");
+        return;
+      }
       if (e instanceof GrammyError) {
         // Flood wait — Telegram throttling
         if (e.error_code === 429) {
@@ -98,7 +110,7 @@ export class TelegramBot {
       this.bot
         .start({
           drop_pending_updates: true,
-          allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member"],
+          allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member"],
           onStart: (me) => {
             started = true;
             this.me = { id: me.id, username: me.username };

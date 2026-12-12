@@ -121,7 +121,7 @@ declare module "fastify" {
 }
 
 /** Лише власник: налаштування, Telegram-групи, співробітники, інтеграції (етап 5). */
-const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/, /^\/api\/crm\/integrations/];
+const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/, /^\/api\/crm\/telegram\//, /^\/api\/crm\/integrations/];
 
 // ── Етап 5: тема й мова CRM — для кожного користувача ──────────
 export const PrefsSchema = z
@@ -514,12 +514,30 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     });
 
     // ── Telegram-групи (лише власник) ───────────────────────
-    crm.get("/telegram-chats", async () => ({
-      ok: true,
-      items: await admin.telegramChats.list(),
-      envChats: admin.telegramChats.envChats,
-      canSend: admin.telegramChats.canSend,
-    }));
+    crm.get("/telegram-chats", async () => {
+      const [rows, counts] = await Promise.all([admin.telegramChats.list(), admin.observed?.counts() ?? new Map<string, number>()]);
+      return {
+        ok: true,
+        items: rows.map((r) => ({ ...r, observedCount: counts.get(String(r.chatId)) ?? 0 })),
+        envChats: admin.telegramChats.envChats,
+        canSend: admin.telegramChats.canSend,
+      };
+    });
+
+    // Повідомлення з чатів «Спостереження»: найновіші спочатку, before — курсор «Ще».
+    crm.get("/telegram/observed", async (req, reply) => {
+      const q = z
+        .object({
+          chatId: z.string().regex(/^-?\d{1,18}$/).transform(Number),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          before: z.string().regex(/^\d{1,18}$/).transform((v) => BigInt(v)).optional(),
+        })
+        .safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ ok: false, error: "Вкажіть chatId (число)" });
+      if (!admin.observed) return { ok: true, items: [], next: null };
+      const page = await admin.observed.list(q.data.chatId, q.data.limit, q.data.before);
+      return { ok: true, ...page };
+    });
 
     crm.post("/telegram-chats", async (req, reply) => {
       const body = z
@@ -541,7 +559,14 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.patch("/telegram-chats/:id", async (req, reply) => {
       const id = idOf(req);
       const body = z
-        .object({ title: z.string().trim().max(120), notifyOrders: z.boolean(), notifyDialogs: z.boolean(), notifyContent: z.boolean(), isActive: z.boolean() })
+        .object({
+          title: z.string().trim().max(120),
+          notifyOrders: z.boolean(),
+          notifyDialogs: z.boolean(),
+          notifyContent: z.boolean(),
+          isActive: z.boolean(),
+          mode: z.enum(["OFF", "OBSERVE", "ACTIVE"]),
+        })
         .partial()
         .strict()
         .safeParse(req.body);
