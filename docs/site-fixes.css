@@ -17,3 +17,15 @@
 .order-error__links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
 .order-error__links a { color: #1C3A2E; font-weight: 700; text-decoration: underline; }
 .success-hero__pay { margin: 14px auto 0; max-width: 520px; color: var(--text-soft, #4A453F); font-size: 15px; }
+
+/* ---------- 2. Stock from CRM (catalog-sync.js) ---------- */
+.pcard.is-oos .pcard__media img { opacity: .5; filter: grayscale(.35); }
+.pcard__oos {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; padding: 6px 12px; border-radius: 999px;
+  background: rgba(28, 58, 46, .92); color: #F5F0E8; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  white-space: nowrap; pointer-events: none;
+}
+.pcard__quick-add.is-oos, #addBtn.is-oos, #stickyAdd.is-oos {
+  background: #CFC8BC !important; border-color: #CFC8BC !important; color: #4A453F !important; cursor: not-allowed;
+}
+#colorRow [data-color].is-oos { opacity: .45; }
