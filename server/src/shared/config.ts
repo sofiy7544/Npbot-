@@ -126,6 +126,35 @@ const Schema = z.object({
   // Максимум замовлень з однієї IP за хвилину.
   ORDER_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(10),
 
+  // ─── Етап 2: Meta (Facebook Messenger + Instagram Direct) ──
+  // Усе необов'язкове: без цих змінних сервер працює, вебхук Meta просто вимкнений.
+  // Довільний рядок, який ви вводите в Meta for Developers → Webhooks → Verify token.
+  META_VERIFY_TOKEN: z.string().default(""),
+  // App Secret застосунку Meta (Settings → Basic). Ним перевіряється підпис X-Hub-Signature-256.
+  META_APP_SECRET: z.string().default(""),
+  // Page access token сторінки Facebook (до неї прив'язаний Instagram). Порожньо — відповіді не
+  // відправляються в Meta (mock), але зберігаються в CRM.
+  META_PAGE_ACCESS_TOKEN: z.string().default(""),
+  META_PAGE_ID: z.string().default(""),
+  META_IG_USER_ID: z.string().default(""),
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v21.0"),
+
+  // ─── Етап 2: ІІ-асистент продажів ─────────────────────────
+  // Ключ Claude API. Порожньо — ІІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
+  ANTHROPIC_API_KEY: z.string().default(""),
+  AI_MODEL: z.string().default("claude-opus-5-5"),
+  AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+  AI_MAX_ITERATIONS: z.coerce.number().int().min(1).max(20).default(8),
+  // Звідки брати каталог (ціни, наявність). Оновлюється щогодини; якщо недоступний —
+  // береться локальний файл CATALOG_PATH або docs/catalog-data.json.
+  CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json"),
+  CATALOG_PATH: z.string().default(""),
+  // true → особисті повідомлення боту від клієнтів (не адмінів) обробляє ІІ-асистент.
+  TG_CUSTOMER_CHAT: z
+    .string()
+    .default("")
+    .transform((s) => s.toLowerCase() === "true"),
+
   // ─── Observability ────────────────────────────────────────
   // Set by the cloud platform (Railway/Render/Fly inject PORT). When present the
   // health server binds to it; when absent nothing listens — see presentation/health.

@@ -1,0 +1,64 @@
+/**
+ * Маршрутизація відправки за каналом + Telegram і mock-адаптери.
+ */
+import type { Channel } from "@prisma/client";
+import type { Api } from "grammy";
+import type { ChannelSender, ChannelTarget } from "../../application/ports/channel-sender.js";
+import { type Result, ok, err, AppError } from "../../shared/result.js";
+import { makeLogger } from "../../shared/logger.js";
+
+const log = makeLogger("channels");
+
+/** Відповіді клієнтам, які пишуть боту в особисті (канал TELEGRAM). */
+export class TelegramCustomerSender implements ChannelSender {
+  constructor(private readonly api: Api) {}
+
+  isLive(channel: Channel): boolean {
+    return channel === "TELEGRAM";
+  }
+
+  async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    try {
+      const m = await this.api.sendMessage(Number(target.externalThreadId), text, { link_preview_options: { is_disabled: true } });
+      return ok({ externalId: String(m.message_id) });
+    } catch (e) {
+      log.warn({ err: String(e) }, "tg.customer_send_failed");
+      return err(new AppError("channel.send_failed", `Telegram не прийняв повідомлення: ${String(e)}`));
+    }
+  }
+}
+
+/** Без токенів: нічого не відправляє, лише логує (повідомлення все одно зберігається в CRM). */
+export class MockChannelSender implements ChannelSender {
+  readonly sent: Array<{ target: ChannelTarget; text: string }> = [];
+
+  isLive(): boolean {
+    return false;
+  }
+
+  async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    this.sent.push({ target, text });
+    log.info({ channel: target.channel, to: target.externalThreadId, len: text.length }, "channel.mock_send");
+    return ok({ externalId: null });
+  }
+}
+
+export class RoutingChannelSender implements ChannelSender {
+  constructor(
+    private readonly routes: Partial<Record<Channel, ChannelSender>>,
+    private readonly fallback: ChannelSender = new MockChannelSender(),
+  ) {}
+
+  private pick(channel: Channel): ChannelSender {
+    const s = this.routes[channel];
+    return s && s.isLive(channel) ? s : this.fallback;
+  }
+
+  isLive(channel: Channel): boolean {
+    return this.pick(channel).isLive(channel);
+  }
+
+  send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    return this.pick(target.channel).send(target, text);
+  }
+}

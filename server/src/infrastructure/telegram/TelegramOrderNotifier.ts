@@ -4,7 +4,7 @@
  */
 import { InlineKeyboard, type Api } from "grammy";
 import type { Order } from "@prisma/client";
-import type { OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
+import type { ConversationRef, OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("tg.notify");
@@ -30,6 +30,14 @@ const SOURCE_LABEL: Record<string, string> = {
   FACEBOOK: "Facebook",
   THREADS: "Threads",
   MANUAL: "вручну",
+};
+
+const CHANNEL_ICON: Record<string, string> = {
+  INSTAGRAM: "📸",
+  FACEBOOK: "💙",
+  TELEGRAM: "✈️",
+  THREADS: "🧵",
+  SITE: "🌐",
 };
 
 export function renderNewOrder(o: OrderWithItems): string {
@@ -76,6 +84,15 @@ export class TelegramOrderNotifier implements OrderNotifier {
 
   async orderUpdate(order: Order, text: string): Promise<void> {
     await this.broadcast(`<b>${esc(order.number)}</b> · ${esc(order.lastName)} ${esc(order.firstName)}\n${text}`);
+  }
+
+  async conversationAlert(conv: ConversationRef, text: string): Promise<void> {
+    const icon = CHANNEL_ICON[conv.channel] ?? "💬";
+    const who = conv.title ? esc(conv.title) : `діалог #${conv.id}`;
+    const kb = /^https:\/\//.test(this.crmUrl)
+      ? new InlineKeyboard().url("Відкрити діалог у CRM", `${this.crmUrl}/crm#dialog-${conv.id}`)
+      : undefined;
+    await this.broadcast(`${icon} <b>${esc(SOURCE_LABEL[conv.channel] ?? conv.channel)}</b> · ${who}\n${esc(text)}`, kb);
   }
 
   private async broadcast(text: string, kb?: InlineKeyboard): Promise<void> {

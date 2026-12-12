@@ -1,0 +1,79 @@
+/**
+ * Відправка відповідей через Graph API:
+ *   Messenger і Instagram Direct (Messenger Platform, вхід через Facebook Login) —
+ *   POST /{PAGE_ID}/messages з токеном сторінки, recipient = PSID / IGSID.
+ * Також підтягує ім'я клієнта (профіль) для заголовка діалогу в CRM.
+ */
+import type { Channel } from "@prisma/client";
+import type { ChannelSender, ChannelTarget } from "../../application/ports/channel-sender.js";
+import { type Result, ok, err, AppError } from "../../shared/result.js";
+import { makeLogger } from "../../shared/logger.js";
+
+const log = makeLogger("meta.send");
+
+export type MetaConfig = {
+  pageAccessToken: string;
+  pageId: string;
+  graphVersion: string;
+};
+
+export class MetaGraphSender implements ChannelSender {
+  constructor(
+    private readonly cfg: MetaConfig,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  isLive(channel: Channel): boolean {
+    return (channel === "FACEBOOK" || channel === "INSTAGRAM") && !!this.cfg.pageAccessToken;
+  }
+
+  private url(path: string): string {
+    return `https://graph.facebook.com/${this.cfg.graphVersion}/${path}`;
+  }
+
+  async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    const node = this.cfg.pageId || "me";
+    const body = {
+      recipient: { id: target.externalThreadId },
+      messaging_type: "RESPONSE",
+      message: { text },
+    };
+    try {
+      const res = await this.fetchImpl(this.url(`${node}/messages`), {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.cfg.pageAccessToken}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const json = (await res.json().catch(() => ({}))) as { message_id?: string; error?: { message?: string; code?: number; error_subcode?: number } };
+      if (!res.ok || json.error) {
+        const msg = json.error?.message ?? `HTTP ${res.status}`;
+        log.warn({ channel: target.channel, status: res.status, code: json.error?.code, sub: json.error?.error_subcode, msg }, "meta.send_failed");
+        // 10 / 2018278 — поза 24-годинним вікном; 551 — користувач недоступний
+        return err(new AppError("channel.send_failed", `Meta не прийняла повідомлення: ${msg}`, { code: json.error?.code }));
+      }
+      return ok({ externalId: json.message_id ?? null });
+    } catch (e) {
+      log.warn({ channel: target.channel, err: String(e) }, "meta.send_network");
+      return err(new AppError("channel.send_failed", `Meta недоступна: ${String(e)}`));
+    }
+  }
+
+  /** Ім'я клієнта для CRM. Не кидає: без прав на профіль просто повертає null. */
+  async fetchProfileName(channel: Channel, userId: string): Promise<string | null> {
+    if (!this.cfg.pageAccessToken) return null;
+    const fields = channel === "INSTAGRAM" ? "name,username" : "first_name,last_name";
+    try {
+      const res = await this.fetchImpl(this.url(`${encodeURIComponent(userId)}?fields=${fields}`), {
+        headers: { authorization: `Bearer ${this.cfg.pageAccessToken}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { name?: string; username?: string; first_name?: string; last_name?: string };
+      if (channel === "INSTAGRAM") return j.name || (j.username ? `@${j.username}` : null);
+      return [j.first_name, j.last_name].filter(Boolean).join(" ") || null;
+    } catch {
+      return null;
+    }
+  }
+}

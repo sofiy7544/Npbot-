@@ -1,0 +1,42 @@
+/**
+ * Відправка повідомлення клієнту в його канал (Messenger, Instagram Direct, Telegram).
+ * Реалізації: MetaGraphSender, TelegramCustomerSender, MockChannelSender (без токенів).
+ */
+import type { Channel } from "@prisma/client";
+import type { Result } from "../../shared/result.js";
+
+export type ChannelTarget = {
+  channel: Channel;
+  /** PSID (Messenger), IGSID (Instagram), chat id (Telegram). */
+  externalThreadId: string;
+};
+
+export interface ChannelSender {
+  /** Чи вміє адаптер реально відправляти в цей канал (false — mock / не налаштовано). */
+  isLive(channel: Channel): boolean;
+  send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>>;
+}
+
+/** Обмеження довжини одного повідомлення в каналі. */
+export const MAX_MESSAGE_LEN: Record<Channel, number> = {
+  FACEBOOK: 2000,
+  INSTAGRAM: 1000,
+  TELEGRAM: 4096,
+  THREADS: 500,
+  SITE: 4000,
+};
+
+/** Ріже довгий текст на частини по абзацах / реченнях, не довші за `max`. */
+export function splitMessage(text: string, max: number): string[] {
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest.length > max) {
+    const window = rest.slice(0, max);
+    const cut = Math.max(window.lastIndexOf("\n"), window.lastIndexOf(". "), window.lastIndexOf(" "));
+    const at = cut > max * 0.5 ? cut + 1 : max;
+    out.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}

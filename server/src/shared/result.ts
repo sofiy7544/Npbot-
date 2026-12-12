@@ -64,6 +64,14 @@ export type ErrorCode =
   | "tg.forbidden"
   | "tg.message_not_found"
 
+  // Channels (Meta / Telegram customer chats)
+  | "channel.send_failed"
+  | "channel.window_closed"
+
+  // AI assistant
+  | "ai.api_error"
+  | "ai.not_configured"
+
   // Persistence
   | "db.unique_violation"
   | "db.connection_lost"
