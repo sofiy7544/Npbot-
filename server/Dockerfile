@@ -1,6 +1,6 @@
 # ───────────────────────────────────────────────────────────────────
 # Multi-stage Dockerfile — minimal final image (~150MB).
-# Build: docker build -t tg-ttn-bot:latest .
+# Build: docker build -t stanley-hub:latest .
 # ───────────────────────────────────────────────────────────────────
 
 # ─── Stage 1: deps ────────────────────────────────────────────────
@@ -42,6 +42,7 @@ COPY --from=build --chown=app:app /app/node_modules/@prisma ./node_modules/@pris
 COPY --from=build --chown=app:app /app/node_modules/prisma ./node_modules/prisma
 
 COPY --chown=app:app prisma ./prisma
+COPY --chown=app:app public ./public
 COPY --chown=app:app healthcheck.mjs ./
 COPY --chown=app:app package.json ./
 

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Stanley CRM</title>
+  <link rel="stylesheet" href="/crm/app.css">
+</head>
+<body>
+  <!-- Вхід -->
+  <section id="login" class="login" hidden>
+    <form id="loginForm" class="login__card" autocomplete="off">
+      <div class="brand brand--big">Stanley <span>CRM</span></div>
+      <p class="muted">Замовлення з сайту, Telegram і соцмереж в одному місці.</p>
+      <label class="field">
+        <span>Пароль (ADMIN_API_TOKEN)</span>
+        <input id="loginToken" type="password" required minlength="16" autocomplete="current-password">
+      </label>
+      <button class="btn btn--primary btn--block" type="submit">Увійти</button>
+      <p id="loginError" class="error" hidden></p>
+    </form>
+  </section>
+
+  <!-- Застосунок -->
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <div class="brand">Stanley <span>CRM</span></div>
+      <nav class="tabs" id="tabs">
+        <button class="tab is-active" data-tab="orders">Замовлення</button>
+        <button class="tab" data-tab="customers">Клієнти</button>
+        <button class="tab" data-tab="dialogs">Діалоги</button>
+      </nav>
+      <button class="btn btn--ghost" id="logout" title="Вийти">Вийти</button>
+    </header>
+
+    <section class="stats" id="stats"></section>
+
+    <!-- Замовлення -->
+    <main id="tab-orders" class="panel">
+      <div class="toolbar">
+        <div class="pills" id="statusPills"></div>
+        <input id="search" class="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН">
+      </div>
+      <div id="ordersList" class="list"></div>
+      <div class="pager" id="pager"></div>
+    </main>
+
+    <!-- Клієнти -->
+    <main id="tab-customers" class="panel" hidden>
+      <div class="toolbar">
+        <input id="customerSearch" class="search" type="search" placeholder="Пошук: телефон, ім'я, місто">
+      </div>
+      <div id="customersList" class="list"></div>
+    </main>
+
+    <!-- Діалоги (етап 2) -->
+    <main id="tab-dialogs" class="panel" hidden>
+      <div class="empty">
+        <div class="empty__icon">💬</div>
+        <h2>Діалоги — етап 2</h2>
+        <p>Тут з'являться переписки з клієнтами з Instagram Direct, Facebook Messenger, Threads і Telegram.
+          ІІ-асистент відповідатиме сам, оформлятиме замовлення і передаватиме їх вам; ви зможете
+          перехопити будь-яку розмову.</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Картка замовлення -->
+  <div id="drawerBackdrop" class="backdrop" hidden></div>
+  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog"></aside>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/crm/app.js"></script>
+</body>
+</html>
