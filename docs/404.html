@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сторінку не знайдено</title>
+<meta name="robots" content="noindex">
+<script src="/site-config.js"></script>
+<script>
+  /* Старі «чисті» адреси SPA (/shop, /cart, …) → відповідний розділ магазину. */
+  (function () {
+    var p = location.pathname.replace(/\/+$/, "").toLowerCase();
+    var map = { "/shop": "#shop", "/catalog": "#shop", "/cart": "#cart", "/checkout": "#checkout",
+      "/account": "#account", "/login": "#login", "/register": "#register", "/delivery": "#shipping",
+      "/contacts": "#contact" };
+    if (p === "/b2b") { location.replace("/b2b.html"); return; }
+    if (map[p]) location.replace("/" + map[p]);
+    else if (p.indexOf("/product") === 0) location.replace("/#shop");
+  })();
+</script>
+<style>
+  :root{--bg:#F5F0E8;--ink:#1F1F1F;--muted:#6B6359;--accent:#1C3A2E}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px}
+  .card{max-width:520px;width:100%;text-align:center}
+  .logo{display:inline-flex;align-items:center;gap:10px;color:var(--accent);text-decoration:none;font-weight:700;margin-bottom:28px}
+  .logo b{display:inline-grid;place-items:center;width:34px;height:34px;background:var(--accent);color:var(--bg);font:600 18px/1 "Playfair Display",Georgia,serif}
+  .code{font:600 72px/1 "Playfair Display",Georgia,serif;color:var(--accent);opacity:.25;margin-bottom:8px}
+  h1{font:600 clamp(26px,6vw,36px)/1.2 "Playfair Display",Georgia,serif;color:var(--accent);margin:0 0 12px;font-style:italic}
+  p{color:var(--muted);margin:0 0 24px}
+  .btn{display:inline-block;background:var(--accent);color:var(--bg);text-decoration:none;padding:14px 28px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:13px}
+  .links{margin-top:22px;font-size:14px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+  .links a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <a class="logo" href="/"><b>S</b><span data-brand-name>stanley_brand_ua</span></a>
+  <div class="code">404</div>
+  <h1>Сторінку не знайдено</h1>
+  <p>Можливо, посилання застаріло. Усі термокухлі Stanley — у нашому каталозі.</p>
+  <a class="btn" href="/#shop">До каталогу</a>
+  <div class="links"><a href="/">Головна</a><a href="/#shipping">Доставка</a><a href="/#contact">Контакти</a></div>
+</div></div>
+<script>
+  (function () {
+    var b = window.SITE_BRAND && window.SITE_BRAND.name;
+    if (b) document.querySelectorAll("[data-brand-name]").forEach(function (el) { el.textContent = b; });
+  })();
+</script>
+</body>
+</html>
