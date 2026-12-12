@@ -73,6 +73,12 @@ const DELIVERY: Record<string, DeliveryType> = {
   "np-courier": "NP_COURIER",
 };
 
+/** "Quencher 30oz" + "30oz" → без повтору об'єму. */
+function itemName(name: string, volume?: string): string {
+  if (!volume || name.toLowerCase().includes(volume.toLowerCase())) return name;
+  return `${name} ${volume}`;
+}
+
 export function siteOrderToInput(body: OrderBody): OrderInput {
   const o = body.order;
   const np = body.np ?? {};
@@ -99,7 +105,7 @@ export function siteOrderToInput(body: OrderBody): OrderInput {
     paymentMethod: o.payment,
     items: o.items.map((it) => ({
       sku: it.id,
-      name: [it.name ?? it.id, it.volume].filter(Boolean).join(" "),
+      name: itemName(it.name ?? it.id, it.volume),
       color: it.color ?? null,
       qty: it.qty,
       unitPrice: Math.round(it.price ?? 0),
