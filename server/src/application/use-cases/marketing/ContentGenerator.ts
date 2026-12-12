@@ -1,9 +1,11 @@
 /**
  * Тексти для сторіс і постів: заголовок на картинку, підзаголовок і підпис з хештегами.
- * Claude повертає JSON за схемою (structured outputs); без ключа або при помилці — шаблон.
+ * Модель (Claude або GPT — той самий провайдер, що й у ІІ-продавця) повертає JSON за схемою
+ * (structured outputs); без ключа або при помилці — шаблон.
  */
 import { z } from "zod";
-import type { LlmCreate } from "../conversations/SalesAgent.js";
+import type { LlmClient } from "../../ports/llm.js";
+import { AnthropicClient, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 import { makeLogger } from "../../../shared/logger.js";
 
 const log = makeLogger("content.gen");
@@ -51,16 +53,18 @@ const SYSTEM = `Ти — SMM-менеджер інтернет-магазину 
 
 Правила: лише факти з картки товару (ціна, об'єм, колір, опис). Не вигадуй знижок, подарунків, гарантій, термінів доставки. Без канцеляриту, максимум 2 емодзі. Якщо є додаткові вказівки власника — врахуй їх, якщо вони не суперечать правилам.`;
 
+/** client — будь-який провайдер; create — сирий Claude (сумісність і тести). */
+export type GeneratorLlm = { client: LlmClient; model: string } | { create: LlmCreate; model: string };
+
 export class ContentGenerator {
-  constructor(
-    private readonly llm: () => { create: LlmCreate; model: string } | null,
-  ) {}
+  constructor(private readonly llm: () => GeneratorLlm | null) {}
 
   async generate(input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<{ text: ContentText; by: "ai" | "template" }> {
-    const ai = this.llm();
-    if (ai) {
+    const raw = this.llm();
+    if (raw) {
+      const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
       try {
-        return { text: await this.viaClaude(ai, input), by: "ai" };
+        return { text: await this.viaModel(ai, input), by: "ai" };
       } catch (e) {
         log.warn({ err: e instanceof Error ? e.message : String(e), sku: input.product.sku }, "content.gen_failed_fallback_template");
       }
@@ -68,7 +72,7 @@ export class ContentGenerator {
     return { text: templateText(input.kind, input.product, input.avoid.length), by: "template" };
   }
 
-  private async viaClaude(ai: { create: LlmCreate; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<ContentText> {
+  private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<ContentText> {
     const p = input.product;
     const card = [
       `Товар: ${p.name}`,
@@ -88,17 +92,16 @@ export class ContentGenerator {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const res = await ai.create({
+    const res = await ai.client.chat({
       model: ai.model,
-      max_tokens: 4000,
-      output_config: { effort: "low", format: { type: "json_schema", schema: JSON_SCHEMA } },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: SYSTEM,
+      maxTokens: 4000,
+      effort: "low",
+      json: { name: "content_text", schema: JSON_SCHEMA as unknown as Record<string, unknown> },
+      system: [{ text: SYSTEM }],
       messages: [{ role: "user", content: ask }],
     });
-    if (res.stop_reason === "refusal") throw new Error("model refusal");
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    if (res.stop === "refusal") throw new Error("model refusal");
+    const text = res.text;
     const parsed = TextSchema.parse(JSON.parse(text));
     return {
       headline: clip(parsed.headline, 40),

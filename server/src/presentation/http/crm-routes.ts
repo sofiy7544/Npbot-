@@ -9,6 +9,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { aiState } from "../../infrastructure/ai/provider.js";
 import type { HttpDeps } from "./server.js";
 import { actorOf, StaffError, type Principal } from "../../application/use-cases/admin/StaffService.js";
 import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsService.js";
@@ -366,7 +367,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     const conversations = deps.conversations;
     const ChannelEnum = z.enum(["SITE", "TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS"]);
     const ConvStatusEnum = z.enum(["OPEN", "WAITING", "CLOSED"]);
-    const aiReady = async () => Boolean(cfg.ANTHROPIC_API_KEY) && (await admin.settings.get("ai.enabled"));
+    const aiReady = async () => Boolean(aiState(cfg).provider) && (await admin.settings.get("ai.enabled"));
 
     crm.get("/conversations", async (req, reply) => {
       const q = z
@@ -380,7 +381,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         .safeParse(req.query);
       if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
       const [list, unread, ai] = await Promise.all([conversations.list(q.data), conversations.unreadTotal(), aiReady()]);
-      return { ok: true, ...list, unreadTotal: unread, aiConfigured: ai, aiKey: Boolean(cfg.ANTHROPIC_API_KEY) };
+      return { ok: true, ...list, unreadTotal: unread, aiConfigured: ai, aiKey: Boolean(aiState(cfg).provider) };
     });
 
     crm.get("/conversations/:id", async (req, reply) => {
@@ -493,7 +494,10 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
             pageId: Boolean(cfg.META_PAGE_ID),
             webhookUrl: base ? `${base}/webhooks/meta` : null,
           },
-          ai: { key: Boolean(cfg.ANTHROPIC_API_KEY), model: cfg.AI_MODEL, effort: cfg.AI_EFFORT, enabled: settings["ai.enabled"] },
+          ai: (() => {
+            const a = aiState(cfg);
+            return { key: Boolean(a.provider), provider: a.chosen, model: a.model, label: a.label, effort: cfg.AI_EFFORT, enabled: settings["ai.enabled"] };
+          })(),
           marketing: {
             adAccount: Boolean(cfg.META_AD_ACCOUNT_ID),
             adsToken: Boolean(cfg.META_ADS_TOKEN || cfg.META_PAGE_ACCESS_TOKEN),

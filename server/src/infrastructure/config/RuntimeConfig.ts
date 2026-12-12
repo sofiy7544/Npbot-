@@ -54,6 +54,9 @@ export const INTEGRATION_KEYS = {
   ANTHROPIC_API_KEY: { secret: true, schema: z.string().trim().regex(/^(sk-ant-[\w-]{20,})?$/, "ключ Claude починається з sk-ant-") },
   AI_MODEL: { secret: false, schema: z.string().trim().regex(/^(claude-[a-z0-9.-]{3,60})?$/, "назва моделі, напр. claude-opus-5-5") },
   AI_EFFORT: { secret: false, schema: z.string().trim().regex(/^(low|medium|high|xhigh|max)?$/, "low / medium / high / xhigh / max") },
+  AI_PROVIDER: { secret: false, schema: z.string().trim().toLowerCase().regex(/^(openai|anthropic)?$/, "openai або anthropic") },
+  OPENAI_API_KEY: { secret: true, schema: z.string().trim().regex(/^(sk-[\w-]{20,})?$/, "ключ OpenAI починається з sk-") },
+  OPENAI_MODEL: { secret: false, schema: z.string().trim().regex(/^(gpt-[a-z0-9.-]{1,60})?$/i, "назва моделі, напр. gpt-5.5") },
 
   SITE_URL: { secret: false, schema: z.string().trim().regex(/^(https?:\/\/[^\s/]+(\/[^\s]*)?)?$/, "адреса сайту з https://").transform((s) => s.replace(/\/+$/, "")) },
   SITE_ORIGINS: {
@@ -145,6 +148,7 @@ export class RuntimeConfig extends EventEmitter {
     const spec: KeySpec = INTEGRATION_KEYS[key];
     if (key === "AI_MODEL" && !v) return undefined; // порожня модель/рівень — беремо з середовища
     if (key === "AI_EFFORT" && !v) return undefined;
+    if ((key === "AI_PROVIDER" || key === "OPENAI_MODEL") && !v) return undefined;
     if (key === "SITE_URL" && !v) return undefined;
     return spec.parse ? spec.parse(v) : v;
   }

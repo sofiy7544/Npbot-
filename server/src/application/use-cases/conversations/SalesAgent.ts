@@ -6,7 +6,6 @@
  * з нашою базою, НП і Telegram-сповіщеннями всередині сервера.
  */
 import { createHash } from "node:crypto";
-import type Anthropic from "@anthropic-ai/sdk";
 import type { Channel, Conversation, DeliveryType, Message, OrderSource, PaymentType } from "@prisma/client";
 import type { NovaPoshtaClient } from "../../ports/nova-poshta.js";
 import type { OrderNotifier } from "../../ports/notifier.js";
@@ -15,20 +14,16 @@ import type { ConversationService } from "./ConversationService.js";
 import type { Catalog, CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { codFee, shippingCost, shopRulesText } from "../../../domain/shop-rules.js";
 import { makeLogger } from "../../../shared/logger.js";
+import type { LlmClient, LlmMessage, LlmTurn, ToolCall, ToolResult, ToolSpec } from "../../ports/llm.js";
+import { AnthropicClient, toAnthropicTool, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 
 const log = makeLogger("ai.agent");
 
-type Beta = Anthropic.Beta.Messages.BetaMessage;
-type BetaParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
-type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
-type BetaTool = Anthropic.Beta.Messages.BetaTool;
-type BetaToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam;
-type BetaToolUse = Anthropic.Beta.Messages.BetaToolUseBlock;
-
-export type LlmCreate = (params: BetaParams) => Promise<Beta>;
+export type { LlmCreate };
 
 export type AgentDeps = {
-  llm: LlmCreate;
+  /** Провайдер моделі (етап 6: Claude або GPT). Функція LlmCreate — сирий Claude (для сумісності й тестів). */
+  llm: LlmClient | LlmCreate;
   model: string;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
   maxIterations: number;
@@ -108,17 +103,17 @@ function catalogPrompt(items: readonly CatalogItem[]): string {
 }
 
 // ─── Інструменти (strict: true — модель не може надіслати поле не за схемою) ──
+// Одне джерело правди: TOOL_SPECS → Claude (TOOLS / toAnthropicTool) і GPT (toOpenAITool).
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
 
-export const TOOLS: BetaTool[] = [
+export const TOOL_SPECS: ToolSpec[] = [
   {
     name: "search_catalog",
     description:
       "Пошук товарів у каталозі Stanley за словами (модель, колір, об'єм, тип: термос, кухоль, пляшка, аксесуар). Повертає артикул, назву, колір, ціну і наявність. Використовуй, щоб уточнити, що є в наявності, перед тим як щось радити.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: {
         query: { ...str, description: "Слова для пошуку, напр. «quencher 1.18 рожевий»" },
@@ -131,8 +126,7 @@ export const TOOLS: BetaTool[] = [
   {
     name: "np_find_city",
     description: "Пошук населеного пункту в базі Нової Пошти. Повертає назву, область і ref (потрібен для np_find_warehouses і create_order).",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: { query: { ...str, description: "Назва міста чи села українською" } },
       required: ["query"],
@@ -142,8 +136,7 @@ export const TOOLS: BetaTool[] = [
   {
     name: "np_find_warehouses",
     description: "Список відділень або поштоматів Нової Пошти в місті. Можна звузити за номером чи вулицею.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: {
         city_ref: { ...str, description: "ref міста з np_find_city" },
@@ -158,8 +151,7 @@ export const TOOLS: BetaTool[] = [
     name: "create_order",
     description:
       "Створює замовлення в CRM і сповіщає менеджерів. Викликай ЛИШЕ після того, як клієнт явно підтвердив підсумок. Ціни, доставку й суму сервер рахує сам за каталогом.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: {
         first_name: str,
@@ -209,8 +201,7 @@ export const TOOLS: BetaTool[] = [
     name: "handoff_to_manager",
     description:
       "Передає діалог живому менеджеру: ІІ більше не відповідає в цьому діалозі, менеджери отримують сповіщення в Telegram. Для опту/B2B, скарг, повернень, прохань покликати людину і будь-яких питань без точної відповіді.",
-    strict: true,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: {
         reason: { type: "string", enum: ["b2b", "complaint", "return", "human_requested", "uncertain", "other"] },
@@ -222,12 +213,18 @@ export const TOOLS: BetaTool[] = [
   },
 ];
 
+/** Інструменти у форматі Claude (strict). */
+export const TOOLS = TOOL_SPECS.map(toAnthropicTool);
+
 // ─── Агент ───────────────────────────────────────────────────────────────────
 
 type ToolCtx = { conv: Conversation; orderNumbers: string[]; handedOff: boolean };
 
 export class SalesAgent {
-  constructor(private readonly d: AgentDeps) {}
+  private readonly llm: LlmClient;
+  constructor(private readonly d: AgentDeps) {
+    this.llm = typeof d.llm === "function" ? new AnthropicClient(d.llm) : d.llm;
+  }
 
   /** Відповідає на нові повідомлення клієнта в діалозі. */
   async reply(conversationId: bigint): Promise<AgentOutcome> {
@@ -236,38 +233,33 @@ export class SalesAgent {
     if (!conv.aiEnabled) return { kind: "skipped", reason: "ai_disabled" };
 
     const history = await this.d.conversations.history(conv.id, HISTORY_LIMIT);
-    const messages = toApiMessages(history);
+    const messages: LlmMessage[] = toApiMessages(history).map((m) =>
+      m.role === "user" ? { role: "user", content: m.content } : { role: "assistant", text: m.content, toolCalls: [] },
+    );
     // Остання репліка не від клієнта — відповідати нема на що (усе вже відповіли).
     if (messages.at(-1)?.role !== "user") return { kind: "skipped", reason: "nothing_new" };
     const lastIn = [...history].reverse().find((m) => m.direction === "IN");
 
     await this.d.catalog.ensureFresh();
-    messages.push({ role: "system", content: contextNote(conv) });
+    messages.push({ role: "context", content: contextNote(conv) });
 
     const ctx: ToolCtx = { conv, orderNumbers: [], handedOff: false };
-    const system = [
-      { type: "text" as const, text: `${ROLE_PROMPT}\n\nПравила магазину:\n${shopRulesText()}` },
-      { type: "text" as const, text: catalogPrompt(this.d.catalog.all), cache_control: { type: "ephemeral" as const } },
+    const system: { text: string; cache?: boolean }[] = [
+      { text: `${ROLE_PROMPT}\n\nПравила магазину:\n${shopRulesText()}` },
+      { text: catalogPrompt(this.d.catalog.all), cache: true },
     ];
     const extra = (await this.d.instructions?.().catch(() => ""))?.trim();
-    if (extra) {
-      system.push({
-        type: "text" as const,
-        text: `Додаткові вказівки власника магазину (виконуй, якщо не суперечать правилам вище):\n${extra}`,
-      } as (typeof system)[number]);
-    }
+    if (extra) system.push({ text: `Додаткові вказівки власника магазину (виконуй, якщо не суперечать правилам вище):\n${extra}` });
 
     for (let i = 0; i < this.d.maxIterations; i++) {
-      let res: Beta;
+      let res: LlmTurn;
       try {
-        res = await this.d.llm({
+        res = await this.llm.chat({
           model: this.d.model,
-          max_tokens: 16000,
-          output_config: { effort: this.d.effort },
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
+          maxTokens: 16000,
+          effort: this.d.effort,
           system,
-          tools: TOOLS,
+          tools: TOOL_SPECS,
           messages,
         });
       } catch (e) {
@@ -276,33 +268,28 @@ export class SalesAgent {
         return { kind: "failed", error: errText(e) };
       }
       log.debug(
-        { conversationId: conv.id, stop: res.stop_reason, usage: res.usage, iteration: i },
+        { conversationId: conv.id, provider: this.llm.provider, stop: res.stop, usage: res.usage, iteration: i },
         "ai.response",
       );
 
-      if (res.stop_reason === "refusal") {
+      if (res.stop === "refusal") {
         await this.handoff(ctx, "other", "ІІ відмовився відповідати на це повідомлення — потрібна відповідь менеджера.");
         return { kind: "handoff", reason: "refusal" };
       }
 
-      messages.push({ role: "assistant", content: res.content });
+      messages.push({ role: "assistant", text: res.text, toolCalls: res.toolCalls, native: res.native });
 
-      if (res.stop_reason === "pause_turn") continue;
+      if (res.stop === "pause") continue;
 
-      const toolUses = res.content.filter((b): b is BetaToolUse => b.type === "tool_use");
-      if (res.stop_reason === "tool_use" && toolUses.length) {
-        const results: BetaToolResult[] = [];
-        for (const tu of toolUses) results.push(await this.runTool(tu, ctx));
-        messages.push({ role: "user", content: results });
+      if (res.stop === "tool_use" && res.toolCalls.length) {
+        const results: ToolResult[] = [];
+        for (const tc of res.toolCalls) results.push(await this.runTool(tc, ctx));
+        messages.push({ role: "tool", results });
         continue;
       }
 
-      // end_turn / max_tokens / stop_sequence — відповідь клієнту.
-      const text = res.content
-        .filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === "text")
-        .map((b) => b.text)
-        .join("\n\n")
-        .trim();
+      // end / max_tokens — відповідь клієнту.
+      const text = res.text;
       if (!text) {
         if (!ctx.handedOff) await this.handoff(ctx, "uncertain", "ІІ не сформував відповідь клієнту.");
         return { kind: "handoff", reason: "empty_reply" };
@@ -320,14 +307,14 @@ export class SalesAgent {
     return { kind: "handoff", reason: "max_iterations" };
   }
 
-  private async runTool(tu: BetaToolUse, ctx: ToolCtx): Promise<BetaToolResult> {
-    const input = (tu.input ?? {}) as Record<string, unknown>;
+  private async runTool(tc: ToolCall, ctx: ToolCtx): Promise<ToolResult> {
+    const input = (tc.input ?? {}) as Record<string, unknown>;
     try {
-      const content = await this.execTool(tu.name, input, ctx);
-      return { type: "tool_result", tool_use_id: tu.id, content };
+      const content = await this.execTool(tc.name, input, ctx);
+      return { id: tc.id, content };
     } catch (e) {
-      log.warn({ tool: tu.name, err: errText(e) }, "ai.tool_failed");
-      return { type: "tool_result", tool_use_id: tu.id, content: `Помилка: ${errText(e)}`, is_error: true };
+      log.warn({ tool: tc.name, err: errText(e) }, "ai.tool_failed");
+      return { id: tc.id, content: `Помилка: ${errText(e)}`, isError: true };
     }
   }
 
@@ -477,7 +464,7 @@ function contextNote(conv: Conversation): string {
  *    отримає власну відповідь.
  *  - Підряд однакові ролі склеюються; на початку — лише клієнт.
  */
-export function toApiMessages(history: Message[]): BetaMessageParam[] {
+export function toApiMessages(history: Message[]): { role: "user" | "assistant"; content: string }[] {
   const inById = new Map(history.filter((m) => m.direction === "IN").map((m) => [String(m.id), m]));
   const keyed = history.map((m, idx) => {
     const replyTo = m.direction === "OUT" && m.author === "ai" ? (m.meta as { replyTo?: unknown } | null)?.replyTo : undefined;

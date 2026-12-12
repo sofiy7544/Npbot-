@@ -6,7 +6,8 @@
  *   POST   /integrations/telegram             { token } → getMe → збережено → бот перепідключився
  *   POST   /integrations/np                   { apiKey?, senderRef?, contactRef?, cityRef?, warehouseRef?, phone? }
  *   POST   /integrations/np/senders           { apiKey? } → відправники й контактні особи з кабінету НП
- *   POST   /integrations/ai                   { apiKey?, model?, effort? } → перевірка ключа → збережено
+ *   POST   /integrations/ai                   { provider?, openaiKey?, openaiModel?, apiKey?, model?, effort? } → перевірка → збережено
+ *   POST   /integrations/ai/models            { apiKey? } → моделі GPT для списку (ключ з форми або збережений)
  *   POST   /integrations/meta/app             { appId?, appSecret?, verifyToken? }
  *   POST   /integrations/meta/start           → посилання «Увійти через Facebook»
  *   GET    /integrations/meta/assets          сторінки, Instagram, рекламні акаунти (без токенів)
@@ -121,12 +122,32 @@ export async function registerIntegrationRoutes(
     }
   });
 
+  crm.post("/integrations/ai/models", async (req, reply) => {
+    const b = z.object({ apiKey: str(300).optional() }).strict().safeParse(req.body ?? {});
+    if (!b.success) return bad(reply, b.error);
+    try {
+      return { ok: true, ...(await svc.openaiModels(b.data.apiKey)) };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
   crm.post("/integrations/ai", async (req, reply) => {
-    const b = z.object({ apiKey: str(300).optional(), model: str(80).optional(), effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional() }).strict().safeParse(req.body);
+    const b = z
+      .object({
+        provider: z.enum(["openai", "anthropic"]).optional(),
+        openaiKey: str(300).optional(),
+        openaiModel: str(80).optional(),
+        apiKey: str(300).optional(),
+        model: str(80).optional(),
+        effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+      })
+      .strict()
+      .safeParse(req.body);
     if (!b.success) return bad(reply, b.error);
     try {
       const r = await svc.connectAi(b.data, actor(req));
-      changed("ai", `Claude підключено (${r.model})`);
+      changed("ai", `${r.provider === "openai" ? "GPT (OpenAI)" : "Claude"} підключено (${r.model})`);
       return { ok: true, ...r };
     } catch (e) {
       return fail(reply, e);

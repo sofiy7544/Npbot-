@@ -21,6 +21,7 @@ import { closePrisma } from "./infrastructure/persistence/prisma.js";
 import { closeRedis } from "./infrastructure/redis/redis.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { buildHttpServer, startHttpServer } from "./presentation/http/server.js";
+import { aiState } from "./infrastructure/ai/provider.js";
 import { BotSupervisor } from "./infrastructure/telegram/BotSupervisor.js";
 import { installSendGuard, observeGate } from "./infrastructure/telegram/ChatModeGuard.js";
 import { syncBotCommands } from "./presentation/bot/shop-commands.js";
@@ -35,12 +36,14 @@ async function main() {
     bot: cfg.TG_BOT_DISABLED ? "disabled" : "enabled",
     crm: cfg.ADMIN_API_TOKEN ? "enabled" : "disabled (no ADMIN_API_TOKEN)",
     orderNotifyChats: cfg.ORDER_NOTIFY_CHAT_IDS.length,
-    ai: cfg.ANTHROPIC_API_KEY ? cfg.AI_MODEL : "disabled (no ANTHROPIC_API_KEY)",
+    ai: aiState(cfg).label,
     meta: cfg.META_APP_SECRET ? (cfg.META_PAGE_ACCESS_TOKEN ? "live" : "webhook only (no page token → mock send)") : "disabled",
     tgCustomerChat: cfg.TG_CUSTOMER_CHAT,
   }, "app.starting");
 
   const container = await buildContainer();
+  // Етап 6: провайдер ІІ з урахуванням значень із CRM (напр. «ai=openai gpt-5.5»).
+  log.info({ ai: container.ai().label }, container.ai().label);
   // Каталог для ІІ-асистента: з бази (CRM → «Товари»); перший запуск — імпорт із сайту.
   // Не блокуємо старт, якщо сайт недоступний.
   void container.bootstrapCatalog();
@@ -74,7 +77,7 @@ async function main() {
           settings: container.settings,
           media: container.media,
           publishLive: () => Boolean(cfg.META_PAGE_ACCESS_TOKEN),
-          aiLive: () => Boolean(cfg.ANTHROPIC_API_KEY),
+          aiLive: () => Boolean(container.ai().provider),
         },
         stage5: {
           integration: {

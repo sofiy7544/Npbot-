@@ -13,6 +13,8 @@ import { RuntimeConfigError } from "../../../infrastructure/config/RuntimeConfig
 import type { BotState } from "../../../infrastructure/telegram/BotSupervisor.js";
 import type { MetaConnect } from "./MetaConnect.js";
 import type { SiteService } from "../site/SiteService.js";
+import { OpenAIClient, OpenAIError } from "../../../infrastructure/ai/OpenAIClient.js";
+import { aiState } from "../../../infrastructure/ai/provider.js";
 
 export type CardId = "telegram" | "instagram" | "facebook" | "ads" | "np" | "ai" | "site" | "groups";
 export const CARD_IDS: CardId[] = ["telegram", "instagram", "facebook", "ads", "np", "ai", "site", "groups"];
@@ -46,7 +48,7 @@ const CARD_KEYS: Record<CardId, IntegrationKey[]> = {
   facebook: ["META_APP_ID", "META_APP_SECRET", "META_VERIFY_TOKEN", "META_USER_TOKEN", "META_PAGE_ACCESS_TOKEN", "META_PAGE_ID"],
   ads: ["META_AD_ACCOUNT_ID", "META_ADS_TOKEN"],
   np: ["NP_API_KEY", "NP_SENDER_REF", "NP_SENDER_CONTACT_REF", "NP_SENDER_CITY_REF", "NP_SENDER_WAREHOUSE_REF", "NP_SENDER_PHONE"],
-  ai: ["ANTHROPIC_API_KEY", "AI_MODEL", "AI_EFFORT"],
+  ai: ["AI_PROVIDER", "OPENAI_API_KEY", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "AI_MODEL", "AI_EFFORT"],
   site: ["SITE_URL", "SITE_ORIGINS"],
   groups: [],
 };
@@ -58,7 +60,7 @@ const DISCONNECT: Partial<Record<CardId, Partial<Record<IntegrationKey, string>>
   facebook: { META_PAGE_ACCESS_TOKEN: "", META_PAGE_ID: "", META_USER_TOKEN: "" },
   ads: { META_AD_ACCOUNT_ID: "", META_ADS_TOKEN: "" },
   np: { NP_API_KEY: "" },
-  ai: { ANTHROPIC_API_KEY: "" },
+  ai: { ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" },
 };
 
 export const cardKeys = (id: CardId): IntegrationKey[] => CARD_KEYS[id];
@@ -68,6 +70,10 @@ export const anthropicProbe: AiProbe = async (key, model) => {
   const m = await new Anthropic({ apiKey: key, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);
   return m.display_name || m.id;
 };
+
+/** Моделі GPT за замовчуванням і «швидша й дешевша» (позначка в CRM). */
+export const OPENAI_DEFAULT_MODEL = "gpt-5.5";
+export const OPENAI_FAST_MODEL = "gpt-5.4-mini";
 
 export class IntegrationService {
   constructor(
@@ -171,14 +177,29 @@ export class IntegrationService {
       fields: this.fields("np"),
     });
 
-    // ІІ
-    const aiKey = rt.get("ANTHROPIC_API_KEY");
+    // ІІ (етап 6: GPT або Claude)
+    const ai = this.ai();
     cards.push({
       id: "ai",
-      state: aiKey ? "ok" : "off",
-      summary: aiKey ? `${rt.get("AI_MODEL")} · ${rt.get("AI_EFFORT")}` : "не підключено",
-      hint: aiKey ? null : "Ключ Claude: console.anthropic.com → API Keys",
+      state: ai.provider ? "ok" : "off",
+      summary: ai.provider ? ai.label : "не підключено",
+      hint: ai.provider
+        ? null
+        : ai.chosen === "openai"
+          ? "Ключ OpenAI: platform.openai.com → API keys"
+          : "Ключ Claude: console.anthropic.com → API Keys",
       fields: this.fields("ai"),
+      extra: {
+        provider: ai.chosen,
+        active: ai.provider,
+        model: ai.model,
+        label: ai.label,
+        effort: rt.get("AI_EFFORT"),
+        openaiModel: rt.get("OPENAI_MODEL") || OPENAI_DEFAULT_MODEL,
+        anthropicModel: rt.get("AI_MODEL"),
+        defaultModel: OPENAI_DEFAULT_MODEL,
+        fastModel: OPENAI_FAST_MODEL,
+      },
     });
 
     // Сайт
@@ -336,12 +357,92 @@ export class IntegrationService {
   }
 
   // ── ІІ ───────────────────────────────────────────────────
-  async connectAi(v: { apiKey?: string; model?: string; effort?: string }, actor: string): Promise<{ model: string }> {
+  private ai() {
+    const rt = this.d.runtime;
+    return aiState({
+      AI_PROVIDER: rt.get("AI_PROVIDER"),
+      ANTHROPIC_API_KEY: rt.get("ANTHROPIC_API_KEY"),
+      AI_MODEL: rt.get("AI_MODEL"),
+      OPENAI_API_KEY: rt.get("OPENAI_API_KEY"),
+      OPENAI_MODEL: rt.get("OPENAI_MODEL"),
+    });
+  }
+
+  private openai(key: string): OpenAIClient {
+    return new OpenAIClient({ apiKey: key, fetch: this.f, maxRetries: 1, timeoutMs: 20_000 });
+  }
+
+  private openaiError(e: unknown, model: string): IntegrationError {
+    const s = e instanceof Error ? e.message : String(e);
+    const status = e instanceof OpenAIError ? e.status : 0;
+    const code = e instanceof OpenAIError ? e.code : null;
+    if (status === 401) return new IntegrationError("OpenAI не прийняв ключ — перевірте його", 400, "OPENAI_API_KEY");
+    if (status === 404 || code === "model_not_found") return new IntegrationError(`Модель ${model} недоступна для цього ключа`, 400, "OPENAI_MODEL");
+    if (code === "insufficient_quota") return new IntegrationError("На рахунку OpenAI закінчились кошти (insufficient_quota)", 400, "OPENAI_API_KEY");
+    return new IntegrationError(`OpenAI недоступний: ${s.slice(0, 160)}`, 502);
+  }
+
+  /**
+   * Перевірка ключа OpenAI: список моделей (ключ дійсний, модель доступна) + найдешевший виклик
+   * моделі (кілька токенів), щоб упевнитися, що вона справді відповідає.
+   */
+  private async probeOpenAI(key: string, model: string): Promise<{ models: string[] }> {
+    const c = this.openai(key);
+    let models: string[];
+    try {
+      models = await c.listModels();
+    } catch (e) {
+      throw this.openaiError(e, model);
+    }
+    if (!models.includes(model)) throw new IntegrationError(`Модель ${model} недоступна для цього ключа`, 400, "OPENAI_MODEL");
+    try {
+      await c.chat({ model, maxTokens: 16, system: [], messages: [{ role: "user", content: "ping" }] });
+    } catch (e) {
+      throw this.openaiError(e, model);
+    }
+    return { models };
+  }
+
+  /** Моделі GPT для списку в CRM (ключ — з форми або збережений). */
+  async openaiModels(apiKey?: string): Promise<{ models: string[]; defaultModel: string; fastModel: string; current: string }> {
+    const key = apiKey?.trim() || this.d.runtime.get("OPENAI_API_KEY");
+    if (!key) throw new IntegrationError("Вкажіть ключ OpenAI", 400, "OPENAI_API_KEY");
+    const current = this.d.runtime.get("OPENAI_MODEL") || OPENAI_DEFAULT_MODEL;
+    try {
+      const models = await this.openai(key).listModels();
+      return { models, defaultModel: OPENAI_DEFAULT_MODEL, fastModel: OPENAI_FAST_MODEL, current };
+    } catch (e) {
+      throw this.openaiError(e, current);
+    }
+  }
+
+  async connectAi(
+    v: { provider?: "openai" | "anthropic"; apiKey?: string; model?: string; effort?: string; openaiKey?: string; openaiModel?: string },
+    actor: string,
+  ): Promise<{ model: string; provider: "openai" | "anthropic" }> {
+    const provider = v.provider ?? this.ai().chosen;
+    if (provider === "openai") {
+      const key = v.openaiKey?.trim() || this.d.runtime.get("OPENAI_API_KEY");
+      const model = v.openaiModel?.trim() || this.d.runtime.get("OPENAI_MODEL") || OPENAI_DEFAULT_MODEL;
+      if (!key) throw new IntegrationError("Вкажіть ключ OpenAI", 400, "OPENAI_API_KEY");
+      await this.probeOpenAI(key, model);
+      const patch: Partial<Record<IntegrationKey, string>> = { AI_PROVIDER: "openai" };
+      if (v.openaiKey) patch.OPENAI_API_KEY = v.openaiKey.trim();
+      if (v.openaiModel !== undefined) patch.OPENAI_MODEL = v.openaiModel.trim();
+      if (v.effort !== undefined) patch.AI_EFFORT = v.effort.trim();
+      await this.set(patch, actor);
+      return { model, provider };
+    }
+    const r = await this.connectClaude(v, actor);
+    return { model: r.model, provider };
+  }
+
+  private async connectClaude(v: { provider?: string; apiKey?: string; model?: string; effort?: string }, actor: string): Promise<{ model: string }> {
     const key = v.apiKey?.trim() || this.d.runtime.get("ANTHROPIC_API_KEY");
     const model = v.model?.trim() || this.d.runtime.get("AI_MODEL");
     if (!key) throw new IntegrationError("Вкажіть ключ Claude", 400, "ANTHROPIC_API_KEY");
     const name = await this.probeAi(key, model);
-    const patch: Partial<Record<IntegrationKey, string>> = {};
+    const patch: Partial<Record<IntegrationKey, string>> = v.provider ? { AI_PROVIDER: "anthropic" } : {};
     if (v.apiKey) patch.ANTHROPIC_API_KEY = v.apiKey.trim();
     if (v.model !== undefined) patch.AI_MODEL = v.model.trim();
     if (v.effort !== undefined) patch.AI_EFFORT = v.effort.trim();
@@ -361,6 +462,17 @@ export class IntegrationService {
   }
 
   async testAi(): Promise<TestResult> {
+    const ai = this.ai();
+    if (ai.chosen === "openai") {
+      if (!ai.key) return { ok: false, message: "Ключ OpenAI не задано — ІІ не відповідає, повідомлення йдуть менеджерам" };
+      try {
+        const started = Date.now();
+        await this.probeOpenAI(ai.key, ai.model);
+        return { ok: true, message: `Ключ працює, модель ${ai.model} відповіла за ${((Date.now() - started) / 1000).toFixed(1)} с`, details: { provider: "openai", model: ai.model } };
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+    }
     const key = this.d.runtime.get("ANTHROPIC_API_KEY");
     if (!key) return { ok: false, message: "Ключ не задано — ІІ не відповідає, повідомлення йдуть менеджерам" };
     try {

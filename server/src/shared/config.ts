@@ -174,6 +174,10 @@ const Schema = z.object({
   AI_MODEL: z.string().default("claude-opus-5-5"),
   AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   AI_MAX_ITERATIONS: z.coerce.number().int().min(1).max(20).default(8),
+  // ─── Етап 6: провайдер ІІ — openai (GPT) або anthropic (Claude). Порожньо — той, чий ключ задано.
+  AI_PROVIDER: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(["", "openai", "anthropic"])).default(""),
+  OPENAI_API_KEY: z.string().default(""),
+  OPENAI_MODEL: z.string().default("gpt-5.5"),
   // Звідки брати каталог (ціни, наявність). Оновлюється щогодини; якщо недоступний —
   // береться локальний файл CATALOG_PATH або docs/catalog-data.json.
   CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json"),

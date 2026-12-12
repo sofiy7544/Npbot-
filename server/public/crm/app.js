@@ -470,7 +470,7 @@
       n.hidden = !!d.aiConfigured;
       n.textContent = d.aiConfigured ? "" : d.aiKey
         ? "ІІ-асистент вимкнений у Налаштуваннях — на всі повідомлення відповідає менеджер."
-        : "ІІ-асистент вимкнений (на сервері не задано ANTHROPIC_API_KEY) — на всі повідомлення відповідає менеджер.";
+        : "ІІ-асистент не підключений (CRM → Налаштування → ІІ) — на всі повідомлення відповідає менеджер.";
       renderDialogList();
     }).catch(function (e) { toast(e.message, true); });
   }
@@ -1335,6 +1335,18 @@
   var IG_ORDER = ["telegram", "facebook", "instagram", "ads", "np", "ai", "site", "groups"];
   var IG_ICON = { telegram: "✈️", facebook: "💙", instagram: "📸", ads: "📈", np: "📦", ai: "🤖", site: "🌐", groups: "👥" };
   var AI_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  // Етап 6: GPT (OpenAI) — список моделей приходить із /v1/models (лише gpt-*), поки не завантажено — ці.
+  var GPT_DEFAULT = "gpt-5.5", GPT_FAST = "gpt-5.4-mini";
+  function gptLabel(m) {
+    return m === GPT_FAST ? m + " — " + t("ig.ai.fast") : m === GPT_DEFAULT ? m + " — " + t("ig.ai.recommended") : m;
+  }
+  function loadGptModels(apiKey) {
+    IG.aiModelsErr = null;
+    return api("/integrations/ai/models", { method: "POST", body: apiKey ? { apiKey: apiKey } : {} })
+      .then(function (r) { IG.aiModels = r.models; })
+      .catch(function (e) { IG.aiModelsErr = e.message; })
+      .then(renderIntegrations);
+  }
   function igTitle(id) { return t("ig." + id + ".title"); }
   function loadIntegrations() {
     return api("/integrations").then(function (d) {
@@ -1403,12 +1415,34 @@
         '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
     }
     if (id === "ai") {
-      var model = val("ai", "AI_MODEL"), effort = val("ai", "AI_EFFORT") || "medium";
-      var models = AI_MODELS.indexOf(model) < 0 && model ? AI_MODELS.concat([model]) : AI_MODELS;
-      return '<form class="ig__form" data-ig-form="ai">' + inp("apiKey", t("ig.ai.key"), { type: "password", ph: "sk-ant-…" }) +
-        "<label>" + esc(t("ig.ai.model")) + '<select class="inp" name="model">' + models.map(function (m) { return "<option" + (m === model ? " selected" : "") + ">" + esc(m) + "</option>"; }).join("") + "</select></label>" +
-        "<label>" + esc(t("ig.ai.effort")) + '<select class="inp" name="effort">' + ["low", "medium", "high", "xhigh", "max"].map(function (m) { return '<option value="' + m + '"' + (m === effort ? " selected" : "") + ">" + esc(t("ig.ai.effort." + m)) + "</option>"; }).join("") + "</select></label>" +
-        '<p class="sub">' + esc(t("ig.ai.how")) + "</p>" +
+      var ax = (igCard("ai") || {}).extra || {};
+      var prov = IG.aiProvider || ax.provider || "openai";
+      var effort = val("ai", "AI_EFFORT") || ax.effort || "medium";
+      var effortSel = "<label>" + esc(t("ig.ai.effort")) + '<select class="inp" name="effort">' + ["low", "medium", "high", "xhigh", "max"].map(function (m) { return '<option value="' + m + '"' + (m === effort ? " selected" : "") + ">" + esc(t("ig.ai.effort." + m)) + "</option>"; }).join("") + "</select></label>";
+      var provSel = "<label>" + esc(t("ig.ai.provider")) + '<select class="inp" name="provider" data-ai-provider>' +
+        '<option value="openai"' + (prov === "openai" ? " selected" : "") + ">GPT (OpenAI)</option>" +
+        '<option value="anthropic"' + (prov === "anthropic" ? " selected" : "") + ">Claude (Anthropic)</option></select></label>";
+      var body;
+      if (prov === "openai") {
+        var cur = ax.openaiModel || GPT_DEFAULT;
+        var list = (IG.aiModels || [GPT_DEFAULT, GPT_FAST]).slice();
+        [GPT_FAST, GPT_DEFAULT, cur].forEach(function (m) { if (list.indexOf(m) < 0) list.unshift(m); });
+        list.sort(function (a, b) { return (a === GPT_DEFAULT ? -2 : a === GPT_FAST ? -1 : 0) - (b === GPT_DEFAULT ? -2 : b === GPT_FAST ? -1 : 0); });
+        var keySet = (igCard("ai").fields.filter(function (f) { return f.key === "OPENAI_API_KEY"; })[0] || {}).set;
+        body = inp("openaiKey", t("ig.ai.openaiKey"), { type: "password", ph: keySet ? t("ig.keepSecret") : "sk-…" }) +
+          "<label>" + esc(t("ig.ai.model")) + '<select class="inp" name="openaiModel">' + list.map(function (m) { return '<option value="' + esc(m) + '"' + (m === cur ? " selected" : "") + ">" + esc(gptLabel(m)) + "</option>"; }).join("") + "</select></label>" +
+          '<div><button class="btn btn--sm" type="button" data-ai-models>' + esc(t(IG.aiModels ? "ig.ai.modelsReload" : "ig.ai.modelsLoad")) + "</button>" +
+          (IG.aiModels ? ' <span class="sub">' + esc(t("ig.ai.modelsCount", { n: IG.aiModels.length })) + "</span>" : "") +
+          (IG.aiModelsErr ? ' <span class="sub" style="color:var(--danger)">' + esc(IG.aiModelsErr) + "</span>" : "") + "</div>" +
+          effortSel + '<p class="sub">' + esc(t("ig.ai.howOpenai")) + "</p>";
+      } else {
+        var model = val("ai", "AI_MODEL");
+        var models = AI_MODELS.indexOf(model) < 0 && model ? AI_MODELS.concat([model]) : AI_MODELS;
+        body = inp("apiKey", t("ig.ai.key"), { type: "password", ph: "sk-ant-…" }) +
+          "<label>" + esc(t("ig.ai.model")) + '<select class="inp" name="model">' + models.map(function (m) { return "<option" + (m === model ? " selected" : "") + ">" + esc(m) + "</option>"; }).join("") + "</select></label>" +
+          effortSel + '<p class="sub">' + esc(t("ig.ai.how")) + "</p>";
+      }
+      return '<form class="ig__form" data-ig-form="ai">' + provSel + body +
         '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
     }
     if (id === "site") {
@@ -1539,17 +1573,42 @@
     else if (kind === "ads") req = api("/integrations/ads", { method: "POST", body: { adAccountId: String(f.get("adAccountId") || "").trim() } }).then(igDone("ads"), igFail("ads"));
     else if (kind === "np") req = npSave(f).then(igDone("np"), igFail("np"));
     else if (kind === "ai") {
-      var ab = { model: String(f.get("model")), effort: String(f.get("effort")) };
-      var k = String(f.get("apiKey") || "").trim();
-      if (k) ab.apiKey = k;
-      req = api("/integrations/ai", { method: "POST", body: ab }).then(function (r) { return igDone("ai", t("ig.ai.ok") + " " + r.model)(r); }, igFail("ai"));
+      var prov = String(f.get("provider") || "openai");
+      var ab = { provider: prov, effort: String(f.get("effort")) };
+      if (prov === "openai") {
+        ab.openaiModel = String(f.get("openaiModel") || GPT_DEFAULT);
+        var ok2 = String(f.get("openaiKey") || "").trim();
+        if (ok2) ab.openaiKey = ok2;
+      } else {
+        ab.model = String(f.get("model"));
+        var k = String(f.get("apiKey") || "").trim();
+        if (k) ab.apiKey = k;
+      }
+      req = api("/integrations/ai", { method: "POST", body: ab }).then(function (r) {
+        IG.aiProvider = null;
+        return igDone("ai", t("ig.ai.ok") + " " + (r.provider === "openai" ? "GPT " : "Claude ") + r.model)(r);
+      }, igFail("ai"));
     } else if (kind === "site") req = api("/integrations/site", { method: "POST", body: { siteUrl: String(f.get("siteUrl") || "").trim(), origins: String(f.get("origins") || "").trim() } }).then(igDone("site"), igFail("site"));
     if (req) req.then(function () { if (btn) btn.disabled = false; }, function () { if (btn) btn.disabled = false; });
     return true;
   }
   function onIgClick(e) {
     var b;
-    if ((b = e.target.closest("[data-ig-open]"))) { var id = b.dataset.igOpen; IG.open[id] = !IG.open[id]; if (id === "instagram") IG.open.facebook = IG.open.instagram; renderIntegrations(); return true; }
+    if ((b = e.target.closest("[data-ai-models]"))) {
+      var fk = b.closest("form").querySelector("[name=openaiKey]");
+      b.disabled = true;
+      loadGptModels(fk ? fk.value.trim() : "");
+      return true;
+    }
+    if ((b = e.target.closest("[data-ig-open]"))) {
+      var id = b.dataset.igOpen; IG.open[id] = !IG.open[id]; if (id === "instagram") IG.open.facebook = IG.open.instagram;
+      renderIntegrations();
+      // Картка ІІ: ключ OpenAI вже збережено — підтягнути список моделей одразу.
+      var aic = igCard("ai");
+      if (id === "ai" && IG.open.ai && !IG.aiModels && aic && (aic.extra || {}).provider === "openai" &&
+        aic.fields.some(function (f) { return f.key === "OPENAI_API_KEY" && f.set; })) loadGptModels("");
+      return true;
+    }
     if ((b = e.target.closest("[data-ig-test]"))) {
       var tid = b.dataset.igTest;
       b.disabled = true;
@@ -1604,6 +1663,11 @@
   }
   var igCityTimer;
   function onIgInput(e) {
+    if (e.type === "change" && e.target.dataset && e.target.dataset.aiProvider !== undefined) {
+      IG.aiProvider = e.target.value;
+      renderIntegrations();
+      return true;
+    }
     var form = e.target.closest('[data-ig-form="np"]');
     if (!form) return false;
     if (e.target.name === "city") {
@@ -1815,7 +1879,7 @@
         kpi(o.awaiting, "чекають підтвердження") + kpi(o.scheduled, "заплановано") + kpi(o.publishedToday, "опубліковано сьогодні", o.failed ? o.failed + " з помилкою" : "") +
       "</div>" +
       '<p class="sub">' + chip(d.live.publish, d.live.publish ? "публікує в Instagram / Facebook" : "тестовий режим: публікація лише в CRM (немає токена сторінки)") + " " +
-        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (немає ключа Claude)") + "</p>" +
+        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (ІІ не підключено)") + "</p>" +
       '<div class="grid-2">' +
       '<form class="box" id="apForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
         '<label class="switch full"><input type="checkbox" name="enabled"' + (s["autopilot.enabled"] ? " checked" : "") + dis + "> Автопілот увімкнено — сам готує сторіс і пости на 2 дні вперед</label>" +

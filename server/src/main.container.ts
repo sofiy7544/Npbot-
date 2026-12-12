@@ -39,7 +39,10 @@ import { RoutingChannelSender, TelegramCustomerSender } from "./infrastructure/c
 import { ConversationService } from "./application/use-cases/conversations/ConversationService.js";
 import { SalesAgent } from "./application/use-cases/conversations/SalesAgent.js";
 import { HandleIncomingMessageUseCase } from "./application/use-cases/conversations/HandleIncomingMessageUseCase.js";
-import { anthropicLlm } from "./infrastructure/ai/AnthropicLlm.js";
+import { AnthropicClient, anthropicCreate } from "./infrastructure/ai/AnthropicClient.js";
+import { OpenAIClient } from "./infrastructure/ai/OpenAIClient.js";
+import { aiState } from "./infrastructure/ai/provider.js";
+import type { LlmClient } from "./application/ports/llm.js";
 import { ProductService } from "./application/use-cases/admin/ProductService.js";
 import { SettingsService } from "./application/use-cases/admin/SettingsService.js";
 import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
@@ -65,7 +68,6 @@ import { SiteService } from "./application/use-cases/site/SiteService.js";
 import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
 import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
 import type { NodeStatus } from "./presentation/http/live-routes.js";
-import type { LlmCreate } from "./application/use-cases/conversations/SalesAgent.js";
 import type { NovaPoshtaClient } from "./application/ports/nova-poshta.js";
 
 const log = makeLogger("container");
@@ -217,30 +219,45 @@ export async function buildContainer() {
     TELEGRAM: new TelegramCustomerSender(tgApi),
   });
   const conversationService = new ConversationService(prisma, channelSender);
-  // Етап 5: ключ Claude може змінитися з CRM — клієнт створюється під поточний ключ.
-  let llmMemo: { key: string; llm: LlmCreate } | null = null;
-  const currentLlm = (): LlmCreate | null => {
-    const k = config.ANTHROPIC_API_KEY;
-    if (!k) return null;
-    if (llmMemo?.key !== k) llmMemo = { key: k, llm: anthropicLlm(k) };
-    return llmMemo.llm;
-  };
-  const liveLlm: LlmCreate = async (params) => {
-    const llm = currentLlm();
-    if (!llm) throw new Error("Claude не підключений");
-    try {
-      const r = await llm(params);
-      bus.emitEvent({ node: "ai", kind: "reply", text: "Claude відповів", path: ["api", "ai"] });
-      return r;
-    } catch (e) {
-      bus.emitEvent({ node: "ai", kind: "error", text: "Помилка Claude", ok: false, path: ["api", "ai"] });
-      throw e;
+  // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
+  // змінитися без перезапуску — клієнт створюється під поточні значення.
+  const ai = () => aiState(config);
+  let llmMemo: { sig: string; client: LlmClient } | null = null;
+  const currentClient = (): LlmClient | null => {
+    const s = ai();
+    if (!s.provider) return null;
+    const sig = `${s.provider}:${s.key}`;
+    if (llmMemo?.sig !== sig) {
+      llmMemo = {
+        sig,
+        client: s.provider === "openai" ? new OpenAIClient({ apiKey: s.key, timeoutMs: 90_000, maxRetries: 3 }) : new AnthropicClient(anthropicCreate(s.key)),
+      };
     }
+    return llmMemo.client;
+  };
+  const AI_NAME = { openai: "GPT", anthropic: "Claude" } as const;
+  const liveLlm: LlmClient = {
+    get provider() {
+      return ai().chosen;
+    },
+    async chat(req) {
+      const client = currentClient();
+      if (!client) throw new Error("ІІ не підключений (CRM → Налаштування → ІІ)");
+      const name = AI_NAME[client.provider];
+      try {
+        const r = await client.chat(req);
+        bus.emitEvent({ node: "ai", kind: "reply", text: `${name} відповів`, path: ["api", "ai"] });
+        return r;
+      } catch (e) {
+        bus.emitEvent({ node: "ai", kind: "error", text: `Помилка ${name}`, ok: false, path: ["api", "ai"] });
+        throw e;
+      }
+    },
   };
   const salesAgent = new SalesAgent({
     llm: liveLlm,
     get model() {
-      return config.AI_MODEL;
+      return ai().model;
     },
     get effort() {
       return config.AI_EFFORT;
@@ -257,7 +274,7 @@ export async function buildContainer() {
   const handleIncomingRaw = new HandleIncomingMessageUseCase({
     conversations: conversationService,
     notifier: liveNotifier,
-    agent: () => (config.ANTHROPIC_API_KEY ? salesAgent : null),
+    agent: () => (ai().provider ? salesAgent : null),
     profileLookup: (channel, id) =>
       channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
     aiEnabled: () => settings.get("ai.enabled"),
@@ -297,7 +314,7 @@ export async function buildContainer() {
   const content = new ContentService({
     prisma,
     settings,
-    generator: new ContentGenerator(() => (currentLlm() ? { create: liveLlm, model: config.AI_MODEL } : null)),
+    generator: new ContentGenerator(() => (ai().provider ? { client: liveLlm, model: ai().model } : null)),
     publisher: new ContentPublisher(graph, metaCreds),
     media,
     loadPhoto: makePhotoLoader(() => siteBase(config)),
@@ -453,6 +470,8 @@ export async function buildContainer() {
     bus,
     tgApi,
     observed,
+    /** Етап 6: активний провайдер ІІ (ai=openai gpt-5.5). */
+    ai,
     site,
     metaConnect,
     integrations,
