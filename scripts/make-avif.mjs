@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Generate an .avif next to every .webp under img/, and write img/avif-manifest.json.
+/* Generate an .avif next to every .webp under docs/img/, and write img/avif-manifest.json.
  *
  * AVIF is ~30–50% smaller than webp at equal quality. The site uses this as a
  * progressive enhancement: assets/avif.js upgrades <img> from webp to avif only
@@ -9,7 +9,7 @@
  * Requires sharp (has no network access in CI sandboxes):
  *     npm i -D sharp
  *     node scripts/make-avif.mjs
- *     # then mirror img/ -> docs/img/ and commit the .avif + manifest
+ *     # then commit the .avif + manifest
  *
  * Re-runnable: skips avif files already newer than their webp source.
  */
@@ -23,7 +23,7 @@ catch {
   process.exit(1);
 }
 
-const ROOT = 'img';
+const ROOT = 'docs/img';
 const QUALITY = 50;   // avif q50 ≈ webp q80 visually, far smaller
 const EFFORT = 4;     // 0..9 (higher = slower, a bit smaller)
 
