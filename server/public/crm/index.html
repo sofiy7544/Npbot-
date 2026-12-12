@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Stanley CRM</title>
   <link rel="stylesheet" href="/crm/app.css">
+  <script src="/crm/i18n.js"></script>
 </head>
 <body>
   <!-- Вхід -->
@@ -23,6 +24,10 @@
       </label>
       <button class="btn btn--primary btn--block" type="submit">Увійти</button>
       <p id="loginError" class="error" hidden></p>
+      <div class="prefs" style="justify-content:center;margin-top:14px">
+        <select data-pref="lang" aria-label="Мова"><option value="uk">Українська</option><option value="ru">Русский</option><option value="en">English</option></select>
+        <select data-pref="theme" aria-label="Тема"><option value="">Авто</option><option value="light">Світла</option><option value="dark">Темна</option><option value="stanley">Stanley</option></select>
+      </div>
     </form>
   </section>
 
@@ -37,8 +42,13 @@
         <button class="tab" data-tab="customers">Клієнти</button>
         <button class="tab" data-tab="products">Товари</button>
         <button class="tab" data-tab="marketing">Маркетинг</button>
+        <button class="tab" data-tab="schema">Схема</button>
         <button class="tab" data-tab="settings" data-owner>Налаштування</button>
       </nav>
+      <div class="prefs">
+        <select data-pref="lang" aria-label="Мова" title="Мова"><option value="uk">UA</option><option value="ru">RU</option><option value="en">EN</option></select>
+        <select data-pref="theme" aria-label="Тема" title="Тема"><option value="">Авто</option><option value="light">Світла</option><option value="dark">Темна</option><option value="stanley">Stanley</option></select>
+      </div>
       <span class="me" id="me"></span>
       <button class="btn btn--ghost" id="logout" title="Вийти">Вийти</button>
     </header>
@@ -88,6 +98,9 @@
       <div id="mkBody"></div>
     </main>
 
+    <!-- Схема: що з чим з'єднано, у реальному часі -->
+    <main id="tab-schema" class="panel panel--plain" hidden></main>
+
     <!-- Налаштування (лише власник) -->
     <main id="tab-settings" class="panel panel--plain" hidden></main>
 
@@ -113,6 +126,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
+  <script src="/crm/schema.js"></script>
   <script src="/crm/app.js"></script>
 </body>
 </html>

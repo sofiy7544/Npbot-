@@ -1,0 +1,462 @@
+/* Stanley CRM — мови (uk типова, ru, en) і теми (світла, темна, Stanley).
+ *
+ * Два шари перекладу:
+ *  - K: ключі для нового коду — t("ig.save");
+ *  - P: фрази інтерфейсу. Код CRM пише українською, а цей файл перекладає готовий DOM
+ *    (текст, placeholder, title) за точним збігом; «{}» — змінна частина (число, назва).
+ * Дані клієнтів (повідомлення, імена, підписи постів) не перекладаються: [translate="no"], .msg тощо.
+ * Відповіді ІІ клієнтам від мови CRM не залежать.
+ * Кожен запис — [uk, ru, en], тож набори ключів у трьох мовах однакові за побудовою (перевіряє test:stage5).
+ */
+(function (root) {
+  "use strict";
+  var LANGS = ["uk", "ru", "en"];
+  var LOCALE = { uk: "uk-UA", ru: "ru-UA", en: "en-GB" };
+  var THEMES = ["light", "dark", "stanley"];
+
+  var K = {
+    "common.loading": ["Завантажую…", "Загружаю…", "Loading…"],
+    "ig.h": ["Інтеграції", "Интеграции", "Integrations"],
+    "ig.sub": ["Підключення сервісів прямо з CRM. Токени зберігаються зашифровано; у браузері видно лише останні 4 символи. Значення з CRM мають пріоритет над змінними сервера.", "Подключение сервисов прямо из CRM. Токены хранятся зашифрованно; в браузере видны только последние 4 символа. Значения из CRM важнее переменных сервера.", "Connect services right from the CRM. Tokens are stored encrypted; the browser only ever sees the last 4 characters. CRM values take priority over server variables."],
+    "ig.telegram.title": ["Telegram-бот", "Telegram-бот", "Telegram bot"],
+    "ig.facebook.title": ["Facebook-сторінка", "Facebook-страница", "Facebook Page"],
+    "ig.instagram.title": ["Instagram", "Instagram", "Instagram"],
+    "ig.ads.title": ["Meta Ads", "Meta Ads", "Meta Ads"],
+    "ig.np.title": ["Нова Пошта", "Новая Почта", "Nova Poshta"],
+    "ig.ai.title": ["Claude (ІІ-продавець)", "Claude (ИИ-продавец)", "Claude (AI seller)"],
+    "ig.site.title": ["Сайт", "Сайт", "Website"],
+    "ig.groups.title": ["Telegram-групи", "Telegram-группы", "Telegram groups"],
+    "ig.src.unreadable": ["не читається", "не читается", "unreadable"],
+    "ig.src.crm": ["з CRM", "из CRM", "from CRM"],
+    "ig.src.env": ["зі змінних сервера", "из переменных сервера", "from server variables"],
+    "ig.src.none": ["не задано", "не задано", "not set"],
+    "ig.keepSecret": ["порожньо — залишити як є", "пусто — оставить как есть", "empty — keep current"],
+    "ig.save": ["Зберегти", "Сохранить", "Save"],
+    "ig.connect": ["Підключити", "Подключить", "Connect"],
+    "ig.reconnect": ["Перепідключити", "Переподключить", "Reconnect"],
+    "ig.test": ["Перевірити", "Проверить", "Test"],
+    "ig.testing": ["Перевіряю…", "Проверяю…", "Testing…"],
+    "ig.disconnect": ["Відключити", "Отключить", "Disconnect"],
+    "ig.disconnected": ["Відключено", "Отключено", "Disconnected"],
+    "ig.reset": ["Змінні сервера", "Переменные сервера", "Server variables"],
+    "ig.resetHint": ["Видалити значення з CRM і повернутися до змінних сервера (Railway)", "Удалить значения из CRM и вернуться к переменным сервера (Railway)", "Remove the CRM values and fall back to server variables (Railway)"],
+    "ig.resetDone": ["Повернено змінні сервера", "Возвращены переменные сервера", "Back to server variables"],
+    "ig.confirmOff": ["Відключити", "Отключить", "Disconnect"],
+    "ig.confirmReset": ["Видалити значення з CRM і використовувати змінні сервера?", "Удалить значения из CRM и использовать переменные сервера?", "Remove the CRM values and use server variables?"],
+    "ig.saved": ["Збережено", "Сохранено", "Saved"],
+    "ig.telegram.token": ["Токен бота", "Токен бота", "Bot token"],
+    "ig.telegram.how": ["@BotFather → /mybots → бот → API Token. Після збереження бот перезапуститься сам — без передеплою.", "@BotFather → /mybots → бот → API Token. После сохранения бот перезапустится сам — без передеплоя.", "@BotFather → /mybots → your bot → API Token. The bot restarts by itself after saving — no redeploy."],
+    "ig.telegram.ok": ["Бот підключено:", "Бот подключён:", "Bot connected:"],
+    "ig.telegram.admins": ["Адмінів (ADMIN_TG_IDS):", "Админов (ADMIN_TG_IDS):", "Admins (ADMIN_TG_IDS):"],
+    "ig.meta.redirect": ["OAuth Redirect URI (Facebook Login → Settings):", "OAuth Redirect URI (Facebook Login → Settings):", "OAuth Redirect URI (Facebook Login → Settings):"],
+    "ig.meta.oauth": ["Підключити через Facebook", "Подключить через Facebook", "Connect with Facebook"],
+    "ig.meta.pick": ["Обрати сторінку", "Выбрать страницу", "Choose page"],
+    "ig.meta.needApp": ["Спершу збережіть App ID і App Secret (developers.facebook.com → ваш застосунок → Settings → Basic). Потрібен https PUBLIC_URL.", "Сначала сохраните App ID и App Secret (developers.facebook.com → ваше приложение → Settings → Basic). Нужен https PUBLIC_URL.", "Save the App ID and App Secret first (developers.facebook.com → your app → Settings → Basic). An https PUBLIC_URL is required."],
+    "ig.meta.manual": ["Вставити токен вручну", "Вставить токен вручную", "Paste a token manually"],
+    "ig.meta.token": ["Токен сторінки або користувача", "Токен страницы или пользователя", "Page or user token"],
+    "ig.meta.webhook": ["Вебхук для Meta:", "Вебхук для Meta:", "Meta webhook:"],
+    "ig.meta.showVerify": ["Показати Verify token", "Показать Verify token", "Show verify token"],
+    "ig.meta.noVerify": ["Verify token ще не задано", "Verify token ещё не задан", "No verify token yet"],
+    "ig.meta.noPages": ["Цей акаунт не адмініструє жодної сторінки", "Этот аккаунт не администрирует ни одной страницы", "This account manages no pages"],
+    "ig.meta.as": ["Увійшли як", "Вошли как", "Signed in as"],
+    "ig.meta.noIg": ["без Instagram", "без Instagram", "no Instagram"],
+    "ig.meta.withIg": ["Підключити й Instagram цієї сторінки", "Подключить и Instagram этой страницы", "Also connect this page's Instagram"],
+    "ig.meta.noAds": ["— без реклами —", "— без рекламы —", "— no ads —"],
+    "ig.meta.connectPage": ["Підключити сторінку", "Подключить страницу", "Connect page"],
+    "ig.meta.userSaved": ["Токен користувача збережено — оберіть сторінку", "Токен пользователя сохранён — выберите страницу", "User token saved — choose a page"],
+    "ig.meta.pageSaved": ["Підключено сторінку", "Подключена страница", "Page connected"],
+    "ig.meta.subscribed": ["вебхук підписано", "вебхук подписан", "webhook subscribed"],
+    "ig.meta.notSubscribed": ["вебхук не підписався — перевірте права pages_manage_metadata", "вебхук не подписался — проверьте права pages_manage_metadata", "webhook not subscribed — check pages_manage_metadata"],
+    "ig.meta.loggedIn": ["Вхід через Facebook успішний — оберіть сторінку", "Вход через Facebook успешен — выберите страницу", "Signed in with Facebook — choose a page"],
+    "ig.ads.account": ["Рекламний акаунт", "Рекламный аккаунт", "Ad account"],
+    "ig.np.key": ["API-ключ Нової Пошти", "API-ключ Новой Почты", "Nova Poshta API key"],
+    "ig.np.loadSenders": ["Завантажити відправників", "Загрузить отправителей", "Load senders"],
+    "ig.np.sender": ["Відправник", "Отправитель", "Sender"],
+    "ig.np.contact": ["Контактна особа", "Контактное лицо", "Contact person"],
+    "ig.np.city": ["Місто відправки", "Город отправки", "Dispatch city"],
+    "ig.np.cityPh": ["Почніть вводити…", "Начните вводить…", "Start typing…"],
+    "ig.np.wh": ["Відділення відправки", "Отделение отправки", "Dispatch branch"],
+    "ig.np.cityFirst": ["спершу оберіть місто", "сначала выберите город", "choose a city first"],
+    "ig.np.phone": ["Телефон відправника", "Телефон отправителя", "Sender phone"],
+    "ig.np.noSenders": ["У кабінеті немає відправників", "В кабинете нет отправителей", "No senders in this account"],
+    "ig.ai.key": ["Ключ Claude (Anthropic)", "Ключ Claude (Anthropic)", "Claude API key (Anthropic)"],
+    "ig.ai.model": ["Модель", "Модель", "Model"],
+    "ig.ai.effort": ["Ретельність", "Тщательность", "Effort"],
+    "ig.ai.effort.low": ["низька — швидко й дешево", "низкая — быстро и дёшево", "low — fast and cheap"],
+    "ig.ai.effort.medium": ["середня (рекомендовано)", "средняя (рекомендуется)", "medium (recommended)"],
+    "ig.ai.effort.high": ["висока", "высокая", "high"],
+    "ig.ai.effort.xhigh": ["дуже висока", "очень высокая", "extra high"],
+    "ig.ai.effort.max": ["максимальна", "максимальная", "max"],
+    "ig.ai.how": ["Ключ перевіряється дешевим запитом (без генерації тексту). Мова відповідей клієнтам від мови CRM не залежить.", "Ключ проверяется дешёвым запросом (без генерации текста). Язык ответов клиентам не зависит от языка CRM.", "The key is checked with a cheap request (no text generation). Customer replies don't depend on the CRM language."],
+    "ig.ai.ok": ["Claude підключено:", "Claude подключён:", "Claude connected:"],
+    "ig.site.url": ["Адреса сайту", "Адрес сайта", "Website URL"],
+    "ig.site.origins": ["Дозволені домени (CORS), через кому", "Разрешённые домены (CORS), через запятую", "Allowed origins (CORS), comma-separated"],
+    "ig.site.originsHint": ["Зміни діють одразу, без перезапуску сервера.", "Изменения действуют сразу, без перезапуска сервера.", "Changes apply immediately, no server restart."],
+    "ig.site.apiBase": ["У site-config.js сайту має бути:", "В site-config.js сайта должно быть:", "The site's site-config.js must contain:"],
+    "ig.site.ordersToday": ["Замовлень з сайту сьогодні:", "Заказов с сайта сегодня:", "Site orders today:"],
+    "ig.site.lastOrder": ["останнє", "последний", "last"],
+    "ig.site.online": ["Зараз на сайті:", "Сейчас на сайте:", "On the site now:"],
+    "ig.secrets.warn": ["Ключ шифрування створено автоматично й він зникне після передеплою на Railway — збережені токени доведеться вводити знову. Скопіюйте ключ у Railway → Variables як SECRETS_KEY.", "Ключ шифрования создан автоматически и исчезнет после передеплоя на Railway — сохранённые токены придётся вводить заново. Скопируйте ключ в Railway → Variables как SECRETS_KEY.", "The encryption key was generated automatically and will be lost on the next Railway redeploy — saved tokens would have to be re-entered. Copy it to Railway → Variables as SECRETS_KEY."],
+    "ig.secrets.reveal": ["Показати ключ", "Показать ключ", "Show key"],
+    "ig.secrets.confirm": ["Показати ключ шифрування? Скопіюйте його в Railway → Variables і нікому не пересилайте.", "Показать ключ шифрования? Скопируйте его в Railway → Variables и никому не пересылайте.", "Show the encryption key? Copy it to Railway → Variables and never share it."],
+    "ig.secrets.unreadable": ["Ці значення зашифровані іншим ключем (змінився SECRETS_KEY) і не діють — підключіть їх заново:", "Эти значения зашифрованы другим ключом (сменился SECRETS_KEY) и не действуют — подключите их заново:", "These values were encrypted with another key (SECRETS_KEY changed) and are ignored — reconnect them:"],
+    "ig.groups.manage": ["Керувати групами ↓", "Управлять группами ↓", "Manage groups ↓"],
+    "site.h": ["Сайт сьогодні", "Сайт сегодня", "Website today"],
+    "site.views": ["перегляди", "просмотры", "views"],
+    "site.carts": ["кошик", "корзина", "cart"],
+    "site.checkouts": ["оформлення", "оформление", "checkout"],
+    "site.orders": ["замовлення", "заказы", "orders"],
+    "site.funnelHint": ["Перегляди — усі сторінки; далі — унікальні відвідувачі. Без персональних даних.", "Просмотры — все страницы; дальше — уникальные посетители. Без персональных данных.", "Views count all pages; the rest are unique visitors. No personal data."],
+    "schema.connecting": ["Підключаюсь…", "Подключаюсь…", "Connecting…"],
+    "schema.reconnecting": ["Немає зв'язку — перепідключаюсь…", "Нет связи — переподключаюсь…", "Connection lost — reconnecting…"],
+    "schema.live": ["Наживо", "В эфире", "Live"],
+    "schema.hint": ["Натисніть на вузол — останні події", "Нажмите на узел — последние события", "Click a node for its latest events"],
+    "schema.feed": ["Стрічка подій", "Лента событий", "Event feed"],
+    "schema.noEvents": ["Подій ще немає", "Событий ещё нет", "No events yet"],
+    "schema.never": ["подій не було", "событий не было", "no events"],
+    "schema.secAgo": ["{n} с тому", "{n} с назад", "{n}s ago"],
+    "schema.minAgo": ["{n} хв тому", "{n} мин назад", "{n} min ago"],
+    "schema.today": ["сьогодні", "сегодня", "today"],
+    "schema.last": ["остання:", "последнее:", "last:"],
+    "schema.online": ["У CRM зараз:", "В CRM сейчас:", "In the CRM now:"],
+    "schema.configure": ["Налаштувати", "Настроить", "Configure"],
+    "node.site": ["Сайт", "Сайт", "Website"],
+    "node.instagram": ["Instagram", "Instagram", "Instagram"],
+    "node.facebook": ["Facebook", "Facebook", "Facebook"],
+    "node.tgbot": ["Telegram-бот", "Telegram-бот", "Telegram bot"],
+    "node.tggroups": ["Telegram-групи", "Telegram-группы", "Telegram groups"],
+    "node.ai": ["ІІ-продавець", "ИИ-продавец", "AI seller"],
+    "node.api": ["Сервер / API", "Сервер / API", "Server / API"],
+    "node.postgres": ["Postgres", "Postgres", "Postgres"],
+    "node.redis": ["Redis / черги", "Redis / очереди", "Redis / queues"],
+    "node.np": ["Нова Пошта", "Новая Почта", "Nova Poshta"],
+    "node.ads": ["Meta Ads", "Meta Ads", "Meta Ads"],
+    "node.autopilot": ["Автопілот контенту", "Автопилот контента", "Content autopilot"],
+    "node.crm": ["CRM (менеджери)", "CRM (менеджеры)", "CRM (staff)"],
+  };
+
+  // Фрази інтерфейсу (DOM). Ключ — український текст.
+  var P = [
+    // Шапка, вкладки, вхід
+    ["Огляд", "Обзор", "Overview"], ["Замовлення", "Заказы", "Orders"], ["Діалоги", "Диалоги", "Dialogs"], ["Клієнти", "Клиенты", "Customers"],
+    ["Товари", "Товары", "Products"], ["Маркетинг", "Маркетинг", "Marketing"], ["Схема", "Схема", "Live map"], ["Налаштування", "Настройки", "Settings"],
+    ["Вийти", "Выйти", "Log out"], ["Мова", "Язык", "Language"], ["Тема", "Тема", "Theme"], ["Авто", "Авто", "Auto"], ["Світла", "Светлая", "Light"], ["Темна", "Тёмная", "Dark"],
+    ["Замовлення, діалоги, товари й налаштування магазину в одному місці", "Заказы, диалоги, товары и настройки магазина в одном месте", "Orders, dialogs, products and shop settings in one place"],
+    ["Логін", "Логин", "Login"], ["(власнику — залишити порожнім)", "(владельцу — оставить пустым)", "(owner — leave empty)"], ["Пароль", "Пароль", "Password"], ["Увійти", "Войти", "Sign in"],
+    ["Не вдалося увійти", "Не удалось войти", "Sign-in failed"], ["Потрібен вхід", "Нужен вход", "Sign-in required"], ["Власник", "Владелец", "Owner"],
+    ["власник", "владелец", "owner"], ["менеджер", "менеджер", "manager"], ["перегляд", "просмотр", "viewer"], ["{} · власник", "{} · владелец", "{} · owner"], ["{} · менеджер", "{} · менеджер", "{} · manager"], ["{} · перегляд", "{} · просмотр", "{} · viewer"],
+    // Статуси
+    ["Нові", "Новые", "New"], ["Підтверджені", "Подтверждённые", "Confirmed"], ["Відправлені", "Отправленные", "Shipped"], ["Отримані", "Полученные", "Delivered"],
+    ["Відмова", "Отказ", "Refused"], ["Повернення", "Возврат", "Returned"], ["Скасовані", "Отменённые", "Cancelled"], ["Усі", "Все", "All"],
+    ["Нове", "Новый", "New"], ["Підтверджене", "Подтверждён", "Confirmed"], ["Відправлене", "Отправлен", "Shipped"], ["Отримане", "Получен", "Delivered"], ["Скасоване", "Отменён", "Cancelled"],
+    ["ТТН створено", "ТТН создана", "Waybill created"], ["У дорозі", "В пути", "In transit"], ["У відділенні", "В отделении", "At branch"], ["Отримана", "Получена", "Received"],
+    ["Скасована", "Отменена", "Cancelled"], ["Невідомо", "Неизвестно", "Unknown"],
+    ["НП · відділення", "НП · отделение", "NP · branch"], ["НП · поштомат", "НП · почтомат", "NP · parcel locker"], ["НП · кур'єр", "НП · курьер", "NP · courier"],
+    ["Накладений платіж", "Наложенный платёж", "Cash on delivery"], ["Передоплата", "Предоплата", "Prepayment"], ["Онлайн", "Онлайн", "Online"],
+    ["сайт", "сайт", "website"], ["вручну", "вручную", "manual"],
+    ["Замовлення створено", "Заказ создан", "Order created"], ["Зміна статусу", "Смена статуса", "Status change"], ["Нотатка", "Заметка", "Note"], ["Змінено дані", "Данные изменены", "Details edited"],
+    ["Оплата", "Оплата", "Payment"], ["Створено ТТН", "Создана ТТН", "Waybill created"], ["Помилка ТТН", "Ошибка ТТН", "Waybill error"], ["Статус НП", "Статус НП", "NP status"], ["Увага", "Внимание", "Warning"],
+    ["Сума на сайті не збігається з перерахунком", "Сумма на сайте не совпадает с пересчётом", "Site total doesn't match the recalculation"],
+    ["Телефон не схожий на український мобільний", "Телефон не похож на украинский мобильный", "Phone doesn't look like a Ukrainian mobile"],
+    ["Є товар без ціни — перевірте суму", "Есть товар без цены — проверьте сумму", "An item has no price — check the total"],
+    // Огляд
+    ["Потрібна дія", "Нужно действие", "Needs action"], ["нових замовлень — підтвердити", "новых заказов — подтвердить", "new orders — confirm"],
+    ["підтверджені без ТТН — відправити", "подтверждённые без ТТН — отправить", "confirmed without waybill — ship"],
+    ["посилок чекають у відділенні — нагадати клієнту", "посылок ждут в отделении — напомнить клиенту", "parcels waiting at branch — remind customer"],
+    ["діалогів з непрочитаними", "диалогов с непрочитанными", "dialogs with unread messages"], ["Продажі", "Продажи", "Sales"],
+    ["сьогодні", "сегодня", "today"], ["за 7 днів", "за 7 дней", "last 7 days"], ["за 30 днів", "за 30 дней", "last 30 days"], ["середній чек (30 дн.)", "средний чек (30 дн.)", "avg. order (30 d)"],
+    ["викуп (30 дн.)", "выкуп (30 дн.)", "buyout (30 d)"], ["{} замовл.", "{} зак.", "{} orders"], ["{} отримано · {} відмов/повернень", "{} получено · {} отказов/возвратов", "{} delivered · {} refused/returned"],
+    ["Замовлення за 14 днів", "Заказы за 14 дней", "Orders, last 14 days"], ["Висота — сума замовлень за день (без скасованих), число — кількість", "Высота — сумма заказов за день (без отменённых), число — количество", "Height is the day's order total (excl. cancelled), the number is the count"],
+    ["Звідки замовлення (30 дн.)", "Откуда заказы (30 дн.)", "Order sources (30 d)"], ["Останні замовлення", "Последние заказы", "Latest orders"], ["Непрочитані діалоги", "Непрочитанные диалоги", "Unread dialogs"],
+    ["Топ товарів (30 дн.)", "Топ товаров (30 дн.)", "Top products (30 d)"], ["Ще немає продажів", "Ещё нет продаж", "No sales yet"], ["Поки порожньо", "Пока пусто", "Nothing yet"],
+    ["Усі повідомлення прочитані 👌", "Все сообщения прочитаны 👌", "All messages read 👌"], ["Замовлень за 30 днів ще немає", "Заказов за 30 дней ещё нет", "No orders in 30 days yet"],
+    ["{} у продажу · {} немає в наявності · {} приховано", "{} в продаже · {} нет в наличии · {} скрыто", "{} on sale · {} out of stock · {} hidden"], ["Керувати товарами →", "Управлять товарами →", "Manage products →"],
+    ["{} шт", "{} шт", "{} pcs"], ["реклама сьогодні", "реклама сегодня", "ads today"], ["реклама сьогодні (демо)", "реклама сегодня (демо)", "ads today (demo)"],
+    ["чекають підтвердження публікації", "ждут подтверждения публикации", "posts awaiting approval"], ["заплановано публікацій", "запланировано публикаций", "posts scheduled"], ["публікацій з помилкою", "публикаций с ошибкой", "failed posts"],
+    // Замовлення
+    ["Пошук: №, телефон, прізвище, місто, ТТН", "Поиск: №, телефон, фамилия, город, ТТН", "Search: #, phone, surname, city, waybill"], ["Завантажити поточний список у таблицю", "Скачать текущий список в таблицу", "Download the current list as a spreadsheet"],
+    ["+ Замовлення", "+ Заказ", "+ Order"], ["Замовлень не знайдено", "Заказов не найдено", "No orders found"], ["Замовлень немає", "Заказов нет", "No orders"],
+    ["№", "№", "#"], ["Дата", "Дата", "Date"], ["Клієнт", "Клиент", "Customer"], ["Телефон", "Телефон", "Phone"], ["Доставка", "Доставка", "Delivery"], ["Сума", "Сумма", "Total"], ["Статус", "Статус", "Status"],
+    ["Джерело", "Источник", "Source"], ["ТТН", "ТТН", "Waybill"], ["Товар", "Товар", "Item"], ["Ціна", "Цена", "Price"], ["Разом", "Итого", "Total"], ["Знижка", "Скидка", "Discount"],
+    ["Отримувач", "Получатель", "Recipient"], ["Місто", "Город", "City"], ["Відділення", "Отделение", "Branch"], ["Поштомат", "Почтомат", "Parcel locker"], ["Коментар", "Комментарий", "Comment"],
+    ["Коментар клієнта", "Комментарий клиента", "Customer comment"], ["Нотатка менеджера", "Заметка менеджера", "Manager note"], ["Зберегти нотатку", "Сохранить заметку", "Save note"], ["Нотатку збережено", "Заметка сохранена", "Note saved"],
+    ["Історія", "История", "History"], ["Посилка", "Посылка", "Parcel"], ["ТТН ще немає", "ТТН ещё нет", "No waybill yet"], ["📦 Створити ТТН", "📦 Создать ТТН", "📦 Create waybill"], ["Створити ТТН", "Создать ТТН", "Create waybill"],
+    ["🔄 Оновити статус", "🔄 Обновить статус", "🔄 Refresh status"], ["Оновити статус", "Обновить статус", "Refresh status"], ["💰 Позначити оплаченим", "💰 Отметить оплаченным", "💰 Mark as paid"], ["Позначити оплаченим", "Отметить оплаченным", "Mark as paid"],
+    ["↩︎ Зняти «оплачено»", "↩︎ Снять «оплачено»", "↩︎ Unmark paid"], ["Позначено оплаченим", "Отмечено оплаченным", "Marked as paid"], ["Оплату знято", "Оплата снята", "Payment unmarked"], ["Оплачено", "Оплачено", "Paid"], ["оплачено", "оплачено", "paid"],
+    ["Скасувати замовлення", "Отменить заказ", "Cancel order"], ["Замовлення відновлено", "Заказ восстановлен", "Order restored"], ["Відновити", "Восстановить", "Restore"], ["Статус оновлено", "Статус обновлён", "Status updated"],
+    ["Виправити доставку / отримувача", "Исправить доставку / получателя", "Fix delivery / recipient"], ["Зберегти зміни", "Сохранить изменения", "Save changes"], ["Дані збережено", "Данные сохранены", "Details saved"], ["Закрити", "Закрыть", "Close"],
+    ["Прізвище", "Фамилия", "Surname"], ["Ім'я", "Имя", "First name"], ["По батькові", "Отчество", "Middle name"], ["Спосіб", "Способ", "Method"], ["Номер", "Номер", "Number"], ["Відділення / поштомат", "Отделение / почтомат", "Branch / locker"],
+    ["Адреса для кур'єра", "Адрес для курьера", "Courier address"], ["№ відділення / поштомату", "№ отделения / почтомата", "Branch / locker #"], ["до сплати", "к оплате", "to pay"], ["Передоплата, ₴", "Предоплата, ₴", "Prepayment, ₴"],
+    ["Передоплату збережено", "Предоплата сохранена", "Prepayment saved"], ["Комісія наложки", "Комиссия наложки", "COD fee"], ["наложка", "наложка", "COD"], ["Доставка, ₴", "Доставка, ₴", "Shipping, ₴"], ["Знижка, ₴", "Скидка, ₴", "Discount, ₴"],
+    ["Ціна за шт", "Цена за шт", "Unit price"], ["Нове замовлення", "Новый заказ", "New order"], ["Замовлення з діалогу", "Заказ из диалога", "Order from dialog"], ["Створити замовлення", "Создать заказ", "Create order"], ["Створюю…", "Создаю…", "Creating…"],
+    ["Додайте товари", "Добавьте товары", "Add products"], ["Додайте хоча б один товар", "Добавьте хотя бы один товар", "Add at least one product"], ["Оберіть товар зі списку", "Выберите товар из списка", "Pick a product from the list"],
+    ["Почніть вводити назву або колір…", "Начните вводить название или цвет…", "Start typing a name or colour…"], ["Почніть вводити…", "Начните вводить…", "Start typing…"], ["— оберіть —", "— выберите —", "— choose —"],
+    ["Нова Пошта не відповідає — введіть № вручну", "Новая Почта не отвечает — введите № вручную", "Nova Poshta isn't responding — enter the # manually"], ["або введіть № вручну", "или введите № вручную", "or enter the # manually"],
+    ["Вкажіть відділення або поштомат", "Укажите отделение или почтомат", "Choose a branch or locker"], ["спершу оберіть місто зі списку", "сначала выберите город из списка", "choose a city from the list first"], ["Одразу підтвердити", "Сразу подтвердить", "Confirm immediately"],
+    ["Домовленості з клієнтом, нагадування…", "Договорённости с клиентом, напоминания…", "Agreements with the customer, reminders…"], ["ТТН 9999…", "ТТН 9999…", "Waybill 9999…"],
+    ["Змінили місто/відділення вручну — старі Ref із довідника більше не дійсні", "Изменили город/отделение вручную — старые Ref из справочника больше не действуют", "City/branch changed manually — old directory refs are no longer valid"],
+    // Клієнти, діалоги
+    ["Пошук: телефон, ім'я, місто", "Поиск: телефон, имя, город", "Search: phone, name, city"], ["Клієнтів поки немає", "Клиентов пока нет", "No customers yet"], ["Замовлень", "Заказов", "Orders"], ["Останнє", "Последний", "Last"],
+    ["Пошук: ім'я, текст повідомлення", "Поиск: имя, текст сообщения", "Search: name, message text"], ["Оберіть діалог зліва", "Выберите диалог слева", "Choose a dialog on the left"], ["← Діалоги", "← Диалоги", "← Dialogs"],
+    ["Відкриті", "Открытые", "Open"], ["Закриті", "Закрытые", "Closed"], ["Діалог відкрито", "Диалог открыт", "Dialog reopened"], ["Діалог закрито", "Диалог закрыт", "Dialog closed"], ["Відкрити", "Открыть", "Open"], ["Повідомлень немає", "Сообщений нет", "No messages"],
+    ["Діалогів поки немає. Тут з'являться переписки з Instagram, Facebook і Telegram", "Диалогов пока нет. Здесь появятся переписки из Instagram, Facebook и Telegram", "No dialogs yet. Instagram, Facebook and Telegram chats will appear here"],
+    ["Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram", "Диалогов пока нет. Здесь появятся переписки из Instagram, Facebook и Telegram", "No dialogs yet. Instagram, Facebook and Telegram chats will appear here"],
+    ["Відповідь клієнту…", "Ответ клиенту…", "Reply to customer…"], ["Надіслати", "Отправить", "Send"], ["Enter — надіслати", "Enter — отправить", "Enter — send"], ["ІІ відповідає", "ИИ отвечает", "AI replies"],
+    ["ІІ вимкнено — відповідаєте Ви", "ИИ выключен — отвечаете Вы", "AI off — you reply"], ["ІІ знову відповідає в цьому діалозі", "ИИ снова отвечает в этом диалоге", "AI replies in this dialog again"], ["ІІ не налаштований на сервері", "ИИ не настроен на сервере", "AI isn't configured on the server"],
+    ["ІІ-асистент вимкнений у Налаштуваннях — на всі повідомлення відповідає менеджер", "ИИ-ассистент выключен в Настройках — на все сообщения отвечает менеджер", "The AI assistant is off in Settings — staff answer every message"],
+    ["Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді", "Когда Вы отвечаете, ИИ в этом диалоге выключается — включите переключатель «ИИ отвечает», чтобы вернуть автоответы", "When you reply, AI turns off in this dialog — switch «AI replies» back on to restore auto-replies"],
+    ["Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише", "Прошло более 24 часов с последнего сообщения клиента — Meta не позволяет писать первыми. Дождитесь, пока клиент напишет", "More than 24 hours since the customer's last message — Meta doesn't allow messaging first. Wait for the customer to write"],
+    ["Канал не налаштований — повідомлення збережене лише в CRM", "Канал не настроен — сообщение сохранено только в CRM", "Channel not configured — message saved in the CRM only"], ["🧾 Оформити замовлення", "🧾 Оформить заказ", "🧾 Create order"],
+    ["ІІ пропонує, можна додати в замовлення", "ИИ предлагает, можно добавить в заказ", "AI suggests, can be added to the order"], ["Ви", "Вы", "You"], ["ІІ", "ИИ", "AI"], ["👤 Менеджер", "👤 Менеджер", "👤 Staff"],
+    // Товари
+    ["Пошук: назва, колір, артикул", "Поиск: название, цвет, артикул", "Search: name, colour, SKU"], ["Додати товари, які є на сайті, але ще не в CRM", "Добавить товары, которые есть на сайте, но ещё не в CRM", "Add products that are on the site but not in the CRM yet"],
+    ["⟳ Нові з сайту", "⟳ Новые с сайта", "⟳ New from site"], ["+ Товар", "+ Товар", "+ Product"], ["У продажу", "В продаже", "On sale"], ["Немає в наявності", "Нет в наличии", "Out of stock"], ["Приховані", "Скрытые", "Hidden"],
+    ["Ціни й наявність звідси використовує ІІ-асистент і ручні замовлення. Зміни діють одразу", "Цены и наличие отсюда использует ИИ-ассистент и ручные заказы. Изменения действуют сразу", "The AI assistant and manual orders use these prices and stock. Changes apply immediately"],
+    ["Товари ще не завантажені в базу — натисніть «⟳ Нові з сайту»", "Товары ещё не загружены в базу — нажмите «⟳ Новые с сайта»", "Products aren't in the database yet — click «⟳ New from site»"], ["Товарів не знайдено", "Товаров не найдено", "No products found"],
+    ["Фото", "Фото", "Photo"], ["Назва", "Название", "Name"], ["Артикул", "Артикул", "SKU"], ["Модель", "Модель", "Model"], ["Колір", "Цвет", "Colour"], ["Категорія", "Категория", "Category"], ["Залишок", "Остаток", "Stock"],
+    ["В наявності", "В наличии", "In stock"], ["Стара ціна", "Старая цена", "Old price"], ["Стара", "Старая", "Old"], ["Ціна, ₴", "Цена, ₴", "Price, ₴"], ["Залишок, шт", "Остаток, шт", "Stock, pcs"], ["Показувати", "Показывать", "Visible"],
+    ["Опис для ІІ-асистента", "Описание для ИИ-ассистента", "Description for the AI assistant"], ["Новий товар", "Новый товар", "New product"], ["Товар збережено", "Товар сохранён", "Product saved"], ["Товар додано", "Товар добавлен", "Product added"],
+    ["Нових товарів на сайті немає", "Новых товаров на сайте нет", "No new products on the site"], ["Термокухлі", "Термокружки", "Tumblers"], ["немає в наявності", "нет в наличии", "out of stock"], ["немає картинки", "нет картинки", "no image"], ["приховано", "скрыто", "hidden"],
+    ["порожньо — не веду облік", "пусто — не веду учёт", "empty — not tracked"], ["не веду", "не веду", "not tracked"], ["Додати", "Добавить", "Add"], ["Видалити", "Удалить", "Delete"], ["Прибрати", "Убрать", "Remove"], ["Зберегти", "Сохранить", "Save"], ["Збережено", "Сохранено", "Saved"],
+    ["Скасувати", "Отмена", "Cancel"], ["Завантажую…", "Загружаю…", "Loading…"], ["Оновлюю…", "Обновляю…", "Refreshing…"], ["⟳ Оновити", "⟳ Обновить", "⟳ Refresh"], ["Оновити", "Обновить", "Refresh"], ["Помилка", "Ошибка", "Error"], ["так", "да", "yes"], ["ні", "нет", "no"], ["немає", "нет", "none"],
+    ["URL або шлях на сайті, напр. img/q40-ash-front.webp", "URL или путь на сайте, напр. img/q40-ash-front.webp", "URL or site path, e.g. img/q40-ash-front.webp"],
+    // Налаштування
+    ["ІІ-асистент", "ИИ-ассистент", "AI assistant"], ["ІІ відповідає клієнтам в Instagram / Facebook / Telegram", "ИИ отвечает клиентам в Instagram / Facebook / Telegram", "AI replies to customers on Instagram / Facebook / Telegram"],
+    ["Додаткові вказівки для ІІ (акції, тон, що не обіцяти). Діють з наступного повідомлення", "Дополнительные указания для ИИ (акции, тон, что не обещать). Действуют со следующего сообщения", "Extra instructions for the AI (promotions, tone, what not to promise). Apply from the next message"],
+    ["Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення", "Напр.: До воскресенья на все Quencher 40oz скидка 10%. Обращайся на «Вы». Не обещай доставку в день заказа", "E.g.: 10% off all Quencher 40oz until Sunday. Be polite. Don't promise same-day delivery"],
+    ["Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)", "Уведомлять группы о каждом сообщении клиента (а не только о первом непрочитанном)", "Notify groups about every customer message (not just the first unread)"], ["Налаштування ІІ збережено", "Настройки ИИ сохранены", "AI settings saved"],
+    ["Telegram-групи", "Telegram-группы", "Telegram groups"], ["Група", "Группа", "Group"], ["Контент", "Контент", "Content"], ["Тест", "Тест", "Test"], ["Відключити", "Отключить", "Disconnect"], ["Повернути", "Вернуть", "Restore"],
+    ["Сторіс і пости автопілота на підтвердження", "Сторис и посты автопилота на подтверждение", "Autopilot stories and posts for approval"], ["Груп поки немає", "Групп пока нет", "No groups yet"], ["без назви", "без названия", "untitled"], ["бота видалено", "бот удалён", "bot removed"],
+    ["Назва (необов'язково)", "Название (необязательно)", "Title (optional)"], ["chat id, напр. -1001234567890", "chat id, напр. -1001234567890", "chat id, e.g. -1001234567890"], ["Додати групу", "Добавить группу", "Add group"], ["Групу додано", "Группа добавлена", "Group added"],
+    ["Тестове повідомлення надіслано — перевірте групу", "Тестовое сообщение отправлено — проверьте группу", "Test message sent — check the group"],
+    ["Співробітники", "Сотрудники", "Staff"], ["Хто", "Кто", "Who"], ["Роль", "Роль", "Role"], ["Останній вхід", "Последний вход", "Last sign-in"], ["Вхід", "Вход", "Sign-in"], ["ще не входив", "ещё не входил", "never signed in"], ["Новий пароль", "Новый пароль", "New password"],
+    ["Вимкнути", "Выключить", "Disable"], ["Увімкнути", "Включить", "Enable"], ["Логін (латиницею)", "Логин (латиницей)", "Login (Latin letters)"], ["Пароль (від 10 символів)", "Пароль (от 10 символов)", "Password (10+ characters)"], ["Додати співробітника", "Добавить сотрудника", "Add staff member"],
+    ["Власник входить без логіна — паролем ADMIN_API_TOKEN. Менеджер: замовлення, діалоги, клієнти, товари. Перегляд: лише читання", "Владелец входит без логина — паролем ADMIN_API_TOKEN. Менеджер: заказы, диалоги, клиенты, товары. Просмотр: только чтение", "The owner signs in without a login using ADMIN_API_TOKEN. Manager: orders, dialogs, customers, products. Viewer: read-only"],
+    ["Роль змінено", "Роль изменена", "Role changed"], ["Доступ увімкнено", "Доступ включён", "Access enabled"], ["Доступ вимкнено — сесії завершено", "Доступ выключен — сессии завершены", "Access disabled — sessions ended"],
+    ["Пароль змінено, старі сесії завершено", "Пароль изменён, старые сессии завершены", "Password changed, old sessions ended"], ["Новий пароль (від 10 символів):", "Новый пароль (от 10 символов):", "New password (10+ characters):"],
+    ["Додано: {}. Передайте логін і пароль співробітнику", "Добавлено: {}. Передайте логин и пароль сотруднику", "Added: {}. Give the login and password to the staff member"],
+    ["Також із змінних сервера (ORDER_NOTIFY_CHAT_IDS):", "Также из переменных сервера (ORDER_NOTIFY_CHAT_IDS):", "Also from server variables (ORDER_NOTIFY_CHAT_IDS):"], ["— отримують усе", "— получают всё", "— receive everything"],
+    // Картки інтеграцій (тексти з сервера)
+    ["не підключено", "не подключено", "not connected"], ["токен задано", "токен задан", "token set"], ["відключено", "отключено", "disconnected"], ["не підключено (демо-дані)", "не подключено (демо-данные)", "not connected (demo data)"],
+    ["тестовий режим (без ключа)", "тестовый режим (без ключа)", "test mode (no key)"], ["ключ і відправник задані", "ключ и отправитель заданы", "key and sender set"], ["ключ задано, відправника ні", "ключ задан, отправителя нет", "key set, no sender"],
+    ["жодна група не отримує сповіщень", "ни одна группа не получает уведомлений", "no group receives notifications"], ["{} груп отримують сповіщення", "{} групп получают уведомления", "{} groups receive notifications"],
+    ["сторінка {}", "страница {}", "page {}"], ["акаунт {}", "аккаунт {}", "account {}"], ["привʼязаний до сторінки (знайдеться сам)", "привязан к странице (найдётся сам)", "linked to the page (detected automatically)"],
+    ["Вставте токен бота з @BotFather", "Вставьте токен бота из @BotFather", "Paste the bot token from @BotFather"], ["Бот запускається…", "Бот запускается…", "Bot is starting…"],
+    ["TG_BOT_DISABLED=true — бот не приймає повідомлень, лише надсилає сповіщення", "TG_BOT_DISABLED=true — бот не принимает сообщения, только отправляет уведомления", "TG_BOT_DISABLED=true — the bot doesn't receive messages, it only sends notifications"],
+    ["Натисніть «Підключити через Facebook» або вставте токен сторінки", "Нажмите «Подключить через Facebook» или вставьте токен страницы", "Click «Connect with Facebook» or paste a page token"],
+    ["Вкажіть App ID і App Secret застосунку Meta, потім «Підключити через Facebook»", "Укажите App ID и App Secret приложения Meta, затем «Подключить через Facebook»", "Enter the Meta app's App ID and App Secret, then «Connect with Facebook»"],
+    ["Без App Secret сервер не приймає вебхук (повідомлення з Direct/Messenger)", "Без App Secret сервер не принимает вебхук (сообщения из Direct/Messenger)", "Without the App Secret the server rejects the webhook (Direct/Messenger messages)"], ["Немає Verify token для вебхука", "Нет Verify token для вебхука", "No verify token for the webhook"],
+    ["Instagram підключається разом зі сторінкою Facebook", "Instagram подключается вместе со страницей Facebook", "Instagram is connected together with the Facebook page"], ["Увімкніть, обравши сторінку з Instagram", "Включите, выбрав страницу с Instagram", "Enable it by choosing a page with Instagram"],
+    ["Оберіть рекламний акаунт після входу через Facebook або вкажіть його номер", "Выберите рекламный аккаунт после входа через Facebook или укажите его номер", "Choose an ad account after signing in with Facebook or enter its number"], ["Немає токена з правом ads_read", "Нет токена с правом ads_read", "No token with the ads_read permission"],
+    ["Ключ: особистий кабінет НП → Налаштування → Безпека → API-ключ", "Ключ: личный кабинет НП → Настройки → Безопасность → API-ключ", "Key: NP account → Settings → Security → API key"],
+    ["Оберіть відправника, місто й відділення — без них ТТН не створюються", "Выберите отправителя, город и отделение — без них ТТН не создаются", "Choose the sender, city and branch — waybills can't be created without them"],
+    ["Ключ Claude: console.anthropic.com → API Keys", "Ключ Claude: console.anthropic.com → API Keys", "Claude key: console.anthropic.com → API Keys"],
+    ["Задайте PUBLIC_URL сервера (https://…) — його вписують у site-config.js сайту", "Задайте PUBLIC_URL сервера (https://…) — его вписывают в site-config.js сайта", "Set the server's PUBLIC_URL (https://…) — it goes into the site's site-config.js"],
+    ["Додайте бота в групу й увімкніть її нижче, у «Telegram-групи»", "Добавьте бота в группу и включите её ниже, в «Telegram-группы»", "Add the bot to a group and enable it below under «Telegram groups»"], ["Токен не задано", "Токен не задан", "Token not set"],
+    ["Ключ не задано — ІІ не відповідає, повідомлення йдуть менеджерам", "Ключ не задан — ИИ не отвечает, сообщения идут менеджерам", "No key — AI doesn't reply, messages go to staff"], ["Ключ не задано — працює тестовий режим (ТТН не створюються)", "Ключ не задан — работает тестовый режим (ТТН не создаются)", "No key — test mode (no waybills are created)"],
+    ["Ключ працює, модель {}", "Ключ работает, модель {}", "Key works, model {}"], ["Ключ працює. Відправник: {}", "Ключ работает. Отправитель: {}", "Key works. Sender: {}"], ["Ключ працює (відправників: {}). Оберіть відправника", "Ключ работает (отправителей: {}). Выберите отправителя", "Key works ({} senders). Choose a sender"],
+    ["@{} відповідає", "@{} отвечает", "@{} responds"], ["@{} відповідає, бот працює", "@{} отвечает, бот работает", "@{} responds, bot running"], ["Групи перевіряються кнопкою «Тест» у списку нижче", "Группы проверяются кнопкой «Тест» в списке ниже", "Groups are tested with the «Test» button in the list below"],
+    ["Сайт надсилає замовлення на цей сервер", "Сайт отправляет заказы на этот сервер", "The site sends orders to this server"], ["Пробне замовлення пройшло перевірку (нічого не збережено)", "Пробный заказ прошёл проверку (ничего не сохранено)", "Test order passed validation (nothing saved)"],
+    ["Сайт відповів {} на site-config.js", "Сайт ответил {} на site-config.js", "The site answered {} for site-config.js"],
+    // «Схема» (тексти з сервера)
+    ["{} на сайті зараз", "{} на сайте сейчас", "{} on the site now"], ["працює {} хв", "работает {} мин", "up {} min"], ["база відповідає", "база отвечает", "database responds"], ["база не відповідає", "база не отвечает", "database not responding"],
+    ["кеш і черги працюють", "кэш и очереди работают", "cache and queues OK"], ["Redis не відповідає", "Redis не отвечает", "Redis not responding"], ["вимкнено", "выключено", "off"], ["ніхто не онлайн", "никого нет онлайн", "nobody online"], ["онлайн: {}", "онлайн: {}", "online: {}"],
+    ["Ключ є, але ІІ вимкнено в налаштуваннях", "Ключ есть, но ИИ выключен в настройках", "Key is set, but AI is off in settings"], ["повністю сам · у черзі {}, чекають {}", "полностью сам · в очереди {}, ждут {}", "fully automatic · {} queued, {} waiting"],
+    ["з підтвердженням · у черзі {}, чекають {}", "с подтверждением · в очереди {}, ждут {}", "with approval · {} queued, {} waiting"], ["Відключено", "Отключено", "Disconnected"], ["Повернено змінні сервера", "Возвращены переменные сервера", "Back to server variables"],
+    // Маркетинг
+    ["📈 Реклама", "📈 Реклама", "📈 Ads"], ["🔗 Сторінки", "🔗 Страницы", "🔗 Pages"], ["🤖 Автопілот", "🤖 Автопилот", "🤖 Autopilot"], ["Реклама", "Реклама", "Ads"], ["Сторінки", "Страницы", "Pages"], ["Автопілот", "Автопилот", "Autopilot"],
+    ["Сьогодні", "Сегодня", "Today"], ["7 днів", "7 дней", "7 days"], ["30 днів", "30 дней", "30 days"], ["Кампанія", "Кампания", "Campaign"], ["Кампанії", "Кампании", "Campaigns"], ["Кампаній немає", "Кампаний нет", "No campaigns"], ["Бюджет/день", "Бюджет/день", "Budget/day"], ["Бюджет", "Бюджет", "Budget"],
+    ["Витрачено", "Потрачено", "Spent"], ["витрачено", "потрачено", "spent"], ["Кліки", "Клики", "Clicks"], ["кліки", "клики", "clicks"], ["покази", "показы", "impressions"], ["охоплення", "охват", "reach"], ["ціна кліку", "цена клика", "cost per click"], ["Результати", "Результаты", "Results"],
+    ["Активна", "Активна", "Active"], ["На паузі", "На паузе", "Paused"], ["⏸ Пауза", "⏸ Пауза", "⏸ Pause"], ["▶︎ Увімкнути", "▶︎ Включить", "▶︎ Enable"], ["Кампанію поставлено на паузу", "Кампания поставлена на паузу", "Campaign paused"], ["Кампанію увімкнено", "Кампания включена", "Campaign enabled"],
+    ["Поставити кампанію на паузу? Реклама перестане показуватись", "Поставить кампанию на паузу? Реклама перестанет показываться", "Pause the campaign? The ads will stop showing"], ["Завантажую дані реклами…", "Загружаю данные рекламы…", "Loading ad data…"], ["Рекламний акаунт", "Рекламный аккаунт", "Ad account"], ["Акаунт", "Аккаунт", "Account"],
+    ["Результати — переписки в Direct/Messenger, заявки й покупки, які рахує Meta. Паузу ставить лише власник", "Результаты — переписки в Direct/Messenger, заявки и покупки, которые считает Meta. Паузу ставит только владелец", "Results are Direct/Messenger chats, leads and purchases counted by Meta. Only the owner can pause"],
+    ["CTR — клікають з показів", "CTR — кликают из показов", "CTR — clicks per impression"], ["реклама на 1 замовлення", "реклама на 1 заказ", "ad spend per order"], ["замовлень з Instagram / Facebook", "заказов из Instagram / Facebook", "orders from Instagram / Facebook"], ["переписок у Direct", "переписок в Direct", "Direct chats"],
+    ["повідомлень і заявок", "сообщений и заявок", "messages and leads"], ["виручки", "выручки", "revenue"], ["демо-дані", "демо-данные", "demo data"], ["демо", "демо", "demo"], ["оновлюються раз на 10 хв", "обновляются раз в 10 мин", "refreshed every 10 min"], ["підписників", "подписчиков", "followers"],
+    ["Facebook-сторінка", "Facebook-страница", "Facebook Page"], ["Meta не віддала дані", "Meta не отдала данные", "Meta returned no data"], ["Токен сторінки Meta ще не задано — показано приклад. Після підключення тут будуть ваші сторінки", "Токен страницы Meta ещё не задан — показан пример. После подключения здесь будут ваши страницы", "No Meta page token yet — showing an example. Your pages will appear here once connected"],
+    ["рекламний акаунт ще не підключено. Задайте META_AD_ACCOUNT_ID і токен з правом ads_read — і тут будуть ваші справжні цифри", "рекламный аккаунт ещё не подключён. Задайте META_AD_ACCOUNT_ID и токен с правом ads_read — и здесь будут ваши настоящие цифры", "no ad account connected yet. Set META_AD_ACCOUNT_ID and a token with ads_read to see your real numbers"],
+    ["Черга", "Очередь", "Queue"], ["Режим", "Режим", "Mode"], ["Повністю сам", "Полностью сам", "Fully automatic"], ["З підтвердженням", "С подтверждением", "With approval"], ["Постів на тиждень", "Постов в неделю", "Posts per week"], ["Сторіс на день", "Сторис в день", "Stories per day"],
+    ["Публікувати з … до …", "Публиковать с … до …", "Publish from … to …"], ["Вказівки для ІІ: тон, акції, про що писати", "Указания для ИИ: тон, акции, о чём писать", "Instructions for the AI: tone, promotions, topics"], ["Напр.: до неділі −10% на Quencher 40oz", "Напр.: до воскресенья −10% на Quencher 40oz", "E.g.: −10% on Quencher 40oz until Sunday"],
+    ["Автопілот увімкнено — сам готує сторіс і пости на 2 дні вперед", "Автопилот включён — сам готовит сторис и посты на 2 дня вперёд", "Autopilot is on — it prepares stories and posts 2 days ahead"], ["Згенерувати зараз", "Сгенерировать сейчас", "Generate now"], ["Готую…", "Готовлю…", "Preparing…"], ["Готово — дивіться в черзі", "Готово — смотрите в очереди", "Done — see the queue"],
+    ["Черга порожня. Увімкніть автопілот або натисніть «Згенерувати зараз»", "Очередь пуста. Включите автопилот или нажмите «Сгенерировать сейчас»", "The queue is empty. Turn on the autopilot or click «Generate now»"], ["Ще нічого не опубліковано", "Ещё ничего не опубликовано", "Nothing published yet"],
+    ["Сторіс", "Сторис", "Story"], ["Пост", "Пост", "Post"], ["📱 Сторіс", "📱 Сторис", "📱 Story"], ["🖼 Пост", "🖼 Пост", "🖼 Post"], ["Заплановано", "Запланировано", "Scheduled"], ["Чекає підтвердження", "Ждёт подтверждения", "Awaiting approval"], ["Публікується", "Публикуется", "Publishing"], ["Опубліковано", "Опубликовано", "Published"],
+    ["Пропущено", "Пропущено", "Skipped"], ["Пропустити", "Пропустить", "Skip"], ["✅ Підтвердити", "✅ Подтвердить", "✅ Approve"], ["Підтверджено", "Подтверждено", "Approved"], ["🔄 Інший варіант", "🔄 Другой вариант", "🔄 Another version"], ["Новий варіант готовий", "Новый вариант готов", "New version ready"], ["🚀 Зараз", "🚀 Сейчас", "🚀 Now"], ["🕒 Час", "🕒 Время", "🕒 Time"],
+    ["Час змінено", "Время изменено", "Time changed"], ["Коли опублікувати? Формат: РРРР-ММ-ДД ГГ:ХХ", "Когда опубликовать? Формат: ГГГГ-ММ-ДД ЧЧ:ММ", "When to publish? Format: YYYY-MM-DD HH:MM"], ["Не зрозумів дату", "Не понял дату", "Couldn't parse the date"], ["Видалити цю публікацію?", "Удалить эту публикацию?", "Delete this post?"], ["Видалено", "Удалено", "Deleted"],
+    ["Публікую…", "Публикую…", "Publishing…"], ["Не вдалося — спробуємо ще раз автоматично", "Не удалось — попробуем ещё раз автоматически", "Failed — will retry automatically"], ["Оберіть хоча б одну мережу", "Выберите хотя бы одну сеть", "Choose at least one network"], ["тексти пише ІІ", "тексты пишет ИИ", "AI writes the texts"], ["тексти за шаблоном", "тексты по шаблону", "template texts"],
+    ["тестовий режим: публікація лише в CRM", "тестовый режим: публикация только в CRM", "test mode: published in the CRM only"], ["публікує в Instagram / Facebook", "публикует в Instagram / Facebook", "publishes to Instagram / Facebook"], ["опубліковано сьогодні", "опубликовано сегодня", "published today"], ["заплановано", "запланировано", "scheduled"], ["чекають підтвердження", "ждут подтверждения", "awaiting approval"],
+    ["Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент»", "Сторис 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходят в Telegram-группы с галочкой «Контент»", "Story 1080×1920, post 1080×1350. ✅ / 🔄 / ❌ buttons go to Telegram groups with «Content» ticked"],
+    ["Відкрити «Маркетинг» →", "Открыть «Маркетинг» →", "Open «Marketing» →"], ["Відкрити ↗", "Открыть ↗", "Open ↗"], ["Оновлено", "Обновлено", "Updated"], ["⟳ Перевірити зараз", "⟳ Проверить сейчас", "⟳ Check now"], ["Перевіряю підключення…", "Проверяю подключение…", "Checking the connection…"], ["Є проблеми", "Есть проблемы", "Issues found"],
+    ["Каталог", "Каталог", "Catalogue"], ["Нова Пошта", "Новая Почта", "Nova Poshta"], ["Сайт", "Сайт", "Website"], ["Інтеграції", "Интеграции", "Integrations"], ["Термокухлі", "Термокружки", "Tumblers"],
+  ];
+
+  // ── Збірка словників ──────────────────────────────────────
+  var dict = { uk: {}, ru: {}, en: {} };
+  Object.keys(K).forEach(function (k) { LANGS.forEach(function (l, i) { dict[l][k] = K[k][i]; }); });
+  var phrase = { ru: {}, en: {} }, patterns = [];
+  var escRe = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+  P.forEach(function (p) {
+    var key = p[0];
+    LANGS.forEach(function (l, i) { if (!(key in dict[l]) || dict.uk[key] === key) dict[l][key] = p[i]; });
+    if (key.indexOf("{}") >= 0) patterns.push({ re: new RegExp("^" + key.split("{}").map(escRe).join("(.+?)") + "$"), p: p });
+    else { phrase.ru[key] = p[1]; phrase.en[key] = p[2]; }
+  });
+
+  // ── Стан ──────────────────────────────────────────────────
+  var store = {
+    get: function (k) { try { return root.localStorage ? root.localStorage.getItem(k) : null; } catch (e) { return null; } },
+    set: function (k, v) { try { if (v == null) root.localStorage.removeItem(k); else root.localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+  };
+  var lang = LANGS.indexOf(store.get("stanley_crm_lang")) >= 0 ? store.get("stanley_crm_lang") : "uk";
+  var theme = THEMES.indexOf(store.get("stanley_crm_theme")) >= 0 ? store.get("stanley_crm_theme") : null;
+
+  function t(key, vars) {
+    var s = (dict[lang] && dict[lang][key]) || dict.uk[key] || key;
+    if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? String(vars[k]) : m; });
+    return s;
+  }
+
+  // ── Переклад DOM ─────────────────────────────────────────
+  var LEAD = /^[\s←-⯿✀-➿️‍\u{1f000}-\u{1faff}+]+/u;
+  var TRAIL = /[\s.:…!?→↗]+$/;
+  function lookup(core) {
+    var m = phrase[lang][core];
+    if (m != null) return m;
+    for (var i = 0; i < patterns.length; i++) {
+      var r = patterns[i].re.exec(core);
+      if (r) {
+        var out = patterns[i].p[LANGS.indexOf(lang)], j = 1;
+        return out.replace(/\{\}/g, function () { var g = r[j++]; return tr(g) || g; });
+      }
+    }
+    return null;
+  }
+  /** Переклад одного рядка інтерфейсу; null — перекладу немає. */
+  function tr(text) {
+    if (lang === "uk" || !text || !/[А-ЯЄІЇҐа-яєіїґ]/.test(text)) return null;
+    var s = text.trim();
+    var hit = lookup(s);
+    if (hit != null) return text.replace(s, hit);
+    var lead = (LEAD.exec(s) || [""])[0], rest = s.slice(lead.length);
+    var trail = (TRAIL.exec(rest) || [""])[0], core = rest.slice(0, rest.length - trail.length);
+    if (!core) return null;
+    hit = lookup(core);
+    return hit == null ? null : text.replace(s, lead + hit + trail);
+  }
+  var SKIP = 'script,style,textarea,code,.mono,[translate="no"],.msg,.dlg__last,.cp__cap,.li__main';
+  var orig = typeof WeakMap === "function" ? new WeakMap() : null; // текстовий вузол → { src, out }
+  var ATTRS = ["placeholder", "title", "aria-label"];
+  function translateText(node) {
+    var rec = orig.get(node), cur = node.nodeValue;
+    if (!rec || (cur !== rec.out && cur !== rec.src)) rec = { src: cur, out: cur };
+    var next = lang === "uk" ? rec.src : tr(rec.src) || rec.src;
+    rec.out = next;
+    orig.set(node, rec);
+    if (cur !== next) node.nodeValue = next;
+  }
+  function translateAttrs(el) {
+    for (var i = 0; i < ATTRS.length; i++) {
+      var a = ATTRS[i];
+      if (!el.hasAttribute(a)) continue;
+      var key = "data-i18n-" + a, cur = el.getAttribute(a), src = el.getAttribute(key);
+      if (src == null || (cur !== src && cur !== el.getAttribute(key + "-out"))) { src = cur; el.setAttribute(key, src); }
+      var next = lang === "uk" ? src : tr(src) || src;
+      el.setAttribute(key + "-out", next);
+      if (cur !== next) el.setAttribute(a, next);
+    }
+  }
+  function translate(rootEl) {
+    if (!orig || !rootEl) return;
+    if (rootEl.nodeType === 3) { if (!rootEl.parentElement || !rootEl.parentElement.closest(SKIP)) translateText(rootEl); return; }
+    if (rootEl.nodeType !== 1 || rootEl.closest(SKIP)) return;
+    translateAttrs(rootEl);
+    var w = document.createTreeWalker(rootEl, 5 /* елементи + текст */, {
+      acceptNode: function (n) { return n.nodeType === 1 && n.matches(SKIP) ? 2 /* REJECT */ : 1; },
+    });
+    var n;
+    while ((n = w.nextNode())) {
+      if (n.nodeType === 3) translateText(n);
+      else translateAttrs(n);
+    }
+  }
+  var pending = [], scheduled = false, observer = null;
+  function flush() {
+    scheduled = false;
+    var list = pending;
+    pending = [];
+    if (observer) observer.disconnect();
+    list.forEach(translate);
+    if (observer) observer.observe(document.body, OBS);
+  }
+  var OBS = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS };
+  function startObserver() {
+    if (!root.MutationObserver || observer) return;
+    observer = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i];
+        if (m.type === "childList") for (var j = 0; j < m.addedNodes.length; j++) pending.push(m.addedNodes[j]);
+        else pending.push(m.target);
+      }
+      if (!scheduled) { scheduled = true; Promise.resolve().then(flush); }
+    });
+    observer.observe(document.body, OBS);
+  }
+
+  // Діалоги браузера теж перекладаються.
+  ["alert", "confirm", "prompt"].forEach(function (fn) {
+    var native = root[fn];
+    if (typeof native !== "function") return;
+    root[fn] = function (msg) {
+      var args = Array.prototype.slice.call(arguments);
+      if (typeof msg === "string") args[0] = tr(msg) || msg;
+      return native.apply(root, args);
+    };
+  });
+
+  // ── Мова й тема ──────────────────────────────────────────
+  function applyTheme(v) {
+    theme = THEMES.indexOf(v) >= 0 ? v : null;
+    if (root.document) {
+      if (theme) document.documentElement.setAttribute("data-theme", theme);
+      else document.documentElement.removeAttribute("data-theme");
+    }
+  }
+  function syncSelects() {
+    if (!root.document) return;
+    document.querySelectorAll('[data-pref="lang"]').forEach(function (s) { s.value = lang; });
+    document.querySelectorAll('[data-pref="theme"]').forEach(function (s) { s.value = theme || ""; });
+  }
+  /** p = { lang?, theme? }; persist — вибір користувача (зберегти локально). Значення null/відсутнє — без змін (тема: null = авто). */
+  function applyPrefs(p, persist) {
+    p = p || {};
+    if (p.lang && LANGS.indexOf(p.lang) >= 0 && p.lang !== lang) {
+      lang = p.lang;
+      store.set("stanley_crm_lang", lang);
+      if (root.document) { document.documentElement.lang = lang; translate(document.body); }
+    }
+    if ("theme" in p && (persist || p.theme)) {
+      applyTheme(p.theme);
+      store.set("stanley_crm_theme", theme);
+    }
+    syncSelects();
+  }
+
+  applyTheme(theme);
+  if (root.document) {
+    document.documentElement.lang = lang;
+    var boot = function () { syncSelects(); translate(document.body); startObserver(); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+    else boot();
+  }
+
+  root.CRM_I18N = {
+    langs: LANGS,
+    themes: THEMES,
+    dict: dict,
+    t: t,
+    tr: tr,
+    translate: translate,
+    applyPrefs: applyPrefs,
+    lang: function () { return lang; },
+    theme: function () { return theme; },
+    locale: function () { return LOCALE[lang]; },
+  };
+})(typeof window !== "undefined" ? window : globalThis);

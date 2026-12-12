@@ -397,7 +397,7 @@ async function main() {
   assert(await until(/: ping/), "серцебиття (ping) тримає з'єднання");
   ac.abort();
   const nodeEv = await call("GET", "/api/crm/live/node/np", OWNER);
-  assert(nodeEv.json.events?.at(-1)?.text === "ТТН 2045 створено" && nodeEv.json.events.length <= 20, "панель вузла: останні події (до 20)");
+  assert(nodeEv.json.events?.[0]?.text === "ТТН 2045 створено" && nodeEv.json.events.length <= 20, "панель вузла: останні події (до 20)");
   for (let i = 0; i < 30; i++) c.bus.emitEvent({ node: "redis", kind: "x", text: `e${i}` });
   assert(c.bus.recent("redis").length === 20, "зберігаються лише останні 20 подій вузла");
 
@@ -481,7 +481,12 @@ async function main() {
   const empty = ["uk", "ru", "en"].flatMap((l) => Object.entries(I.dict[l]!).filter(([, v]) => typeof v !== "string" || !v.trim()).map(([k]) => `${l}.${k}`));
   assert(empty.length === 0, "немає порожніх перекладів", empty.slice(0, 10));
   const appJs = readFileSync(resolve(ROOT, "public/crm/app.js"), "utf8") + readFileSync(resolve(ROOT, "public/crm/schema.js"), "utf8");
-  const used = [...appJs.matchAll(/\bt\(\s*"([\w.]+)"/g)].map((m) => m[1]!);
+  const used = [...appJs.matchAll(/\bt\(\s*"([\w.]+)"\s*[,)]/g)].map((m) => m[1]!);
+  // Динамічні ключі: назви карток і вузлів «Схеми».
+  const dyn = ["telegram", "facebook", "instagram", "ads", "np", "ai", "site", "groups"].map((id) => `ig.${id}.title`)
+    .concat(["low", "medium", "high", "xhigh", "max"].map((e) => `ig.ai.effort.${e}`))
+    .concat(["site", "instagram", "facebook", "tgbot", "tggroups", "ai", "api", "postgres", "redis", "np", "ads", "autopilot", "crm"].map((n) => `node.${n}`));
+  used.push(...dyn);
   const missing = [...new Set(used)].filter((k) => !(k in I.dict.uk!));
   assert(missing.length === 0, "усі ключі t(\"…\") з app.js і schema.js є в словнику", missing.slice(0, 20));
   const prefs = await call("PATCH", "/api/crm/me/prefs", M, { lang: "en", theme: "stanley" });

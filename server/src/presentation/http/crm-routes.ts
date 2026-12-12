@@ -238,12 +238,21 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.get("/stats", async () => ({ ok: true, ...(await orders.stats()) }));
     crm.get("/dashboard", async () => {
       const m = deps.marketing;
-      const [base, adsToday, content] = await Promise.all([
+      const site = deps.stage5?.integration.site;
+      const [base, adsToday, content, funnel, online, siteOrders] = await Promise.all([
         admin.dashboard.overview(),
         m ? m.ads.today().catch(() => null) : null,
         m ? m.content.overview().catch(() => null) : null,
+        site ? site.funnel().catch(() => null) : null,
+        site ? site.online().catch(() => null) : null,
+        site ? site.ordersToday().catch(() => null) : null,
       ]);
-      return { ok: true, ...base, marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo } : null };
+      return {
+        ok: true,
+        ...base,
+        marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo } : null,
+        site: site ? { funnel, online, ordersToday: siteOrders?.count ?? 0, lastOrderAt: siteOrders?.lastAt ?? null } : null,
+      };
     });
 
     // ── Замовлення ──────────────────────────────────────────

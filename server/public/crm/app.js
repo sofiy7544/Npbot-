@@ -29,6 +29,10 @@
   };
 
   var ROLE = { OWNER: "власник", MANAGER: "менеджер", VIEWER: "перегляд" };
+  // Мови й теми (етап 5): словник у i18n.js, переклад інтерфейсу — там само.
+  var I18N = window.CRM_I18N || null;
+  function t(key, vars) { return I18N ? I18N.t(key, vars) : key; }
+  function loc() { return I18N ? I18N.locale() : "uk-UA"; }
   var state = { status: "", q: "", page: 1, stats: null, current: null, user: null, tab: "overview", lastOrders: [] };
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
@@ -37,11 +41,11 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function uah(n) { return (Number(n) || 0).toLocaleString("uk-UA") + " ₴"; }
+  function uah(n) { return (Number(n) || 0).toLocaleString(loc()) + " ₴"; }
   function dt(s) {
     var d = new Date(s);
-    return d.toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit" }) + " " +
-      d.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(loc(), { day: "2-digit", month: "2-digit" }) + " " +
+      d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
   }
   function badge(st) { return '<span class="badge s-' + esc(st) + '">' + esc(STATUS_ONE[st] || st) + "</span>"; }
 
@@ -107,10 +111,11 @@
     if (!b) return;
     showTab(b.dataset.tab);
   });
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "settings"];
+  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "schema", "settings"];
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
     if (name === "settings" && !isOwner()) name = "overview";
+    if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
     document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("is-active", x.dataset.tab === name); });
     TABS.forEach(function (t) { $("#tab-" + t).hidden = t !== name; });
@@ -122,6 +127,7 @@
     if (name === "products") loadProducts();
     if (name === "marketing") loadMarketing();
     if (name === "settings") loadSettings();
+    if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#tab-schema"), CRM, isOwner());
     window.scrollTo(0, 0);
   }
   function isOwner() { return !!state.user && state.user.role === "OWNER"; }
@@ -680,6 +686,7 @@
         attn(a.unreadDialogs, "діалогів з непрочитаними", "dialogs", "red") +
       "</div>" +
       marketingRow(d.marketing) +
+      siteRow(d.site) +
       '<h2 class="h">Продажі</h2>' +
       '<div class="stats">' +
         kpi(uah(d.today.sum), "сьогодні", d.today.orders + " замовл.") +
@@ -698,6 +705,12 @@
         '<section class="box"><h3>Товари</h3><p>' + d.products.active + " у продажу · " + d.products.outOfStock + " немає в наявності · " + d.products.hidden + ' приховано</p>' +
           '<button class="btn btn--sm" data-go="products">Керувати товарами →</button></section>' +
       "</div>";
+  }
+  function siteRow(x) {
+    if (!x || !x.funnel) return "";
+    return '<h2 class="h">' + esc(t("site.h")) + '</h2><section class="box"><p>' + esc(t("ig.site.online")) + " <b>" + esc(x.online || 0) + "</b> · " +
+      esc(t("ig.site.ordersToday")) + " <b>" + esc(x.ordersToday) + "</b>" + (x.lastOrderAt ? " · " + esc(t("ig.site.lastOrder")) + " " + esc(dt(x.lastOrderAt)) : "") + "</p>" +
+      funnelHtml(x.funnel) + '<p class="sub">' + esc(t("site.funnelHint")) + "</p></section>";
   }
   function marketingRow(m) {
     if (!m) return "";
@@ -1127,39 +1140,7 @@
     }).catch(function (e) { toast(e.message, true); });
   }
   function renderSettings(s, tg, staff) {
-    var i = s.integrations, st = s.settings;
-    var card = function (title, ok, body) {
-      return '<section class="box integ"><h3>' + (ok ? "🟢 " : "🟡 ") + esc(title) + "</h3>" + body + "</section>";
-    };
-    var integ =
-      card("Telegram", i.telegram.token && i.telegram.orderChats > 0,
-        "<p>" + chip(i.telegram.token, i.telegram.token ? "токен бота задано" : "немає TG_BOT_TOKEN") + " " +
-        chip(i.telegram.orderChats > 0, "груп для замовлень: " + i.telegram.orderChats) + " " +
-        chip(i.telegram.botRunning, i.telegram.botRunning ? "бот запущений" : "бот вимкнений (TG_BOT_DISABLED)") + "</p>" +
-        '<p class="sub">Сповіщення про замовлення працюють, якщо задано токен і є хоча б одна група нижче.</p>') +
-      card("Нова Пошта", i.novaPoshta.mode === "live" && i.novaPoshta.sender,
-        "<p>" + chip(i.novaPoshta.mode === "live", i.novaPoshta.mode === "live" ? "справжній API" : "тестовий режим (ТТН 9999…)") + " " +
-        chip(i.novaPoshta.sender, i.novaPoshta.sender ? "відправника задано" : "немає NP_SENDER_*") + "</p>" +
-        '<p class="sub">Статуси посилок оновлюються кожні ' + esc(i.novaPoshta.statusSyncMinutes) + " хв.</p>") +
-      card("Instagram / Facebook", i.meta.appSecret && i.meta.pageToken,
-        "<p>" + chip(i.meta.appSecret, "App Secret") + " " + chip(i.meta.verifyToken, "Verify token") + " " +
-        chip(i.meta.pageToken, "Page token") + " " + chip(i.meta.pageId, "Page ID") + "</p>" +
-        (i.meta.webhookUrl ? '<p class="sub">Callback URL для Meta: <code class="mono sel">' + esc(i.meta.webhookUrl) + "</code></p>" : '<p class="sub">Задайте PUBLIC_URL, щоб побачити адресу вебхука.</p>')) +
-      card("ІІ-асистент", i.ai.key && i.ai.enabled,
-        "<p>" + chip(i.ai.key, i.ai.key ? "ключ Claude задано" : "немає ANTHROPIC_API_KEY") + " " +
-        chip(i.ai.enabled, i.ai.enabled ? "увімкнений" : "вимкнений тут") + ' <span class="tag">' + esc(i.ai.model) + "</span></p>") +
-      card("Маркетинг", i.marketing.adAccount && i.marketing.publish && i.marketing.publicUrl,
-        "<p>" + chip(i.marketing.adAccount, i.marketing.adAccount ? "рекламний акаунт задано" : "немає META_AD_ACCOUNT_ID (демо)") + " " +
-        chip(i.marketing.adsToken, "токен для реклами") + " " +
-        chip(i.marketing.publish, i.marketing.publish ? "публікація сторіс/постів" : "публікація — тест (немає токена сторінки)") + " " +
-        chip(i.marketing.publicUrl, i.marketing.publicUrl ? "картинки доступні Meta" : "PUBLIC_URL не https") + " " +
-        chip(i.marketing.autopilot, i.marketing.autopilot ? "автопілот увімкнено" : "автопілот вимкнено") + "</p>" +
-        '<button class="btn btn--sm" data-go-mk>Відкрити «Маркетинг» →</button>') +
-      card("Каталог", i.catalog.source === "db",
-        "<p>" + esc(i.catalog.items) + " товарів · джерело: " + esc({ db: "CRM → Товари", site: "сайт", file: "файл", none: "немає" }[i.catalog.source] || i.catalog.source) + "</p>") +
-      card("Сайт і CRM", !!i.site.publicUrl,
-        "<p class=\"sub\">Домени сайту: " + esc(i.site.origins.join(", ")) + "</p>" +
-        (i.site.crmUrl ? '<p class="sub">CRM: <code class="mono sel">' + esc(i.site.crmUrl) + "</code></p>" : '<p class="sub">PUBLIC_URL не задано — кнопки «Відкрити в CRM» у Telegram не з\'являться.</p>'));
+    var st = s.settings;
 
     var chats = tg.items.map(function (c) {
       return '<tr data-chat="' + esc(c.id) + '"' + (c.isActive ? "" : ' class="is-off"') + ">" +
@@ -1183,8 +1164,7 @@
     }).join("");
 
     $("#tab-settings").innerHTML =
-      '<h2 class="h">Інтеграції</h2><div class="grid-3">' + integ + "</div>" +
-      '<p class="sub">Ключі й токени задаються лише в змінних сервера (Railway → Variables), тут видно тільки, чи вони є.</p>' +
+      '<h2 class="h">' + esc(t("ig.h")) + '</h2><p class="sub">' + esc(t("ig.sub")) + '</p><div id="igWrap"><p class="sub">' + esc(t("common.loading")) + "</p></div>" +
 
       '<h2 class="h">ІІ-асистент</h2><form class="box" id="aiForm">' +
         '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в Instagram / Facebook / Telegram</label>" +
@@ -1193,7 +1173,7 @@
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form>' +
 
-      '<h2 class="h">Telegram-групи</h2><div class="box">' +
+      '<h2 class="h" id="tgGroups">Telegram-групи</h2><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут, увімкніть галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну (бот підкаже його командою <code>/whoami</code>).</p>' +
         (chats ? '<table class="table"><thead><tr><th>Група</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
         '<form id="chatForm" class="row-inline" style="margin-top:10px"><input class="inp" name="chatId" placeholder="chat id, напр. -1001234567890" required style="max-width:240px">' +
@@ -1210,8 +1190,11 @@
           '<label class="field">Пароль (від 10 символів)<input class="inp" name="password" type="text" required minlength="10" autocomplete="new-password"></label>' +
           '<div class="full"><button class="btn btn--sm" type="submit">Додати співробітника</button></div>' +
         "</form></div>";
+    if (IG.cards) renderIntegrations();
+    loadIntegrations();
   }
   $("#tab-settings").addEventListener("submit", function (e) {
+    if (onIgSubmit(e)) return;
     e.preventDefault();
     var f = new FormData(e.target);
     var req;
@@ -1232,7 +1215,9 @@
     }
     if (req) req.then(loadSettings).catch(function (ex) { toast(ex.message, true); });
   });
+  $("#tab-settings").addEventListener("input", onIgInput);
   $("#tab-settings").addEventListener("change", function (e) {
+    if (onIgInput(e)) return;
     var cf = e.target.dataset.cf;
     var row = e.target.closest("[data-chat]");
     if (cf && row) {
@@ -1246,6 +1231,7 @@
     }
   });
   $("#tab-settings").addEventListener("click", function (e) {
+    if (onIgClick(e)) return;
     if (e.target.closest("[data-go-mk]")) { mk.sub = "pages"; showTab("marketing"); return; }
     var t = e.target.closest("[data-test]");
     if (t) {
@@ -1276,6 +1262,325 @@
     }
   });
 
+  // ── Інтеграції (етап 5): підключення з CRM, без Railway ────
+  var IG = { cards: null, secrets: null, open: {}, res: {}, assets: null, senders: null, np: { cities: [], cityRef: "", whs: [] }, key: null };
+  var IG_ORDER = ["telegram", "facebook", "instagram", "ads", "np", "ai", "site", "groups"];
+  var IG_ICON = { telegram: "✈️", facebook: "💙", instagram: "📸", ads: "📈", np: "📦", ai: "🤖", site: "🌐", groups: "👥" };
+  var AI_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  function igTitle(id) { return t("ig." + id + ".title"); }
+  function loadIntegrations() {
+    return api("/integrations").then(function (d) {
+      IG.cards = d.cards; IG.secrets = d.secrets;
+      renderIntegrations();
+    }).catch(function (e) { var w = $("#igWrap"); if (w) w.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
+  }
+  function igCard(id) { return (IG.cards || []).filter(function (c) { return c.id === id; })[0]; }
+  function fieldTag(f) {
+    var cls = f.unreadable ? "tag--warn" : f.set ? "tag--ok" : "";
+    var src = f.unreadable ? t("ig.src.unreadable") : f.source === "crm" ? t("ig.src.crm") : f.source === "env" ? t("ig.src.env") : t("ig.src.none");
+    return '<span class="tag ' + cls + '" title="' + esc(src + (f.updatedAt ? " · " + dt(f.updatedAt) + (f.updatedBy ? " · " + f.updatedBy : "") : "")) + '">' +
+      esc(f.key) + (f.display ? ": <span translate=\"no\">" + esc(f.display) + "</span>" : "") + " · " + esc(src) + "</span>";
+  }
+  function inp(name, label, opts) {
+    opts = opts || {};
+    return "<label>" + esc(label) + '<input class="inp" name="' + name + '"' + (opts.type ? ' type="' + opts.type + '"' : "") +
+      (opts.value != null ? ' value="' + esc(opts.value) + '"' : "") + (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : "") +
+      (opts.list ? ' list="' + opts.list + '"' : "") + ' autocomplete="off" spellcheck="false"></label>';
+  }
+  function val(id, key) {
+    var c = igCard(id);
+    var f = c && c.fields.filter(function (x) { return x.key === key; })[0];
+    return f && !f.secret ? f.display : "";
+  }
+  function igForm(c) {
+    var id = c.id, x = c.extra || {};
+    if (id === "telegram") {
+      return '<form class="ig__form" data-ig-form="telegram">' + inp("token", t("ig.telegram.token"), { ph: "123456789:AA…", type: "password" }) +
+        '<p class="sub">' + esc(t("ig.telegram.how")) + "</p>" +
+        '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
+    }
+    if (id === "facebook" || id === "instagram") {
+      return '<div class="ig__form">' +
+        '<form class="ig__form" data-ig-form="metaApp" style="border:0;padding:0">' +
+          inp("appId", "App ID", { value: val("facebook", "META_APP_ID"), ph: "1234567890123456" }) +
+          inp("appSecret", "App Secret", { type: "password", ph: t("ig.keepSecret") }) +
+          '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>" +
+        '<p class="sub">' + esc(t("ig.meta.redirect")) + ' <code class="mono sel">' + esc(x.redirectUri || "") + "</code></p>" +
+        '<div class="ig__acts"><button class="btn btn--primary btn--sm" data-ig-oauth' + (x.oauthReady ? "" : " disabled") + ">" + esc(t("ig.meta.oauth")) + "</button>" +
+          (x.userToken ? '<button class="btn btn--sm" data-ig-pick>' + esc(t("ig.meta.pick")) + "</button>" : "") + "</div>" +
+        (x.oauthReady ? "" : '<p class="sub">' + esc(t("ig.meta.needApp")) + "</p>") +
+        '<details><summary class="sub">' + esc(t("ig.meta.manual")) + '</summary><form class="ig__form" data-ig-form="metaToken" style="border:0">' +
+          '<label>' + esc(t("ig.meta.token")) + '<textarea class="inp" name="token" rows="3" spellcheck="false"></textarea></label>' +
+          '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.connect")) + "</button></div></form></details>" +
+        '<div id="igPick"></div></div>';
+    }
+    if (id === "ads") {
+      return '<form class="ig__form" data-ig-form="ads">' + inp("adAccountId", t("ig.ads.account"), { value: val("ads", "META_AD_ACCOUNT_ID"), ph: "act_1234567890" }) +
+        '<div class="ig__acts"><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button>" +
+        (igCard("facebook") && igCard("facebook").extra.userToken ? '<button class="btn btn--sm" type="button" data-ig-pick>' + esc(t("ig.meta.pick")) + "</button>" : "") + "</div></form>";
+    }
+    if (id === "np") {
+      var s = IG.senders;
+      var senderOpts = s ? s.map(function (x, i) { return '<option value="' + i + '"' + (x.ref === val("np", "NP_SENDER_REF") ? " selected" : "") + ">" + esc(x.name + (x.city ? " · " + x.city : "")) + "</option>"; }).join("") : "";
+      var si = s && s.length ? Math.max(0, s.map(function (x) { return x.ref; }).indexOf(val("np", "NP_SENDER_REF"))) : 0;
+      var contacts = s && s[si] ? s[si].contacts.map(function (x) { return '<option value="' + esc(x.ref) + '"' + (x.ref === val("np", "NP_SENDER_CONTACT_REF") ? " selected" : "") + ">" + esc(x.name + (x.phone ? " · " + x.phone : "")) + "</option>"; }).join("") : "";
+      return '<form class="ig__form" data-ig-form="np">' + inp("apiKey", t("ig.np.key"), { type: "password", ph: t("ig.keepSecret") }) +
+        '<div><button class="btn btn--sm" type="button" data-ig-senders>' + esc(t("ig.np.loadSenders")) + "</button></div>" +
+        (s ? (s.length ? "<label>" + esc(t("ig.np.sender")) + '<select class="inp" name="sender">' + senderOpts + "</select></label>" +
+          "<label>" + esc(t("ig.np.contact")) + '<select class="inp" name="contact">' + contacts + "</select></label>" +
+          inp("city", t("ig.np.city"), { list: "igCities", ph: t("ig.np.cityPh") }) + '<datalist id="igCities"></datalist>' +
+          "<label>" + esc(t("ig.np.wh")) + '<select class="inp" name="wh"><option value="">' + esc(t("ig.np.cityFirst")) + "</option></select></label>" +
+          inp("phone", t("ig.np.phone"), { value: val("np", "NP_SENDER_PHONE"), ph: "380XXXXXXXXX" })
+          : '<p class="sub">' + esc(t("ig.np.noSenders")) + "</p>") : "") +
+        '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
+    }
+    if (id === "ai") {
+      var model = val("ai", "AI_MODEL"), effort = val("ai", "AI_EFFORT") || "medium";
+      var models = AI_MODELS.indexOf(model) < 0 && model ? AI_MODELS.concat([model]) : AI_MODELS;
+      return '<form class="ig__form" data-ig-form="ai">' + inp("apiKey", t("ig.ai.key"), { type: "password", ph: "sk-ant-…" }) +
+        "<label>" + esc(t("ig.ai.model")) + '<select class="inp" name="model">' + models.map(function (m) { return "<option" + (m === model ? " selected" : "") + ">" + esc(m) + "</option>"; }).join("") + "</select></label>" +
+        "<label>" + esc(t("ig.ai.effort")) + '<select class="inp" name="effort">' + ["low", "medium", "high", "xhigh", "max"].map(function (m) { return '<option value="' + m + '"' + (m === effort ? " selected" : "") + ">" + esc(t("ig.ai.effort." + m)) + "</option>"; }).join("") + "</select></label>" +
+        '<p class="sub">' + esc(t("ig.ai.how")) + "</p>" +
+        '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
+    }
+    if (id === "site") {
+      return '<form class="ig__form" data-ig-form="site">' + inp("siteUrl", t("ig.site.url"), { value: val("site", "SITE_URL") }) +
+        inp("origins", t("ig.site.origins"), { value: val("site", "SITE_ORIGINS") }) +
+        '<p class="sub">' + esc(t("ig.site.originsHint")) + "</p>" +
+        '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>";
+    }
+    return "";
+  }
+  function siteExtra(x) {
+    var f = x.funnel;
+    return '<p class="sub">' + esc(t("ig.site.apiBase")) + ' <code class="mono sel">window.STANLEY_API_BASE = "' + esc(x.publicUrl) + '"</code></p>' +
+      "<p>" + esc(t("ig.site.ordersToday")) + " <b>" + esc(x.ordersToday) + "</b>" + (x.lastOrderAt ? " · " + esc(t("ig.site.lastOrder")) + " " + esc(dt(x.lastOrderAt)) : "") +
+      " · " + esc(t("ig.site.online")) + " <b>" + esc(x.online) + "</b></p>" + (f ? funnelHtml(f) : "");
+  }
+  function funnelHtml(f) {
+    return '<div class="funnel">' +
+      "<div><b>" + esc(f.views) + "</b><span>" + esc(t("site.views")) + "</span></div>" +
+      "<div><b>" + esc(f.carts) + "</b><span>" + esc(t("site.carts")) + "</span></div>" +
+      "<div><b>" + esc(f.checkouts) + "</b><span>" + esc(t("site.checkouts")) + "</span></div>" +
+      "<div><b>" + esc(f.orders) + "</b><span>" + esc(t("site.orders")) + "</span></div></div>";
+  }
+  function renderIntegrations() {
+    var w = $("#igWrap");
+    if (!w || !IG.cards) return;
+    var sec = IG.secrets, banners = "";
+    if (sec.warn) {
+      banners += '<div class="banner"><span>⚠️ ' + esc(t("ig.secrets.warn")) + "</span>" +
+        (IG.key ? '<code class="mono sel" translate="no">SECRETS_KEY=' + esc(IG.key) + "</code>" : '<button class="btn btn--sm" data-ig-reveal>' + esc(t("ig.secrets.reveal")) + "</button>") + "</div>";
+    }
+    if (sec.unreadable.length) {
+      banners += '<div class="banner banner--bad">' + esc(t("ig.secrets.unreadable")) + ' <span class="mono">' + esc(sec.unreadable.join(", ")) + "</span></div>";
+    }
+    var cards = IG_ORDER.map(igCard).filter(Boolean).map(function (c) {
+      var x = c.extra || {}, res = IG.res[c.id];
+      var crm = c.fields.some(function (f) { return f.source === "crm"; });
+      var acts = "";
+      if (c.id === "groups") acts = '<button class="btn btn--sm" data-ig-scroll="tgGroups">' + esc(t("ig.groups.manage")) + "</button>";
+      else {
+        acts = '<button class="btn btn--sm' + (c.state === "off" ? " btn--primary" : "") + '" data-ig-open="' + c.id + '">' + esc(c.state === "off" ? t("ig.connect") : t("ig.reconnect")) + "</button>" +
+          '<button class="btn btn--sm" data-ig-test="' + c.id + '">' + esc(t("ig.test")) + "</button>" +
+          (c.state !== "off" && c.id !== "site" ? '<button class="btn btn--sm btn--ghost btn--danger" data-ig-off="' + c.id + '">' + esc(t("ig.disconnect")) + "</button>" : "") +
+          (crm ? '<button class="btn btn--sm btn--ghost" data-ig-reset="' + c.id + '" title="' + esc(t("ig.resetHint")) + '">' + esc(t("ig.reset")) + "</button>" : "");
+      }
+      return '<section class="ig" data-ig="' + c.id + '"><div class="ig__head"><i class="dot dot--' + esc(c.state) + '"></i><h3>' + IG_ICON[c.id] + " " + esc(igTitle(c.id)) + "</h3></div>" +
+        '<div class="ig__sum">' + esc(c.summary) + "</div>" +
+        (c.hint ? '<p class="ig__hint">' + esc(c.hint) + "</p>" : "") +
+        (c.id === "facebook" && x.webhookUrl ? '<p class="sub">' + esc(t("ig.meta.webhook")) + ' <code class="mono sel">' + esc(x.webhookUrl) + '</code> <button class="btn btn--sm btn--ghost" data-ig-verify>' + esc(t("ig.meta.showVerify")) + '</button></p><p class="sub" id="igVerify"></p>' : "") +
+        (c.id === "telegram" && x.admins != null ? '<p class="sub">' + esc(t("ig.telegram.admins")) + " " + esc(x.admins) + "</p>" : "") +
+        (c.id === "site" ? siteExtra(x) : "") +
+        (c.fields.length ? '<div class="ig__fields">' + c.fields.map(fieldTag).join("") + "</div>" : "") +
+        (res ? '<p class="ig__res ' + (res.ok ? "is-ok" : "is-bad") + '">' + (res.ok ? "✓ " : "✗ ") + esc(res.message) + "</p>" : "") +
+        '<div class="ig__acts">' + acts + "</div>" +
+        (IG.open[c.id] ? igForm(c) : "") +
+        "</section>";
+    }).join("");
+    w.innerHTML = banners + '<div class="ig-grid">' + cards + "</div>";
+    if (IG.open.facebook || IG.open.instagram || IG.open.ads) renderPick();
+  }
+  function renderPick() {
+    var el = $("#igPick");
+    if (!el || !IG.assets) return;
+    var a = IG.assets;
+    if (!a.pages.length) { el.innerHTML = '<p class="ig__res is-bad">' + esc(t("ig.meta.noPages")) + "</p>"; return; }
+    el.innerHTML = '<form class="ig__form" data-ig-form="metaSelect">' +
+      (a.user ? '<p class="sub">' + esc(t("ig.meta.as")) + " <b>" + esc(a.user.name) + "</b></p>" : "") +
+      '<div class="pick">' + a.pages.map(function (p, i) {
+        return '<label><input type="radio" name="page" value="' + esc(p.id) + '"' + (i === 0 ? " checked" : "") + ">" +
+          (p.picture ? '<img src="' + esc(p.picture) + '" alt="">' : "") + "<span><b>" + esc(p.name) + "</b>" +
+          (p.instagram ? '<br><span class="sub">Instagram @' + esc(p.instagram.username || p.instagram.id) + "</span>" : '<br><span class="sub">' + esc(t("ig.meta.noIg")) + "</span>") + "</span></label>";
+      }).join("") + "</div>" +
+      '<label class="switch"><input type="checkbox" name="instagram" checked> ' + esc(t("ig.meta.withIg")) + "</label>" +
+      "<label>" + esc(t("ig.ads.account")) + '<select class="inp" name="ad"><option value="">' + esc(t("ig.meta.noAds")) + "</option>" +
+        a.adAccounts.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name + " · act_" + x.id + (x.currency ? " · " + x.currency : "")) + "</option>"; }).join("") + "</select></label>" +
+      '<div><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.meta.connectPage")) + "</button></div></form>";
+  }
+  function openPick() {
+    IG.open.facebook = true;
+    renderIntegrations();
+    var el = $("#igPick");
+    if (el) el.innerHTML = '<p class="sub">' + esc(t("common.loading")) + "</p>";
+    return api("/integrations/meta/assets").then(function (a) { IG.assets = a; renderIntegrations(); var p = $("#igPick"); if (p) p.scrollIntoView({ block: "center" }); })
+      .catch(function (e) { toast(e.message, true); });
+  }
+  function igDone(id, msg) {
+    return function (r) { if (id) IG.open[id] = false; IG.res[id] = { ok: true, message: msg || t("ig.saved") }; toast(msg || t("ig.saved")); return loadIntegrations().then(function () { return r; }); };
+  }
+  function igFail(id) { return function (e) { IG.res[id] = { ok: false, message: e.message }; renderIntegrations(); toast(e.message, true); }; }
+  function npSave(f) {
+    var b = {};
+    var key = String(f.get("apiKey") || "").trim();
+    if (key) b.apiKey = key;
+    if (IG.senders && IG.senders.length) {
+      var s = IG.senders[Number(f.get("sender") || 0)];
+      if (s) b.senderRef = s.ref;
+      if (f.get("contact")) b.contactRef = String(f.get("contact"));
+      if (IG.np.cityRef) b.cityRef = IG.np.cityRef;
+      var wi = f.get("wh");
+      if (wi !== "" && wi != null && IG.np.whs[Number(wi)]) b.warehouseRef = IG.np.whs[Number(wi)].ref;
+      var ph = String(f.get("phone") || "").trim();
+      if (ph) b.phone = ph;
+    }
+    return api("/integrations/np", { method: "POST", body: b });
+  }
+  function onIgSubmit(e) {
+    var form = e.target.closest("[data-ig-form]");
+    if (!form) return false;
+    e.preventDefault();
+    var kind = form.dataset.igForm, f = new FormData(form);
+    var btn = form.querySelector("[type=submit]");
+    if (btn) btn.disabled = true;
+    var req;
+    if (kind === "telegram") req = api("/integrations/telegram", { method: "POST", body: { token: String(f.get("token") || "").trim() } }).then(function (r) { return igDone("telegram", t("ig.telegram.ok") + " @" + r.username)(r); }, igFail("telegram"));
+    else if (kind === "metaApp") {
+      var body = { appId: String(f.get("appId") || "").trim() };
+      var sec = String(f.get("appSecret") || "").trim();
+      if (sec) body.appSecret = sec;
+      req = api("/integrations/meta/app", { method: "POST", body: body }).then(function () { IG.res.facebook = { ok: true, message: t("ig.saved") }; return loadIntegrations().then(function () { IG.open.facebook = true; renderIntegrations(); }); }, igFail("facebook"));
+    } else if (kind === "metaToken") req = api("/integrations/meta/token", { method: "POST", body: { token: String(f.get("token") || "").trim() } }).then(function (r) {
+      if (r.kind === "user") { IG.res.facebook = { ok: true, message: t("ig.meta.userSaved") }; return openPick(); }
+      return igDone("facebook", t("ig.meta.pageSaved") + " «" + r.name + "»")(r);
+    }, igFail("facebook"));
+    else if (kind === "metaSelect") req = api("/integrations/meta/select", { method: "POST", body: { pageId: String(f.get("page")), instagram: f.get("instagram") === "on", adAccountId: f.get("ad") ? String(f.get("ad")) : null } }).then(function (r) {
+      IG.assets = null; IG.open.instagram = IG.open.ads = false;
+      return igDone("facebook", t("ig.meta.pageSaved") + " «" + r.page + "»" + (r.subscribed ? " · " + t("ig.meta.subscribed") : " · " + t("ig.meta.notSubscribed")))(r);
+    }, igFail("facebook"));
+    else if (kind === "ads") req = api("/integrations/ads", { method: "POST", body: { adAccountId: String(f.get("adAccountId") || "").trim() } }).then(igDone("ads"), igFail("ads"));
+    else if (kind === "np") req = npSave(f).then(igDone("np"), igFail("np"));
+    else if (kind === "ai") {
+      var ab = { model: String(f.get("model")), effort: String(f.get("effort")) };
+      var k = String(f.get("apiKey") || "").trim();
+      if (k) ab.apiKey = k;
+      req = api("/integrations/ai", { method: "POST", body: ab }).then(function (r) { return igDone("ai", t("ig.ai.ok") + " " + r.model)(r); }, igFail("ai"));
+    } else if (kind === "site") req = api("/integrations/site", { method: "POST", body: { siteUrl: String(f.get("siteUrl") || "").trim(), origins: String(f.get("origins") || "").trim() } }).then(igDone("site"), igFail("site"));
+    if (req) req.then(function () { if (btn) btn.disabled = false; }, function () { if (btn) btn.disabled = false; });
+    return true;
+  }
+  function onIgClick(e) {
+    var b;
+    if ((b = e.target.closest("[data-ig-open]"))) { var id = b.dataset.igOpen; IG.open[id] = !IG.open[id]; if (id === "instagram") IG.open.facebook = IG.open.instagram; renderIntegrations(); return true; }
+    if ((b = e.target.closest("[data-ig-test]"))) {
+      var tid = b.dataset.igTest;
+      b.disabled = true;
+      IG.res[tid] = { ok: true, message: t("ig.testing") };
+      renderIntegrations();
+      var p = tid === "site" ? api("/integrations/site/check", { method: "POST" }).then(function (r) {
+        var parts = [r.config.message, (r.cors.ok ? "✓ " : "✗ ") + "CORS " + (r.cors.origin || ""), (r.order.ok ? "✓ " : "✗ ") + r.order.message];
+        return { ok: r.passed, message: parts.join(" · ") };
+      }) : api("/integrations/" + tid + "/test", { method: "POST" }).then(function (r) { return r.test; });
+      p.then(function (r) { IG.res[tid] = r; renderIntegrations(); }, igFail(tid));
+      return true;
+    }
+    if ((b = e.target.closest("[data-ig-off]"))) {
+      var oid = b.dataset.igOff;
+      if (!confirm(t("ig.confirmOff") + " " + igTitle(oid) + "?")) return true;
+      api("/integrations/" + oid, { method: "DELETE" }).then(igDone(oid, t("ig.disconnected")), igFail(oid));
+      return true;
+    }
+    if ((b = e.target.closest("[data-ig-reset]"))) {
+      var rid = b.dataset.igReset;
+      if (!confirm(t("ig.confirmReset"))) return true;
+      api("/integrations/" + rid + "/reset", { method: "POST" }).then(igDone(rid, t("ig.resetDone")), igFail(rid));
+      return true;
+    }
+    if (e.target.closest("[data-ig-oauth]")) {
+      api("/integrations/meta/start", { method: "POST" }).then(function (r) { location.href = r.url; }, igFail("facebook"));
+      return true;
+    }
+    if (e.target.closest("[data-ig-pick]")) { openPick(); return true; }
+    if (e.target.closest("[data-ig-verify]")) {
+      api("/integrations/meta/verify-token", { method: "POST" }).then(function (r) {
+        var el = $("#igVerify");
+        if (el) el.innerHTML = r.verifyToken ? "Verify token: <code class=\"mono sel\" translate=\"no\">" + esc(r.verifyToken) + "</code>" : esc(t("ig.meta.noVerify"));
+      }, igFail("facebook"));
+      return true;
+    }
+    if (e.target.closest("[data-ig-reveal]")) {
+      if (!confirm(t("ig.secrets.confirm"))) return true;
+      api("/integrations/secrets-key/reveal", { method: "POST" }).then(function (r) { IG.key = r.key; renderIntegrations(); }, function (ex) { toast(ex.message, true); });
+      return true;
+    }
+    if (e.target.closest("[data-ig-senders]")) {
+      var form = e.target.closest("form"), key = form ? String(new FormData(form).get("apiKey") || "").trim() : "";
+      api("/integrations/np/senders", { method: "POST", body: key ? { apiKey: key } : {} }).then(function (r) {
+        IG.senders = r.senders; renderIntegrations();
+        if (key) { var k2 = document.querySelector('[data-ig-form="np"] [name=apiKey]'); if (k2) k2.value = key; }
+      }, igFail("np"));
+      return true;
+    }
+    if ((b = e.target.closest("[data-ig-scroll]"))) { var tg = document.getElementById(b.dataset.igScroll); if (tg) tg.scrollIntoView({ behavior: "smooth" }); return true; }
+    return false;
+  }
+  var igCityTimer;
+  function onIgInput(e) {
+    var form = e.target.closest('[data-ig-form="np"]');
+    if (!form) return false;
+    if (e.target.name === "city") {
+      var q = e.target.value.trim();
+      var hit = IG.np.cities.filter(function (c) { return c.label === q; })[0];
+      if (hit) {
+        IG.np.cityRef = hit.ref;
+        var sel = form.querySelector("[name=wh]");
+        sel.innerHTML = "<option>" + esc(t("common.loading")) + "</option>";
+        fetch("/api/np/warehouses?cityRef=" + encodeURIComponent(hit.ref) + "&type=branch").then(function (r) { return r.json(); }).then(function (d) {
+          IG.np.whs = d.items || [];
+          sel.innerHTML = IG.np.whs.map(function (w, i) { return '<option value="' + i + '">№' + esc(w.number) + " — " + esc(w.address || w.name) + "</option>"; }).join("");
+        }).catch(function () { sel.innerHTML = '<option value="">—</option>'; });
+        return true;
+      }
+      clearTimeout(igCityTimer);
+      if (q.length < 2) return true;
+      igCityTimer = setTimeout(function () {
+        fetch("/api/np/cities?q=" + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (d) {
+          IG.np.cities = (d.items || []).map(function (c) { return { ref: c.ref, label: c.name + (c.area ? " (" + c.area + ")" : "") }; });
+          var dl = $("#igCities");
+          if (dl) dl.innerHTML = IG.np.cities.map(function (c) { return '<option value="' + esc(c.label) + '">'; }).join("");
+        }).catch(function () {});
+      }, 250);
+      return true;
+    }
+    if (e.target.name === "sender" && IG.senders) {
+      var s = IG.senders[Number(e.target.value)];
+      var cs = form.querySelector("[name=contact]");
+      if (s && cs) cs.innerHTML = s.contacts.map(function (x) { return '<option value="' + esc(x.ref) + '">' + esc(x.name + (x.phone ? " · " + x.phone : "")) + "</option>"; }).join("");
+      return true;
+    }
+    return false;
+  }
+  /** Повернення з Facebook: #settings/meta-pick або #settings/meta-error/<текст>. */
+  function metaReturn() {
+    var h = location.hash;
+    if (h.indexOf("#settings/meta-") !== 0) return false;
+    history.replaceState(null, "", location.pathname + location.search);
+    showTab("settings");
+    if (h === "#settings/meta-pick") { toast(t("ig.meta.loggedIn")); setTimeout(openPick, 300); }
+    else { var msg = decodeURIComponent(h.slice("#settings/meta-error/".length)); IG.res.facebook = { ok: false, message: msg }; IG.open.facebook = true; toast(msg, true); }
+    return true;
+  }
+
   // ── Маркетинг: реклама, сторінки, автопілот ────────────────
   var mk = { sub: "ads", period: "7d", products: null };
   var MK_SUB = { ads: "📈 Реклама", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот" };
@@ -1286,7 +1591,7 @@
   var CH_NAME = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook" };
   var CAMP = { ACTIVE: ["Активна", "s-DELIVERED"], PAUSED: ["На паузі", "s-CANCELLED"], CAMPAIGN_PAUSED: ["На паузі", "s-CANCELLED"], WITH_ISSUES: ["Є проблеми", "s-REFUSED"], IN_PROCESS: ["Обробка", "s-SHIPPED"] };
 
-  function num(n, d) { return (Number(n) || 0).toLocaleString("uk-UA", { maximumFractionDigits: d == null ? 0 : d }); }
+  function num(n, d) { return (Number(n) || 0).toLocaleString(loc(), { maximumFractionDigits: d == null ? 0 : d }); }
   function money(n, cur) { return n == null ? "—" : num(n, 2) + " " + (cur === "UAH" || !cur ? "₴" : cur); }
   function when(s) {
     if (!s) return "одразу після підтвердження";
@@ -1552,10 +1857,24 @@
     } }).then(function () { toast("Збережено"); setTimeout(loadAutopilot, f.enabled.checked ? 1500 : 0); }).catch(function (ex) { toast(ex.message, true); });
   });
 
+  // ── Мова й тема: перемикачі в шапці ────────────────────────
+  function savePrefs(p) {
+    if (I18N) I18N.applyPrefs(p, true);
+    if (token() && !$("#app").hidden) api("/me/prefs", { method: "PATCH", body: p }).catch(function () { /* збережено локально */ });
+    if (!$("#app").hidden) showTab(state.tab);
+  }
+  document.querySelectorAll("[data-pref]").forEach(function (sel) {
+    sel.addEventListener("change", function () { var p = {}; p[sel.dataset.pref] = sel.value || null; savePrefs(p); });
+  });
+  // Помічники для schema.js
+  var CRM = { api: api, esc: esc, dt: dt, toast: toast, t: t, loc: loc, showSettings: function () { showTab("settings"); } };
+  window.CRM = CRM;
+
   // ── Boot ───────────────────────────────────────────────────
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start(me) {
     state.user = me.user;
+    if (I18N) I18N.applyPrefs(me.user.prefs || {});
     document.body.classList.toggle("ro", !canWrite());
     document.body.classList.toggle("not-owner", !isOwner());
     $("#me").textContent = me.user.kind === "owner" ? "Власник" : me.user.name + " · " + (ROLE[me.user.role] || me.user.role);
@@ -1565,7 +1884,8 @@
     pollDialogs();
     var m = /^#order-(\d+)$/.exec(location.hash);
     var d = /^#dialog-(\d+)$/.exec(location.hash);
-    if (m) { showTab("orders"); openOrder(m[1]); }
+    if (metaReturn()) { /* повернулися з Facebook */ }
+    else if (m) { showTab("orders"); openOrder(m[1]); }
     else if (d) { showTab("dialogs"); openDialog(d[1]); }
     else if (location.hash === "#marketing") { mk.sub = "autopilot"; showTab("marketing"); }
     else showTab(localStorage.getItem("stanley_crm_tab") || "overview");
