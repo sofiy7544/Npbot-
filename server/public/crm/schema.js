@@ -173,14 +173,14 @@
   }
   function renderOnline() {
     var o = S.el.querySelector("#schOnline");
-    o.textContent = S.online.length ? S.crm.t("schema.online") + " " + S.online.map(function (p) { return p.name; }).join(", ") : "";
+    o.textContent = S.online.length ? S.crm.t("schema.online") + " " + S.online.map(function (p) { return (window.CRM_I18N && window.CRM_I18N.tr(p.name)) || p.name; }).join(", ") : "";
     renderNode("crm");
   }
   function renderFeed() {
     var f = S.el.querySelector("#schFeed"), esc = S.crm.esc, t = S.crm.t;
     if (!S.feed.length) return;
     f.innerHTML = S.feed.map(function (ev) {
-      return "<div><time>" + esc(time(ev.at)) + "</time><b>" + esc(t("node." + ev.node)) + '</b><span class="' + (ev.ok === false ? "error" : "") + '">' + esc(ev.text) + "</span></div>";
+      return "<div><time>" + esc(time(ev.at)) + "</time><b>" + esc(t("node." + ev.node)) + '</b><span class="' + (ev.ok === false ? "is-bad" : "") + '">' + esc(ev.text) + "</span></div>";
     }).join("");
   }
   function renderAll() {

@@ -285,6 +285,27 @@
     ["тестовий режим: публікація лише в CRM", "тестовый режим: публикация только в CRM", "test mode: published in the CRM only"], ["публікує в Instagram / Facebook", "публикует в Instagram / Facebook", "publishes to Instagram / Facebook"], ["опубліковано сьогодні", "опубликовано сегодня", "published today"], ["заплановано", "запланировано", "scheduled"], ["чекають підтвердження", "ждут подтверждения", "awaiting approval"],
     ["Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент»", "Сторис 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходят в Telegram-группы с галочкой «Контент»", "Story 1080×1920, post 1080×1350. ✅ / 🔄 / ❌ buttons go to Telegram groups with «Content» ticked"],
     ["Відкрити «Маркетинг» →", "Открыть «Маркетинг» →", "Open «Marketing» →"], ["Відкрити ↗", "Открыть ↗", "Open ↗"], ["Оновлено", "Обновлено", "Updated"], ["⟳ Перевірити зараз", "⟳ Проверить сейчас", "⟳ Check now"], ["Перевіряю підключення…", "Проверяю подключение…", "Checking the connection…"], ["Є проблеми", "Есть проблемы", "Issues found"],
+    // Складені фрази (знайдені перевіркою в браузері)
+    ["{} шт · {}", "{} шт · {}", "{} pcs · {}"], ["{} · джерело: {}", "{} · источник: {}", "{} · source: {}"], ["{} переписок у Direct", "{} переписок в Direct", "{} Direct chats"],
+    ["{} замовл. · отримано на {}", "{} зак. · получено на {}", "{} orders · {} received"], ["{} виручки", "{} выручки", "{} revenue"], ["{}: {} замовл., {}", "{}: {} зак., {}", "{}: {} orders, {}"],
+    ["демо · дані на {} (оновлюються раз на 10 хв)", "демо · данные на {} (обновляются раз в 10 мин)", "demo · data as of {} (refreshed every 10 min)"], ["дані на {} (оновлюються раз на 10 хв)", "данные на {} (обновляются раз в 10 мин)", "data as of {} (refreshed every 10 min)"],
+    ["тексти за шаблоном (немає ключа Claude)", "тексты по шаблону (нет ключа Claude)", "template texts (no Claude key)"], ["тестовий режим: публікація лише в CRM (немає токена сторінки)", "тестовый режим: публикация только в CRM (нет токена страницы)", "test mode: published in the CRM only (no page token)"],
+    ["Як додати групу: додайте бота в групу → вона з'явиться тут, увімкніть галочки. Або адмін пише в групі", "Как добавить группу: добавьте бота в группу → она появится здесь, включите галочки. Или админ пишет в группе", "To add a group: add the bot to it → it appears here, tick the boxes. Or an admin sends"],
+    ["Або вкажіть chat id вручну (бот підкаже його командою", "Или укажите chat id вручную (бот подскажет его командой", "in the group. Or enter the chat id manually (the bot shows it with"],
+    ["Напр.: до неділі −10% на Quencher 40oz; більше про IceFlow; без слова «дешево»", "Напр.: до воскресенья −10% на Quencher 40oz; больше про IceFlow; без слова «дёшево»", "E.g.: −10% on Quencher 40oz until Sunday; more about IceFlow; never say «cheap»"],
+    ["Демо-акаунт (підключіть свій)", "Демо-аккаунт (подключите свой)", "Demo account (connect yours)"], ["Акаунт не підключено — показуються демо-дані", "Аккаунт не подключён — показаны демо-данные", "No account connected — showing demo data"], ["Токен сторінки не задано", "Токен страницы не задан", "No page token"], ["Не підключено", "Не подключено", "Not connected"],
+    ["Демо: задайте META_PAGE_ACCESS_TOKEN і META_PAGE_ID на сервері", "Демо: подключите страницу в Настройках → Интеграции", "Demo: connect a page in Settings → Integrations"], ["Задайте META_AD_ACCOUNT_ID (номер з Ads Manager) і токен з ads_read", "Подключите рекламный аккаунт в Настройках → Интеграции", "Connect an ad account in Settings → Integrations"],
+    ["ІІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження", "ИИ возьмёт товар (акции и хиты — первыми), напишет текст и сделает картинку. Публикация будет ждать вашего подтверждения", "The AI picks a product (deals and bestsellers first), writes the text and makes the image. Publishing waits for your approval"],
+    ["ІІ-асистент вимкнений (на сервері не задано ANTHROPIC_API_KEY) — на всі повідомлення відповідає менеджер", "ИИ-ассистент выключен (на сервере не задан ANTHROPIC_API_KEY) — на все сообщения отвечает менеджер", "The AI assistant is off (no ANTHROPIC_API_KEY) — staff answer every message"],
+    ["Автоматично (акції й хіти)", "Автоматически (акции и хиты)", "Automatic (deals and bestsellers)"], ["Артикул (як на сайті)", "Артикул (как на сайте)", "SKU (as on the site)"], ["Вимкнено", "Выключено", "Off"], ["Увімкнено", "Включено", "On"], ["Доставка {}", "Доставка {}", "Shipping {}"],
+    ["З підтвердженням (кнопки в Telegram і тут)", "С подтверждением (кнопки в Telegram и здесь)", "With approval (buttons in Telegram and here)"], ["Залишок, шт (порожньо — не веду облік)", "Остаток, шт (пусто — не веду учёт)", "Stock, pcs (empty — not tracked)"], ["Комісія наложки {}", "Комиссия наложки {}", "COD fee {}"],
+    ["Куди", "Куда", "To"], ["Кур'єр", "Курьер", "Courier"], ["Накладений платіж ({})", "Наложенный платёж ({})", "Cash on delivery ({})"], ["Передоплата ({})", "Предоплата ({})", "Prepayment ({})"], ["{} → {}", "{} → {}", "{} → {}"], ["Об'єм", "Объём", "Volume"], ["Отримано на", "Получено на", "Received at"],
+    ["Показувати (ІІ пропонує, можна додати в замовлення)", "Показывать (ИИ предлагает, можно добавить в заказ)", "Visible (AI offers it, can be added to orders)"], ["Разом {}", "Итого {}", "Total {}"], ["Стара (закреслена) ціна, ₴", "Старая (зачёркнутая) цена, ₴", "Old (struck-through) price, ₴"],
+    ["Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент» (або в групи замовлень)", "Сторис 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходят в Telegram-группы с галочкой «Контент» (или в группы заказов)", "Story 1080×1920, post 1080×1350. ✅ / 🔄 / ❌ buttons go to Telegram groups with «Content» ticked (or to order groups)"],
+    ["Фото (URL або шлях на сайті, напр. img/q40-ash-front.webp)", "Фото (URL или путь на сайте, напр. img/q40-ash-front.webp)", "Photo (URL or site path, e.g. img/q40-ash-front.webp)"], ["Це", "Это", "This"], ["Чекаємо клієнта", "Ждём клиента", "Waiting for customer"],
+    ["Черга порожня. Увімкніть автопілот або натисніть «+ Сторіс»", "Очередь пуста. Включите автопилот или нажмите «+ Сторис»", "The queue is empty. Turn on the autopilot or click «+ Story»"], ["+ Сторіс", "+ Сторис", "+ Story"], ["+ Пост", "+ Пост", "+ Post"],
+    ["Що підключено до CRM і чи все працює. Зелене — гаразд, червоне — підказка, що зробити", "Что подключено к CRM и всё ли работает. Зелёное — в порядке, красное — подсказка, что сделать", "What's connected to the CRM and whether it works. Green is fine, red tells you what to do"],
+    ["автопілот · {}", "автопилот · {}", "autopilot · {}"], ["з підтвердженням", "с подтверждением", "with approval"], ["повністю сам", "полностью сам", "fully automatic"], ["замовлень: {}", "заказов: {}", "orders: {}"], ["окупність ×{}", "окупаемость ×{}", "ROAS ×{}"], ["охоплення {}", "охват {}", "reach {}"], ["публікацій", "публикаций", "posts"],
     ["Каталог", "Каталог", "Catalogue"], ["Нова Пошта", "Новая Почта", "Nova Poshta"], ["Сайт", "Сайт", "Website"], ["Інтеграції", "Интеграции", "Integrations"], ["Термокухлі", "Термокружки", "Tumblers"],
   ];
 
@@ -315,8 +336,8 @@
   }
 
   // ── Переклад DOM ─────────────────────────────────────────
-  var LEAD = /^[\s←-⯿✀-➿️‍\u{1f000}-\u{1faff}+]+/u;
-  var TRAIL = /[\s.:…!?→↗]+$/;
+  var LEAD = /^[\s←-⯿✀-➿️‍\u{1f000}-\u{1faff}+!·.:—]+/u;
+  var TRAIL = /[\s.:…!?→↗·]+$/;
   function lookup(core) {
     var m = phrase[lang][core];
     if (m != null) return m;
@@ -369,7 +390,11 @@
     if (rootEl.nodeType !== 1 || rootEl.closest(SKIP)) return;
     translateAttrs(rootEl);
     var w = document.createTreeWalker(rootEl, 5 /* елементи + текст */, {
-      acceptNode: function (n) { return n.nodeType === 1 && n.matches(SKIP) ? 2 /* REJECT */ : 1; },
+      acceptNode: function (n) {
+        if (n.nodeType !== 1 || !n.matches(SKIP)) return 1;
+        if (n.tagName === "TEXTAREA") translateAttrs(n); // placeholder перекладаємо, вміст — ні
+        return 2; /* REJECT */
+      },
     });
     var n;
     while ((n = w.nextNode())) {
