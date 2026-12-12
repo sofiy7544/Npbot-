@@ -105,6 +105,57 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, ...r, order: await orders.get(id) };
     });
 
+    // ── Діалоги (Instagram / Facebook / Telegram) ─────────────
+    const conversations = deps.conversations;
+    const ChannelEnum = z.enum(["SITE", "TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS"]);
+    const ConvStatusEnum = z.enum(["OPEN", "WAITING", "CLOSED"]);
+
+    crm.get("/conversations", async (req, reply) => {
+      const q = z
+        .object({
+          status: ConvStatusEnum.optional(),
+          channel: ChannelEnum.optional(),
+          q: z.string().trim().max(100).optional(),
+          page: z.coerce.number().int().min(1).optional(),
+          pageSize: z.coerce.number().int().min(1).max(200).optional(),
+        })
+        .safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
+      const [list, unread] = await Promise.all([conversations.list(q.data), conversations.unreadTotal()]);
+      return { ok: true, ...list, unreadTotal: unread, aiConfigured: Boolean(cfg.ANTHROPIC_API_KEY) };
+    });
+
+    crm.get("/conversations/:id", async (req, reply) => {
+      const id = parseId((req.params as { id: string }).id);
+      const conversation = id ? await conversations.get(id) : null;
+      if (!conversation || !id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
+      if (conversation.unreadCount > 0) await conversations.markRead(id);
+      return { ok: true, conversation, aiConfigured: Boolean(cfg.ANTHROPIC_API_KEY) };
+    });
+
+    crm.post("/conversations/:id/messages", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = parseId((req.params as { id: string }).id);
+      if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
+      const body = z.object({ text: z.string().trim().min(1).max(4000) }).strict().safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ ok: false, error: "Порожнє або задовге повідомлення" });
+      const r = await conversations.managerReply(id, body.data.text, "manager");
+      if (!r.ok) {
+        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" ? 409 : 502;
+        return reply.code(code).send({ ok: false, error: r.error.message });
+      }
+      return { ok: true, messages: r.value };
+    });
+
+    crm.patch("/conversations/:id", async (req, reply) => {
+      const id = parseId((req.params as { id: string }).id);
+      if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
+      const body = z.object({ aiEnabled: z.boolean(), status: ConvStatusEnum }).partial().strict().safeParse(req.body);
+      if (!body.success || !Object.keys(body.data).length) return reply.code(400).send({ ok: false, error: "Невірні дані" });
+      const updated = await conversations.update(id, body.data);
+      if (!updated) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
+      return { ok: true, conversation: updated };
+    });
+
     crm.get("/customers", async (req) => {
       const q = z.object({ q: z.string().trim().max(100).optional() }).safeParse(req.query);
       return { ok: true, items: await orders.customers({ q: q.success ? q.data.q : undefined }) };

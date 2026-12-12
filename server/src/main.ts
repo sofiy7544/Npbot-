@@ -3,7 +3,9 @@
  *
  * One process runs:
  *   - HTTP: order intake from the site, NP lookups, CRM API + UI, /health
- *   - Telegram bot (unless TG_BOT_DISABLED=true): text orders → TTN, «Створити ТТН» on site orders
+ *   - Telegram bot (unless TG_BOT_DISABLED=true): text orders → TTN, «Створити ТТН» on site orders,
+ *     customer DMs → AI sales assistant (TG_CUSTOMER_CHAT=true)
+ *   - Meta webhook (Messenger + Instagram Direct) → AI sales assistant / CRM «Діалоги»
  *   - NP status sync every STATUS_SYNC_MINUTES
  *
  * Separate process (optional): `npm run worker` — BullMQ jobs (draft sweeper, weekly NP warehouse sync).
@@ -26,9 +28,14 @@ async function main() {
     bot: cfg.TG_BOT_DISABLED ? "disabled" : "enabled",
     crm: cfg.ADMIN_API_TOKEN ? "enabled" : "disabled (no ADMIN_API_TOKEN)",
     orderNotifyChats: cfg.ORDER_NOTIFY_CHAT_IDS.length,
+    ai: cfg.ANTHROPIC_API_KEY ? cfg.AI_MODEL : "disabled (no ANTHROPIC_API_KEY)",
+    meta: cfg.META_APP_SECRET ? (cfg.META_PAGE_ACCESS_TOKEN ? "live" : "webhook only (no page token → mock send)") : "disabled",
+    tgCustomerChat: cfg.TG_CUSTOMER_CHAT,
   }, "app.starting");
 
   const container = await buildContainer();
+  // Каталог для ІІ-асистента: не блокуємо старт, якщо сайт недоступний.
+  void container.catalog.load();
 
   // ── HTTP (orders, NP lookups, CRM) ─────────────────────────
   const http = cfg.ADMIN_API_ENABLED
@@ -40,6 +47,8 @@ async function main() {
         orders: container.orderService,
         createTtn: container.createTtnForOrder,
         sync: container.syncOrderStatuses,
+        conversations: container.conversationService,
+        incoming: container.handleIncoming,
       })
     : null;
   if (http) await startHttpServer(http, cfg.ADMIN_API_HOST, cfg.PORT ?? cfg.ADMIN_API_PORT);
@@ -56,6 +65,8 @@ async function main() {
       np: container.np,
       orderChats: [...cfg.ORDER_NOTIFY_CHAT_IDS, ...cfg.ALLOWED_CHAT_IDS],
       adminIds: cfg.ADMIN_TG_IDS,
+      customerChat: cfg.TG_CUSTOMER_CHAT ? container.handleIncoming : null,
+      allowedChatIds: cfg.ALLOWED_CHAT_IDS,
     });
     await telegramBot.start();
   }

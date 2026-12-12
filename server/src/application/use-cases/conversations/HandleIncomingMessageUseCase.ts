@@ -1,0 +1,128 @@
+/**
+ * Вхідне повідомлення клієнта з будь-якого каналу (Instagram, Facebook, Telegram):
+ * зберегти → вирішити, хто відповідає (ІІ чи менеджер) → відповісти.
+ *
+ * Захист від подвійних відповідей: на один діалог одночасно працює лише один запуск
+ * агента. Якщо під час роботи прийшло ще повідомлення — після завершення агент
+ * запускається ще раз і бачить усі нові повідомлення разом.
+ */
+import type { Channel, Conversation } from "@prisma/client";
+import type { OrderNotifier } from "../../ports/notifier.js";
+import { type ConversationService, type IncomingInput, outsideWindow } from "./ConversationService.js";
+import type { AgentOutcome, SalesAgent } from "./SalesAgent.js";
+import { makeLogger } from "../../../shared/logger.js";
+
+const log = makeLogger("conversations.incoming");
+
+export type ProfileLookup = (channel: Channel, userId: string) => Promise<string | null>;
+
+export type HandleIncomingDeps = {
+  conversations: ConversationService;
+  notifier: OrderNotifier;
+  /** null — ІІ не налаштований (немає ANTHROPIC_API_KEY). */
+  agent: SalesAgent | null;
+  profileLookup?: ProfileLookup;
+};
+
+export type HandleIncomingResult =
+  | { status: "duplicate" }
+  | { status: "manager"; conversationId: bigint }
+  | { status: "ai"; conversationId: bigint; done: Promise<void> };
+
+export class HandleIncomingMessageUseCase {
+  private readonly running = new Map<string, { pending: boolean; done: Promise<void> }>();
+
+  constructor(private readonly d: HandleIncomingDeps) {}
+
+  async execute(input: IncomingInput): Promise<HandleIncomingResult> {
+    const rec = await this.d.conversations.recordIncoming(input);
+    if (rec.duplicate) return { status: "duplicate" };
+    let conv = rec.conversation;
+
+    if (!conv.title && this.d.profileLookup) {
+      const name = await this.d.profileLookup(conv.channel, conv.externalThreadId).catch(() => null);
+      if (name) {
+        await this.d.conversations.setTitle(conv.id, name);
+        conv = { ...conv, title: name };
+      }
+    }
+
+    if (!this.d.agent || !conv.aiEnabled) {
+      // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити.
+      if (conv.unreadCount <= 1) {
+        const why = !this.d.agent ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
+        await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
+      }
+      return { status: "manager", conversationId: conv.id };
+    }
+
+    return { status: "ai", conversationId: conv.id, done: this.schedule(conv) };
+  }
+
+  /** Запускає агента для діалогу або ставить повторний запуск, якщо він уже працює. */
+  private schedule(conv: Conversation): Promise<void> {
+    const key = String(conv.id);
+    const cur = this.running.get(key);
+    if (cur) {
+      cur.pending = true;
+      return cur.done;
+    }
+    const state = { pending: false, done: Promise.resolve() };
+    state.done = (async () => {
+      try {
+        do {
+          state.pending = false;
+          await this.runOnce(conv.id);
+        } while (state.pending);
+      } catch (e) {
+        log.error({ conversationId: key, err: e instanceof Error ? e.message : String(e) }, "agent.run_failed");
+      } finally {
+        this.running.delete(key);
+      }
+    })();
+    this.running.set(key, state);
+    return state.done;
+  }
+
+  private async runOnce(conversationId: bigint): Promise<void> {
+    const agent = this.d.agent;
+    if (!agent) return;
+    const conv = await this.d.conversations.getConversation(conversationId);
+    if (!conv || !conv.aiEnabled) return;
+
+    // Meta: якщо клієнт мовчить понад 24 год, автоматично писати не можна.
+    if (outsideWindow(conv.channel, await this.d.conversations.lastIncomingAt(conv.id))) {
+      await this.d.conversations.update(conv.id, { status: "OPEN" });
+      await this.alert(conv, "⏰ Минуло понад 24 год від останнього повідомлення клієнта — ІІ не може відповісти автоматично.");
+      return;
+    }
+
+    let outcome: AgentOutcome;
+    try {
+      outcome = await agent.reply(conv.id);
+    } catch (e) {
+      log.error({ conversationId: conv.id, err: e instanceof Error ? e.message : String(e) }, "agent.crashed");
+      await this.alert(conv, "⚠️ ІІ-асистент зламався на цьому діалозі. Відповідайте вручну.");
+      return;
+    }
+    log.info({ conversationId: conv.id, outcome: outcome.kind }, "agent.done");
+    if (outcome.kind === "replied" && !outcome.handedOff) {
+      // ІІ відповів — менеджеру нічого читати.
+      await this.d.conversations.markRead(conv.id);
+      await this.d.conversations.update(conv.id, { status: "WAITING" });
+    }
+  }
+
+  private async alert(conv: Conversation, text: string): Promise<void> {
+    try {
+      await this.d.notifier.conversationAlert({ id: conv.id, channel: conv.channel, title: conv.title }, text);
+    } catch (e) {
+      log.warn({ err: e instanceof Error ? e.message : String(e) }, "alert.failed");
+    }
+  }
+}
+
+function preview(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+}

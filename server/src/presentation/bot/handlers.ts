@@ -11,6 +11,7 @@ import type { CreateTtnUseCase } from "../../application/use-cases/CreateTtnUseC
 import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
+import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import { makeLogger } from "../../shared/logger.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 
@@ -26,11 +27,33 @@ export type Handlers = {
   orderChats: readonly number[];
   /** Адміни — можуть натискати кнопку в будь-якому чаті. */
   adminIds: readonly number[];
+  /**
+   * Етап 2: особисті повідомлення від клієнтів → ІІ-асистент (TG_CUSTOMER_CHAT=true).
+   * null — бот працює як раніше (лише розбір замовлень для операторів).
+   */
+  customerChat?: HandleIncomingMessageUseCase | null;
+  /** ALLOWED_CHAT_IDS — оператори, чиї повідомлення розбираються як замовлення. */
+  allowedChatIds?: readonly number[];
 };
 
+const CUSTOMER_GREETING =
+  "Вітаємо! Це магазин оригінальних Stanley — stanleybrand.com.ua.\n\n" +
+  "Напишіть, будь ласка, що Вас цікавить: модель, об'єм чи колір — допоможемо підібрати й оформити замовлення з доставкою Новою Поштою.";
+
 export function registerHandlers(bot: Bot, deps: Handlers): void {
+  /** Клієнт магазину (а не оператор): особистий чат, не адмін, не в списку операторів. */
+  const isCustomer = (ctx: Context): boolean => {
+    if (!deps.customerChat || ctx.chat?.type !== "private" || !ctx.from) return false;
+    const id = ctx.from.id;
+    return !deps.adminIds.includes(id) && !(deps.allowedChatIds ?? []).includes(id) && !deps.orderChats.includes(id);
+  };
+
   // ── Commands ──────────────────────────────────────────────
   bot.command("start", async (ctx) => {
+    if (isCustomer(ctx)) {
+      await ctx.reply(CUSTOMER_GREETING);
+      return;
+    }
     await ctx.reply(renderStart(), { parse_mode: "HTML" });
   });
 
@@ -43,6 +66,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   });
 
   bot.command("test", async (ctx) => {
+    if (isCustomer(ctx)) return;
     const m = await ctx.reply("🔄 Перевіряю NP API…");
     const r = await deps.np.testConnection();
     const text = r.ok ? r.value.message : `❌ ${r.error.message}`;
@@ -52,6 +76,27 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   // ── Main: incoming text → parse → preview ─────────────────
   bot.on("message:text", async (ctx) => {
     if (ctx.message.text.startsWith("/")) return;          // commands handled above
+
+    // Клієнт пише боту в особисті → ІІ-асистент / менеджер у CRM «Діалоги».
+    if (isCustomer(ctx) && deps.customerChat) {
+      const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
+      try {
+        await ctx.api.sendChatAction(ctx.chat.id, "typing").catch(() => {});
+        await deps.customerChat.execute({
+          channel: "TELEGRAM",
+          externalThreadId: String(ctx.chat.id),
+          externalId: String(ctx.message.message_id),
+          text: ctx.message.text,
+          at: new Date(ctx.message.date * 1000),
+          title: name,
+          meta: { username: ctx.from.username ?? null, languageCode: ctx.from.language_code ?? null },
+        });
+      } catch (e) {
+        log.error({ err: e instanceof Error ? e.message : String(e) }, "customer_chat.failed");
+      }
+      return;
+    }
+
     if (ctx.message.text.length < 10) return;              // ignore short msgs
 
     const result = await deps.ingest.execute({

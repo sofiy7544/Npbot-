@@ -7,6 +7,7 @@
  *   GET  /api/np/cities?q=               NP city autocomplete for checkout
  *   GET  /api/np/warehouses?cityRef=&type=branch|postomat&q=
  *   /api/crm/*                           CRM API (Bearer ADMIN_API_TOKEN) — see crm-routes.ts
+ *   GET|POST /webhooks/meta              Messenger + Instagram Direct webhook — see meta-routes.ts
  *   GET  /crm                            CRM web UI (server/public/crm)
  */
 import Fastify, { type FastifyInstance } from "fastify";
@@ -26,6 +27,9 @@ import type { CreateTtnForOrderUseCase } from "../../application/use-cases/order
 import type { SyncOrderStatusesUseCase } from "../../application/use-cases/orders/SyncOrderStatusesUseCase.js";
 import { OrderBodySchema, siteOrderToInput } from "./site-order.js";
 import { registerCrmRoutes } from "./crm-routes.js";
+import { registerMetaWebhook } from "./meta-routes.js";
+import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
+import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("http");
@@ -38,6 +42,9 @@ export type HttpDeps = {
   orders: OrderService;
   createTtn: CreateTtnForOrderUseCase;
   sync: SyncOrderStatusesUseCase;
+  conversations: ConversationService;
+  /** null — вебхук Meta приймає події, але не обробляє (не повинно траплятися в проді). */
+  incoming: HandleIncomingMessageUseCase | null;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -174,6 +181,9 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   // ── CRM ────────────────────────────────────────────────────
   await registerCrmRoutes(app, deps);
+
+  // ── Meta (Facebook Messenger + Instagram Direct) ──────────
+  await registerMetaWebhook(app, { cfg, incoming: deps.incoming });
 
   const sendCrmFile = async (name: string, type: string, reply: import("fastify").FastifyReply) => {
     const body = await readFile(join(PUBLIC_DIR, "crm", name));

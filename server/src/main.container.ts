@@ -33,6 +33,13 @@ import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrd
 import { noopNotifier, type OrderNotifier } from "./application/ports/notifier.js";
 import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
 import { Api } from "grammy";
+import { Catalog } from "./infrastructure/catalog/Catalog.js";
+import { MetaGraphSender } from "./infrastructure/meta/MetaGraphSender.js";
+import { RoutingChannelSender, TelegramCustomerSender } from "./infrastructure/channels/senders.js";
+import { ConversationService } from "./application/use-cases/conversations/ConversationService.js";
+import { SalesAgent } from "./application/use-cases/conversations/SalesAgent.js";
+import { HandleIncomingMessageUseCase } from "./application/use-cases/conversations/HandleIncomingMessageUseCase.js";
+import { anthropicLlm } from "./infrastructure/ai/AnthropicLlm.js";
 
 export type AppContainer = ReturnType<typeof buildContainer> extends Promise<infer T> ? T : never;
 
@@ -72,6 +79,40 @@ export async function buildContainer() {
   const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, notifier, config);
   const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, notifier);
 
+  // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
+  const catalog = new Catalog({ url: config.CATALOG_URL || undefined, path: config.CATALOG_PATH || undefined });
+  const meta = new MetaGraphSender({
+    pageAccessToken: config.META_PAGE_ACCESS_TOKEN,
+    pageId: config.META_PAGE_ID,
+    graphVersion: config.META_GRAPH_VERSION,
+  });
+  const channelSender = new RoutingChannelSender({
+    FACEBOOK: meta,
+    INSTAGRAM: meta,
+    ...(config.TG_BOT_TOKEN ? { TELEGRAM: new TelegramCustomerSender(new Api(config.TG_BOT_TOKEN)) } : {}),
+  });
+  const conversationService = new ConversationService(prisma, channelSender);
+  const salesAgent = config.ANTHROPIC_API_KEY
+    ? new SalesAgent({
+        llm: anthropicLlm(config.ANTHROPIC_API_KEY),
+        model: config.AI_MODEL,
+        effort: config.AI_EFFORT,
+        maxIterations: config.AI_MAX_ITERATIONS,
+        catalog,
+        np,
+        orders: orderService,
+        conversations: conversationService,
+        notifier,
+      })
+    : null;
+  const handleIncoming = new HandleIncomingMessageUseCase({
+    conversations: conversationService,
+    notifier,
+    agent: salesAgent,
+    profileLookup: (channel, id) =>
+      channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
+  });
+
   return {
     config,
     prisma,
@@ -95,5 +136,10 @@ export async function buildContainer() {
     orderService,
     createTtnForOrder,
     syncOrderStatuses,
+    catalog,
+    channelSender,
+    conversationService,
+    salesAgent,
+    handleIncoming,
   } as const;
 }
