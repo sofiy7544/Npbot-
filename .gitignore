@@ -30,3 +30,6 @@ Thumbs.db
 
 # Runtime data (generated story/post images, local secrets key)
 server/data/
+
+# Redis snapshot written by a local redis-server
+dump.rdb
