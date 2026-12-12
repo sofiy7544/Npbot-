@@ -107,7 +107,7 @@
     if (!b) return;
     showTab(b.dataset.tab);
   });
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "settings"];
+  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "settings"];
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
     if (name === "settings" && !isOwner()) name = "overview";
@@ -120,6 +120,7 @@
     if (name === "customers") loadCustomers();
     if (name === "dialogs") loadDialogs();
     if (name === "products") loadProducts();
+    if (name === "marketing") loadMarketing();
     if (name === "settings") loadSettings();
     window.scrollTo(0, 0);
   }
@@ -678,6 +679,7 @@
         attn(a.atBranch, "посилок чекають у відділенні — нагадати клієнту", "orders:SHIPPED", "amber") +
         attn(a.unreadDialogs, "діалогів з непрочитаними", "dialogs", "red") +
       "</div>" +
+      marketingRow(d.marketing) +
       '<h2 class="h">Продажі</h2>' +
       '<div class="stats">' +
         kpi(uah(d.today.sum), "сьогодні", d.today.orders + " замовл.") +
@@ -697,6 +699,16 @@
           '<button class="btn btn--sm" data-go="products">Керувати товарами →</button></section>' +
       "</div>";
   }
+  function marketingRow(m) {
+    if (!m) return "";
+    var a = m.adsToday, c = m.content || { scheduled: 0, awaiting: 0, publishedToday: 0, failed: 0 };
+    return '<h2 class="h">Маркетинг</h2><div class="attns mk-row">' +
+      '<button class="attn" data-go="marketing:ads"><b>' + (a ? money(a.spend, a.currency) : "—") + "</b><span>реклама сьогодні" + (m.adsDemo ? " (демо)" : "") + "</span></button>" +
+      attn(c.awaiting, "чекають підтвердження публікації", "marketing:autopilot", "blue") +
+      '<button class="attn" data-go="marketing:autopilot"><b>' + c.scheduled + "</b><span>заплановано публікацій</span></button>" +
+      attn(c.failed, "публікацій з помилкою", "marketing:autopilot", "red") +
+      "</div>";
+  }
   $("#tab-overview").addEventListener("click", function (e) {
     var g = e.target.closest("[data-go]");
     if (g) {
@@ -705,6 +717,7 @@
         state.status = parts[1] || "";
         state.page = 1;
       }
+      if (parts[0] === "marketing" && parts[1]) mk.sub = parts[1];
       showTab(parts[0]);
       return;
     }
@@ -1135,6 +1148,13 @@
       card("ІІ-асистент", i.ai.key && i.ai.enabled,
         "<p>" + chip(i.ai.key, i.ai.key ? "ключ Claude задано" : "немає ANTHROPIC_API_KEY") + " " +
         chip(i.ai.enabled, i.ai.enabled ? "увімкнений" : "вимкнений тут") + ' <span class="tag">' + esc(i.ai.model) + "</span></p>") +
+      card("Маркетинг", i.marketing.adAccount && i.marketing.publish && i.marketing.publicUrl,
+        "<p>" + chip(i.marketing.adAccount, i.marketing.adAccount ? "рекламний акаунт задано" : "немає META_AD_ACCOUNT_ID (демо)") + " " +
+        chip(i.marketing.adsToken, "токен для реклами") + " " +
+        chip(i.marketing.publish, i.marketing.publish ? "публікація сторіс/постів" : "публікація — тест (немає токена сторінки)") + " " +
+        chip(i.marketing.publicUrl, i.marketing.publicUrl ? "картинки доступні Meta" : "PUBLIC_URL не https") + " " +
+        chip(i.marketing.autopilot, i.marketing.autopilot ? "автопілот увімкнено" : "автопілот вимкнено") + "</p>" +
+        '<button class="btn btn--sm" data-go-mk>Відкрити «Маркетинг» →</button>') +
       card("Каталог", i.catalog.source === "db",
         "<p>" + esc(i.catalog.items) + " товарів · джерело: " + esc({ db: "CRM → Товари", site: "сайт", file: "файл", none: "немає" }[i.catalog.source] || i.catalog.source) + "</p>") +
       card("Сайт і CRM", !!i.site.publicUrl,
@@ -1146,6 +1166,7 @@
         '<td data-l="Група"><b>' + esc(c.title || "без назви") + '</b><div class="sub mono">' + esc(c.chatId) + (c.isActive ? "" : " · бота видалено") + "</div></td>" +
         '<td data-l="Замовлення"><input type="checkbox" class="chk" data-cf="notifyOrders"' + (c.notifyOrders ? " checked" : "") + "></td>" +
         '<td data-l="Діалоги"><input type="checkbox" class="chk" data-cf="notifyDialogs"' + (c.notifyDialogs ? " checked" : "") + "></td>" +
+        '<td data-l="Контент"><input type="checkbox" class="chk" data-cf="notifyContent"' + (c.notifyContent ? " checked" : "") + "></td>" +
         '<td><button class="btn btn--sm" data-test="' + esc(c.id) + '"' + (tg.canSend ? "" : " disabled") + '>Тест</button> ' +
         '<button class="btn btn--sm btn--ghost" data-cf-off="' + (c.isActive ? "0" : "1") + '">' + (c.isActive ? "Відключити" : "Повернути") + "</button></td></tr>";
     }).join("");
@@ -1174,7 +1195,7 @@
 
       '<h2 class="h">Telegram-групи</h2><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут, увімкніть галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну (бот підкаже його командою <code>/whoami</code>).</p>' +
-        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Замовлення</th><th>Діалоги</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
+        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
         '<form id="chatForm" class="row-inline" style="margin-top:10px"><input class="inp" name="chatId" placeholder="chat id, напр. -1001234567890" required style="max-width:240px">' +
         '<input class="inp" name="title" placeholder="Назва (необов\'язково)" style="max-width:220px"><button class="btn btn--sm" type="submit">Додати групу</button></form>' +
       "</div>" +
@@ -1225,6 +1246,7 @@
     }
   });
   $("#tab-settings").addEventListener("click", function (e) {
+    if (e.target.closest("[data-go-mk]")) { mk.sub = "pages"; showTab("marketing"); return; }
     var t = e.target.closest("[data-test]");
     if (t) {
       t.disabled = true;
@@ -1254,6 +1276,282 @@
     }
   });
 
+  // ── Маркетинг: реклама, сторінки, автопілот ────────────────
+  var mk = { sub: "ads", period: "7d", products: null };
+  var MK_SUB = { ads: "📈 Реклама", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот" };
+  var PERIOD = { today: "Сьогодні", "7d": "7 днів", "30d": "30 днів" };
+  var C_STATUS = { DRAFT: "Чекає підтвердження", SCHEDULED: "Заплановано", PUBLISHING: "Публікується", PUBLISHED: "Опубліковано", FAILED: "Помилка", REJECTED: "Пропущено" };
+  var C_TONE = { DRAFT: "s-NEW", SCHEDULED: "s-CONFIRMED", PUBLISHING: "s-SHIPPED", PUBLISHED: "s-DELIVERED", FAILED: "s-REFUSED", REJECTED: "s-CANCELLED" };
+  var C_KIND = { STORY: "📱 Сторіс", POST: "🖼 Пост" };
+  var CH_NAME = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook" };
+  var CAMP = { ACTIVE: ["Активна", "s-DELIVERED"], PAUSED: ["На паузі", "s-CANCELLED"], CAMPAIGN_PAUSED: ["На паузі", "s-CANCELLED"], WITH_ISSUES: ["Є проблеми", "s-REFUSED"], IN_PROCESS: ["Обробка", "s-SHIPPED"] };
+
+  function num(n, d) { return (Number(n) || 0).toLocaleString("uk-UA", { maximumFractionDigits: d == null ? 0 : d }); }
+  function money(n, cur) { return n == null ? "—" : num(n, 2) + " " + (cur === "UAH" || !cur ? "₴" : cur); }
+  function when(s) {
+    if (!s) return "одразу після підтвердження";
+    var d = new Date(s), now = new Date();
+    var day = d.toDateString() === now.toDateString() ? "сьогодні" :
+      d.toDateString() === new Date(now.getTime() + 86400000).toDateString() ? "завтра" : d.toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit" });
+    return day + " о " + d.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function loadMarketing() {
+    $("#mkSub").innerHTML = Object.keys(MK_SUB).map(function (k) {
+      return '<button class="pill' + (mk.sub === k ? " is-active" : "") + '" data-mk="' + k + '">' + esc(MK_SUB[k]) + "</button>";
+    }).join("");
+    if (mk.sub === "ads") return loadAds();
+    if (mk.sub === "pages") return loadPages();
+    return loadAutopilot();
+  }
+  $("#mkSub").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-mk]");
+    if (!b) return;
+    mk.sub = b.dataset.mk;
+    loadMarketing();
+  });
+
+  // Реклама
+  function loadAds(refresh) {
+    var box = $("#mkBody");
+    if (!refresh) box.innerHTML = '<p class="sub">Завантажую дані реклами…</p>';
+    return api("/marketing/ads?period=" + mk.period + (refresh ? "&refresh=1" : "")).then(renderAds).catch(function (e) { toast(e.message, true); });
+  }
+  function renderAds(d) {
+    var t = d.totals, cur = d.account ? d.account.currency : "UAH";
+    var periods = Object.keys(PERIOD).map(function (k) {
+      return '<button class="pill' + (mk.period === k ? " is-active" : "") + '" data-period="' + k + '">' + PERIOD[k] + "</button>";
+    }).join("");
+    var big = function (v, label, sub, tone) {
+      return '<div class="stat stat--big' + (tone ? " stat--" + tone : "") + '"><b>' + esc(v) + "</b><span>" + esc(label) + "</span>" + (sub ? '<div class="sub">' + esc(sub) + "</div>" : "") + "</div>";
+    };
+    var camps = d.campaigns.map(function (c) {
+      var st = CAMP[c.effectiveStatus] || CAMP[c.status] || [c.effectiveStatus, "s-CANCELLED"];
+      var active = c.status === "ACTIVE";
+      return '<tr data-camp="' + esc(c.id) + '">' +
+        '<td data-l="Кампанія"><b>' + esc(c.name) + '</b> <span class="badge ' + st[1] + '">' + esc(st[0]) + "</span></td>" +
+        '<td data-l="Бюджет/день" class="num">' + (c.dailyBudget != null ? money(c.dailyBudget, cur) : c.lifetimeBudget != null ? money(c.lifetimeBudget, cur) + " всього" : "—") + "</td>" +
+        '<td data-l="Витрачено" class="num"><b>' + money(c.spend, cur) + "</b></td>" +
+        '<td data-l="Кліки" class="num">' + num(c.clicks) + "</td>" +
+        '<td data-l="Результати" class="num">' + num(c.results) + "</td>" +
+        '<td><button class="btn btn--sm' + (active ? "" : " btn--primary") + '" data-owner data-camp-status="' + (active ? "PAUSED" : "ACTIVE") + '">' + (active ? "⏸ Пауза" : "▶︎ Увімкнути") + "</button></td></tr>";
+    }).join("");
+    var acc = d.account;
+    $("#mkBody").innerHTML =
+      '<div class="toolbar"><div class="pills">' + periods + '</div><button class="btn btn--sm" data-ads-refresh>⟳ Оновити</button></div>' +
+      (d.demo ? '<p class="notice">Це <b>демо-дані</b>: рекламний акаунт ще не підключено. Задайте META_AD_ACCOUNT_ID і токен з правом ads_read — і тут будуть ваші справжні цифри.</p>' : "") +
+      (d.error ? '<p class="notice notice--bad">Meta не віддала дані: ' + esc(d.error) + "</p>" : "") +
+      '<div class="stats stats--big">' +
+        big(money(t.spend, cur), "витрачено", PERIOD[mk.period].toLowerCase(), "accent") +
+        big(num(d.orders.count), "замовлень з Instagram / Facebook", uah(d.orders.revenue) + " виручки") +
+        big(d.costPerOrder == null ? "—" : money(d.costPerOrder, cur), "реклама на 1 замовлення", d.roas == null ? "" : "окупність ×" + num(d.roas, 1)) +
+        big(num(t.results), "повідомлень і заявок", t.messages ? num(t.messages) + " переписок у Direct" : "") +
+      "</div>" +
+      '<div class="stats">' +
+        kpi(num(t.impressions), "покази", t.reach ? "охоплення " + num(t.reach) : "") +
+        kpi(num(t.clicks), "кліки") +
+        kpi(num(t.ctr, 2) + "%", "CTR — клікають з показів") +
+        kpi(money(t.cpc, cur), "ціна кліку") +
+      "</div>" +
+      (acc ? '<p class="sub">Акаунт: <b>' + esc(acc.name) + "</b> · " + esc(acc.statusText) + (acc.balance ? " · до сплати " + money(acc.balance, cur) : "") +
+        ' · дані на ' + esc(new Date(d.updatedAt).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })) + " (оновлюються раз на 10 хв)</p>" : "") +
+      '<section class="box"><h3>Кампанії</h3>' +
+        (camps ? '<table class="table"><thead><tr><th>Кампанія</th><th>Бюджет</th><th>Витрачено</th><th>Кліки</th><th>Результати</th><th></th></tr></thead><tbody>' + camps + "</tbody></table>"
+          : '<p class="sub">Кампаній немає.</p>') +
+        '<p class="sub">Результати — переписки в Direct/Messenger, заявки й покупки, які рахує Meta. Паузу ставить лише власник.</p></section>';
+  }
+
+  // Сторінки
+  function loadPages(refresh) {
+    $("#mkBody").innerHTML = '<p class="sub">Перевіряю підключення…</p>';
+    return api("/marketing/pages" + (refresh ? "?refresh=1" : "")).then(renderPages).catch(function (e) { toast(e.message, true); });
+  }
+  var PAGE_ICON = { FACEBOOK: "💙", INSTAGRAM: "📸", ADS: "📈" };
+  var PAGE_KIND = { FACEBOOK: "Facebook-сторінка", INSTAGRAM: "Instagram", ADS: "Рекламний акаунт" };
+  function renderPages(d) {
+    var cards = d.items.map(function (p) {
+      var checks = p.checks.map(function (c) {
+        return '<li><i class="dot ' + (c.ok ? "dot--ok" : "dot--bad") + '"></i>' + esc(c.label) + (c.hint && !c.ok ? '<div class="sub">→ ' + esc(c.hint) + "</div>" : "") + "</li>";
+      }).join("");
+      var avatar = p.avatar ? '<img class="pg__ava" src="' + esc(p.avatar) + '" alt="">' : '<span class="pg__ava pg__ava--empty">' + PAGE_ICON[p.kind] + "</span>";
+      var counters = [p.followers != null ? "<b>" + num(p.followers) + "</b> підписників" : "", p.posts != null ? "<b>" + num(p.posts) + "</b> публікацій" : ""].filter(Boolean).join(" · ");
+      return '<section class="box pg">' +
+        '<div class="pg__head">' + avatar + '<div><div class="sub">' + esc(PAGE_KIND[p.kind]) + ' <i class="dot ' + (p.ok ? "dot--ok" : "dot--bad") + '"></i></div>' +
+        "<b>" + esc(p.name) + "</b>" + (p.handle ? ' <span class="sub">' + esc(p.handle) + "</span>" : "") + "</div></div>" +
+        (counters ? '<p class="pg__nums">' + counters + "</p>" : "") +
+        '<ul class="checks">' + checks + "</ul>" +
+        (p.link ? '<a class="btn btn--sm" href="' + esc(p.link) + '" target="_blank" rel="noopener">Відкрити ↗</a>' : "") +
+        "</section>";
+    }).join("");
+    $("#mkBody").innerHTML =
+      '<div class="toolbar"><p class="sub" style="margin:0">Що підключено до CRM і чи все працює. Зелене — гаразд, червоне — підказка, що зробити.</p>' +
+      '<button class="btn btn--sm" data-pages-refresh>⟳ Перевірити зараз</button></div>' +
+      (d.demo ? '<p class="notice">Токен сторінки Meta ще не задано — показано приклад. Після підключення тут будуть ваші сторінки.</p>' : "") +
+      '<div class="grid-3">' + cards + "</div>";
+  }
+
+  // Автопілот
+  function loadAutopilot() {
+    return api("/marketing/autopilot").then(renderAutopilot).catch(function (e) { toast(e.message, true); });
+  }
+  function contentCard(p, history) {
+    var img = p.imageUrl ? '<img class="cp__img cp__img--' + p.kind.toLowerCase() + '" src="' + esc(p.imageUrl) + '" alt="" loading="lazy">' : '<div class="cp__img cp__img--empty">немає картинки</div>';
+    var ids = p.externalIds || {};
+    var links = Object.keys(ids).map(function (ch) {
+      var r = ids[ch] || {};
+      var label = CH_NAME[ch] || ch;
+      if (r.mock) return '<span class="tag">' + esc(label) + ": тест</span>";
+      return r.permalink ? '<a class="tag tag--ok" href="' + esc(r.permalink) + '" target="_blank" rel="noopener">' + esc(label) + " ↗</a>" : '<span class="tag tag--ok">' + esc(label) + " ✓</span>";
+    }).join("");
+    var btns = history ? "" :
+      '<div class="cp__btns" data-write>' +
+        (p.status === "DRAFT" || p.status === "FAILED" ? '<button class="btn btn--sm btn--primary" data-c="approve">✅ Підтвердити</button>' : "") +
+        '<button class="btn btn--sm" data-c="publish">🚀 Зараз</button>' +
+        '<button class="btn btn--sm" data-c="regenerate">🔄 Інший варіант</button>' +
+        '<button class="btn btn--sm" data-c="time">🕒 Час</button>' +
+        '<button class="btn btn--sm btn--ghost" data-c="reject">Пропустити</button>' +
+        '<button class="btn btn--sm btn--ghost btn--danger" data-c="delete">Видалити</button>' +
+      "</div>";
+    return '<article class="cp" data-content="' + esc(p.id) + '">' + img +
+      '<div class="cp__body">' +
+        '<div class="cp__meta"><b>' + C_KIND[p.kind] + '</b> <span class="badge ' + C_TONE[p.status] + '">' + esc(C_STATUS[p.status]) + "</span></div>" +
+        '<div class="sub">' + esc(history ? (p.publishedAt ? "вийшло " + when(p.publishedAt) : "") : when(p.scheduledAt)) + " · " + esc((p.channels || []).map(function (c) { return CH_NAME[c] || c; }).join(" + ")) +
+          (p.createdBy === "ai" ? " · текст ІІ" : p.createdBy === "template" ? " · шаблон" : "") + "</div>" +
+        (links ? '<div class="cp__links">' + links + "</div>" : "") +
+        (p.error ? '<p class="cp__err">' + esc(p.error) + "</p>" : "") +
+        (history ? '<p class="cp__cap">' + esc(p.caption) + "</p>" : '<textarea class="inp cp__cap" rows="5" maxlength="2200" data-cap>' + esc(p.caption) + "</textarea>") +
+        btns +
+      "</div></article>";
+  }
+  function renderAutopilot(d) {
+    var s = d.settings, o = d.overview;
+    var owner = isOwner();
+    var dis = owner ? "" : " disabled";
+    var hours = function (name, v, from) {
+      var opts = "";
+      for (var h = from ? 0 : 1; h <= (from ? 23 : 24); h++) opts += '<option value="' + h + '"' + (h === v ? " selected" : "") + ">" + (h < 10 ? "0" : "") + h + ":00</option>";
+      return '<select class="inp inp--num" name="' + name + '"' + dis + ">" + opts + "</select>";
+    };
+    var ch = function (c) { return '<label class="switch"><input type="checkbox" name="ch" value="' + c + '"' + (s["autopilot.channels"].indexOf(c) >= 0 ? " checked" : "") + dis + "> " + CH_NAME[c] + "</label>"; };
+    var queue = d.queue.map(function (p) { return contentCard(p, false); }).join("");
+    var hist = d.history.map(function (p) { return contentCard(p, true); }).join("");
+    $("#mkBody").innerHTML =
+      '<div class="stats stats--big">' +
+        '<div class="stat stat--big' + (s["autopilot.enabled"] ? " stat--accent" : "") + '"><b>' + (s["autopilot.enabled"] ? "Увімкнено" : "Вимкнено") + "</b><span>автопілот · " +
+          (s["autopilot.mode"] === "auto" ? "публікує сам" : "з підтвердженням") + "</span></div>" +
+        kpi(o.awaiting, "чекають підтвердження") + kpi(o.scheduled, "заплановано") + kpi(o.publishedToday, "опубліковано сьогодні", o.failed ? o.failed + " з помилкою" : "") +
+      "</div>" +
+      '<p class="sub">' + chip(d.live.publish, d.live.publish ? "публікує в Instagram / Facebook" : "тестовий режим: публікація лише в CRM (немає токена сторінки)") + " " +
+        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (немає ключа Claude)") + "</p>" +
+      '<div class="grid-2">' +
+      '<form class="box" id="apForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
+        '<label class="switch full"><input type="checkbox" name="enabled"' + (s["autopilot.enabled"] ? " checked" : "") + dis + "> Автопілот увімкнено — сам готує сторіс і пости на 2 дні вперед</label>" +
+        '<div class="grid2">' +
+          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s["autopilot.mode"] === "approve" ? " selected" : "") + ">З підтвердженням (кнопки в Telegram і тут)</option>" +
+            '<option value="auto"' + (s["autopilot.mode"] === "auto" ? " selected" : "") + ">Повністю сам</option></select></label>" +
+          '<label class="field">Сторіс на день<input class="inp inp--num" type="number" min="0" max="10" name="spd" value="' + s["autopilot.storiesPerDay"] + '"' + dis + "></label>" +
+          '<label class="field">Постів на тиждень<input class="inp inp--num" type="number" min="0" max="21" name="ppw" value="' + s["autopilot.postsPerWeek"] + '"' + dis + "></label>" +
+          '<label class="field">Публікувати з … до …<span class="hours">' + hours("from", s["autopilot.hourFrom"], true) + "<span>—</span>" + hours("to", s["autopilot.hourTo"], false) + "</span></label>" +
+        "</div>" +
+        '<div class="row-inline">' + ch("INSTAGRAM") + ch("FACEBOOK") + "</div>" +
+        '<label class="field">Вказівки для ІІ: тон, акції, про що писати' +
+          '<textarea class="inp" name="notes" rows="3" maxlength="2000"' + dis + ' placeholder="Напр.: до неділі −10% на Quencher 40oz; більше про IceFlow; без слова «дешево».">' + esc(s["autopilot.notes"]) + "</textarea></label>" +
+        (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button>' : "") +
+      "</form>" +
+      '<section class="box"><h3>Згенерувати зараз</h3>' +
+        '<p class="sub">ІІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження.</p>' +
+        '<label class="field">Товар<select class="inp" id="genSku"><option value="">Автоматично</option></select></label>' +
+        '<div class="row-inline" data-write><button class="btn btn--primary btn--sm" data-gen="STORY">+ Сторіс</button><button class="btn btn--primary btn--sm" data-gen="POST">+ Пост</button></div>' +
+        '<p class="sub">Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент» (або в групи замовлень).</p>' +
+      "</section></div>" +
+      '<h2 class="h">Черга</h2>' + (queue ? '<div class="cps">' + queue + "</div>" : '<p class="sub">Черга порожня. Увімкніть автопілот або натисніть «+ Сторіс».</p>') +
+      '<h2 class="h">Історія</h2>' + (hist ? '<div class="cps">' + hist + "</div>" : '<p class="sub">Ще нічого не опубліковано.</p>');
+    fillProducts();
+  }
+  function fillProducts() {
+    var sel = $("#genSku");
+    if (!sel) return;
+    var put = function (items) {
+      sel.innerHTML = '<option value="">Автоматично (акції й хіти)</option>' + items.filter(function (p) { return p.isActive && p.inStock; }).map(function (p) {
+        return '<option value="' + esc(p.sku) + '">' + esc(p.name) + " — " + uah(p.price) + "</option>";
+      }).join("");
+    };
+    if (mk.products) return put(mk.products);
+    api("/products?filter=all").then(function (d) { mk.products = d.items; put(d.items); }).catch(function () {});
+  }
+
+  $("#tab-marketing").addEventListener("click", function (e) {
+    var t;
+    if ((t = e.target.closest("[data-period]"))) { mk.period = t.dataset.period; loadAds(); return; }
+    if (e.target.closest("[data-ads-refresh]")) { loadAds(true).then(function () { toast("Оновлено"); }); return; }
+    if (e.target.closest("[data-pages-refresh]")) { loadPages(true); return; }
+    if ((t = e.target.closest("[data-camp-status]"))) {
+      var id = t.closest("[data-camp]").dataset.camp, st = t.dataset.campStatus;
+      if (st === "PAUSED" && !confirm("Поставити кампанію на паузу? Реклама перестане показуватись.")) return;
+      t.disabled = true;
+      api("/marketing/ads/campaigns/" + encodeURIComponent(id) + "/status", { method: "POST", body: { status: st } })
+        .then(function () { toast(st === "PAUSED" ? "Кампанію поставлено на паузу" : "Кампанію увімкнено"); loadAds(true); })
+        .catch(function (ex) { t.disabled = false; toast(ex.message, true); });
+      return;
+    }
+    if ((t = e.target.closest("[data-gen]"))) {
+      t.disabled = true;
+      var label = t.textContent;
+      t.textContent = "Готую…";
+      api("/marketing/content", { method: "POST", body: { kind: t.dataset.gen, sku: ($("#genSku") || {}).value || null } })
+        .then(function () { toast("Готово — дивіться в черзі"); loadAutopilot(); })
+        .catch(function (ex) { toast(ex.message, true); t.disabled = false; t.textContent = label; });
+      return;
+    }
+    if ((t = e.target.closest("[data-c]"))) {
+      var card = t.closest("[data-content]"), cid = card.dataset.content, act = t.dataset.c;
+      var done = function (msg) { return function () { toast(msg); loadAutopilot(); }; };
+      var fail = function (ex) { t.disabled = false; toast(ex.message, true); };
+      if (act === "delete") {
+        if (!confirm("Видалити цю публікацію?")) return;
+        return api("/marketing/content/" + cid, { method: "DELETE" }).then(done("Видалено")).catch(fail);
+      }
+      if (act === "time") {
+        var cur = prompt("Коли опублікувати? Формат: РРРР-ММ-ДД ГГ:ХХ (порожньо — одразу після підтвердження)", "");
+        if (cur === null) return;
+        var iso = null;
+        if (cur.trim()) {
+          var d = new Date(cur.trim().replace(" ", "T"));
+          if (isNaN(d)) { toast("Не зрозумів дату", true); return; }
+          iso = d.toISOString();
+        }
+        return api("/marketing/content/" + cid, { method: "PATCH", body: { scheduledAt: iso } }).then(done("Час змінено")).catch(fail);
+      }
+      t.disabled = true;
+      var cap = card.querySelector("[data-cap]");
+      var save = cap && act !== "regenerate" ? api("/marketing/content/" + cid, { method: "PATCH", body: { caption: cap.value } }) : Promise.resolve();
+      var msg = { approve: "Підтверджено", publish: "Публікую…", regenerate: "Новий варіант готовий", reject: "Пропущено" }[act];
+      save.then(function () { return api("/marketing/content/" + cid + "/" + act, { method: "POST" }); })
+        .then(function (r) {
+          if (act === "publish" && r.post && r.post.status !== "PUBLISHED") toast(r.post.error || "Не вдалося — спробуємо ще раз автоматично", true);
+          else done(msg)();
+          if (act === "publish") loadAutopilot();
+        }).catch(fail);
+    }
+  });
+  $("#tab-marketing").addEventListener("submit", function (e) {
+    if (e.target.id !== "apForm") return;
+    e.preventDefault();
+    var f = e.target;
+    var chs = Array.prototype.slice.call(f.querySelectorAll("[name=ch]:checked")).map(function (x) { return x.value; });
+    if (!chs.length) { toast("Оберіть хоча б одну мережу", true); return; }
+    api("/marketing/autopilot", { method: "PATCH", body: {
+      "autopilot.enabled": f.enabled.checked,
+      "autopilot.mode": f.mode.value,
+      "autopilot.storiesPerDay": Number(f.spd.value),
+      "autopilot.postsPerWeek": Number(f.ppw.value),
+      "autopilot.hourFrom": Number(f.from.value),
+      "autopilot.hourTo": Number(f.to.value),
+      "autopilot.channels": chs,
+      "autopilot.notes": f.notes.value,
+    } }).then(function () { toast("Збережено"); setTimeout(loadAutopilot, f.enabled.checked ? 1500 : 0); }).catch(function (ex) { toast(ex.message, true); });
+  });
+
   // ── Boot ───────────────────────────────────────────────────
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start(me) {
@@ -1269,6 +1567,7 @@
     var d = /^#dialog-(\d+)$/.exec(location.hash);
     if (m) { showTab("orders"); openOrder(m[1]); }
     else if (d) { showTab("dialogs"); openDialog(d[1]); }
+    else if (location.hash === "#marketing") { mk.sub = "autopilot"; showTab("marketing"); }
     else showTab(localStorage.getItem("stanley_crm_tab") || "overview");
   }
   setInterval(function () {

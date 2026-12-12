@@ -36,6 +36,7 @@
         <button class="tab" data-tab="dialogs">Діалоги <i id="dialogsUnread" class="count" hidden></i></button>
         <button class="tab" data-tab="customers">Клієнти</button>
         <button class="tab" data-tab="products">Товари</button>
+        <button class="tab" data-tab="marketing">Маркетинг</button>
         <button class="tab" data-tab="settings" data-owner>Налаштування</button>
       </nav>
       <span class="me" id="me"></span>
@@ -79,6 +80,12 @@
       </div>
       <p class="sub" id="productsNote"></p>
       <div id="productsList" class="list"></div>
+    </main>
+
+    <!-- Маркетинг: реклама, сторінки, автопілот -->
+    <main id="tab-marketing" class="panel panel--plain" hidden>
+      <div class="pills" id="mkSub" style="margin-bottom:12px"></div>
+      <div id="mkBody"></div>
     </main>
 
     <!-- Налаштування (лише власник) -->
