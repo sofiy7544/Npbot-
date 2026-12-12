@@ -11,15 +11,21 @@ const log = makeLogger("channels");
 
 /** Відповіді клієнтам, які пишуть боту в особисті (канал TELEGRAM). */
 export class TelegramCustomerSender implements ChannelSender {
-  constructor(private readonly api: Api) {}
+  private readonly api: () => Api | null;
+  /** api — сам Api або функція (етап 5: токен бота можна змінити з CRM без перезапуску). */
+  constructor(api: Api | (() => Api | null)) {
+    this.api = typeof api === "function" ? api : () => api;
+  }
 
   isLive(channel: Channel): boolean {
-    return channel === "TELEGRAM";
+    return channel === "TELEGRAM" && !!this.api();
   }
 
   async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    const api = this.api();
+    if (!api) return err(new AppError("channel.send_failed", "Telegram-бот не підключений"));
     try {
-      const m = await this.api.sendMessage(Number(target.externalThreadId), text, { link_preview_options: { is_disabled: true } });
+      const m = await api.sendMessage(Number(target.externalThreadId), text, { link_preview_options: { is_disabled: true } });
       return ok({ externalId: String(m.message_id) });
     } catch (e) {
       log.warn({ err: String(e) }, "tg.customer_send_failed");

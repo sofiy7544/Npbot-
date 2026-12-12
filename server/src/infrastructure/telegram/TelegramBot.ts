@@ -89,24 +89,41 @@ export class TelegramBot {
         "TG_WEBHOOK_URL is set, but webhook mode is not implemented (no HTTP receiver). " +
           "Unset TG_WEBHOOK_URL to use long-polling, which is what the cloud deploy expects.",
       );
-    } else {
-      log.info("tg.polling_mode");
-      // Don't await — bot.start() blocks until shutdown
-      void this.bot.start({
-        drop_pending_updates: true,
-        allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member"],
-        onStart: (me) => log.info({ username: me.username, id: me.id }, "tg.started"),
-      });
     }
-
-    await this.bot.api.setMyCommands([
-      { command: "start", description: "Привітання + приклад" },
-      { command: "help", description: "Які поля підтримуються" },
-      { command: "test", description: "Перевірити NP API" },
-      { command: "whoami", description: "ID цього чату" },
-      { command: "stats", description: "Моя статистика" },
-    ]).catch((e) => log.warn({ err: String(e) }, "tg.set_commands_failed"));
+    log.info("tg.polling_mode");
+    // Чекаємо, доки polling справді стартує (або впаде на невірному токені), — щоб зупинка під час
+    // перепідключення з CRM не залишила другий polling (409 Conflict від Telegram).
+    await new Promise<void>((resolveStart, rejectStart) => {
+      let started = false;
+      this.bot
+        .start({
+          drop_pending_updates: true,
+          allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member"],
+          onStart: (me) => {
+            started = true;
+            this.me = { id: me.id, username: me.username };
+            log.info({ username: me.username, id: me.id }, "tg.started");
+            resolveStart();
+          },
+        })
+        .then(() => {
+          if (!started) resolveStart(); // зупинили ще до старту
+        })
+        .catch((e) => {
+          if (!started) rejectStart(e);
+          else {
+            log.error({ err: String(e) }, "tg.polling_crashed");
+            this.onPollingError?.(e);
+          }
+        });
+    });
   }
+
+  /** Polling упав уже після старту (напр. 409 під час накладання деплоїв) — супервізор перезапустить. */
+  onPollingError?: (e: unknown) => void;
+
+  /** Бот, під яким працює polling (після start). */
+  me: { id: number; username: string } | null = null;
 
   async stop(): Promise<void> {
     this.isShuttingDown = true;

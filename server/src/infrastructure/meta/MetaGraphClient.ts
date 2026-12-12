@@ -56,7 +56,7 @@ export class MetaGraphClient {
       res = await this.fetchImpl(url, {
         method,
         headers: {
-          authorization: `Bearer ${token}`,
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
           ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}),
         },
         body,

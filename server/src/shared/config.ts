@@ -138,6 +138,8 @@ const Schema = z.object({
   META_PAGE_ID: z.string().default(""),
   META_IG_USER_ID: z.string().default(""),
   META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v21.0"),
+  // ID застосунку Meta (Settings → Basic → App ID) — для кнопки «Підключити через Facebook» у CRM.
+  META_APP_ID: z.string().default(""),
 
   // ─── Етап 4: маркетинг (реклама + автопілот публікацій) ───
   // Рекламний акаунт Meta: «act_1234567890» або просто число (Ads Manager → номер акаунта).
@@ -155,6 +157,16 @@ const Schema = z.object({
   MEDIA_DIR: z.string().default("./data/media"),
   // Як часто автопілот перевіряє чергу публікацій (хв). 0 — вимкнено (лише ручна публікація з CRM).
   MARKETING_TICK_MINUTES: z.coerce.number().int().min(0).max(120).default(5),
+
+  // ─── Етап 5: інтеграції з CRM ─────────────────────────────
+  // Ключ шифрування токенів, введених у CRM → «Налаштування» (AES-256-GCM). Будь-який довгий випадковий
+  // рядок (openssl rand -base64 32). Порожньо — ключ створюється сам у DATA_DIR/secrets.key; на Railway диск
+  // тимчасовий, тому CRM попросить скопіювати його в змінні.
+  SECRETS_KEY: z.string().default(""),
+  // Службові файли сервера (ключ шифрування, якщо SECRETS_KEY порожній).
+  DATA_DIR: z.string().default("./data"),
+  // Адреса сайту магазину — для картки «Сайт» і посилань у боті.
+  SITE_URL: z.string().default("https://stanleybrand.com.ua"),
 
   // ─── Етап 2: ІІ-асистент продажів ─────────────────────────
   // Ключ Claude API. Порожньо — ІІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
@@ -180,12 +192,13 @@ const Schema = z.object({
   METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(9464),
 });
 
+// Порожній TG_BOT_TOKEN — дозволено: бот чекає, доки власник підключить його в CRM → «Налаштування».
 const CheckedSchema = Schema.superRefine((c, ctx) => {
-  if (!c.TG_BOT_DISABLED && c.TG_BOT_TOKEN.length < 40) {
+  if (!c.TG_BOT_DISABLED && c.TG_BOT_TOKEN && !/^\d{5,}:[\w-]{30,}$/.test(c.TG_BOT_TOKEN)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["TG_BOT_TOKEN"],
-      message: "Telegram bot token looks malformed (or set TG_BOT_DISABLED=true to run without the bot)",
+      message: "Telegram bot token looks malformed (leave it empty and connect the bot in CRM, or set TG_BOT_DISABLED=true)",
     });
   }
 });
@@ -193,6 +206,23 @@ const CheckedSchema = Schema.superRefine((c, ctx) => {
 export type AppConfig = Readonly<z.infer<typeof Schema>>;
 
 let cached: AppConfig | null = null;
+let envOnly: AppConfig | null = null;
+let overlay: ((key: string) => unknown) | null = null;
+
+/**
+ * Етап 5: значення, збережені в CRM (зашифровані в БД), перекривають змінні середовища.
+ * `loadConfig()` повертає «живий» обʼєкт: кожне читання поля спершу питає overlay,
+ * тож код, що читає `cfg.X` у момент виклику, бачить нові токени без перезапуску.
+ */
+export function setConfigOverlay(fn: ((key: string) => unknown) | null): void {
+  overlay = fn;
+}
+
+/** Лише змінні середовища, без значень із CRM. */
+export function envConfig(): AppConfig {
+  loadConfig();
+  return envOnly!;
+}
 
 export function loadConfig(): AppConfig {
   if (cached) return cached;
@@ -206,11 +236,31 @@ export function loadConfig(): AppConfig {
     console.error("\nFix your .env file (see .env.example) and restart.\n");
     process.exit(1);
   }
-  cached = Object.freeze(parsed.data) as AppConfig;
+  envOnly = Object.freeze({ ...parsed.data }) as AppConfig;
+  // Ціль проксі — не заморожена копія (інакше Proxy не може повертати інші значення).
+  cached = new Proxy({ ...parsed.data } as Record<string, unknown>, {
+    get(target, key) {
+      if (typeof key === "string" && overlay) {
+        const v = overlay(key);
+        if (v !== undefined) return v;
+      }
+      return target[key as string];
+    },
+    set() {
+      throw new TypeError("config is read-only");
+    },
+    defineProperty() {
+      throw new TypeError("config is read-only");
+    },
+    deleteProperty() {
+      throw new TypeError("config is read-only");
+    },
+  }) as unknown as AppConfig;
   return cached;
 }
 
 /** For tests only — reset cached config. */
 export function _resetConfigForTests() {
   cached = null;
+  envOnly = null;
 }

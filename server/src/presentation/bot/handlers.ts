@@ -14,7 +14,9 @@ import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
+import type { ShopBotQueries } from "../../application/use-cases/bot/ShopBotQueries.js";
 import { makeLogger } from "../../shared/logger.js";
+import { T, langOf, phoneKeyboard, renderCatalog, renderOrders } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 
 const log = makeLogger("tg.handlers");
@@ -44,35 +46,97 @@ export type Handlers = {
   chats?: TelegramChatService | null;
   /** Етап 4: кнопки автопілота ✅ / 🔄 / ❌ під сторіс і постами. */
   content?: ContentService | null;
+  /** Етап 5: клієнтські команди /catalog /order /help і /stats для адмінів. */
+  shop?: { queries: ShopBotQueries; siteUrl: () => string } | null;
 };
 
-const CUSTOMER_GREETING =
-  "Вітаємо! Це магазин оригінальних Stanley — stanleybrand.com.ua.\n\n" +
-  "Напишіть, будь ласка, що Вас цікавить: модель, об'єм чи колір — допоможемо підібрати й оформити замовлення з доставкою Новою Поштою.";
-
 export function registerHandlers(bot: Bot, deps: Handlers): void {
-  /** Клієнт магазину (а не оператор): особистий чат, не адмін, не в списку операторів. */
-  const isCustomer = (ctx: Context): boolean => {
-    if (!deps.customerChat || ctx.chat?.type !== "private" || !ctx.from) return false;
-    const id = ctx.from.id;
-    return !deps.adminIds.includes(id) && !(deps.allowedChatIds ?? []).includes(id) && !deps.orderChats.includes(id);
+  /** Адмін магазину (ADMIN_TG_IDS). */
+  const isAdmin = (ctx: Context): boolean => !!ctx.from && deps.adminIds.includes(ctx.from.id);
+  /** Оператор: адмін, ALLOWED_CHAT_IDS або чат замовлень. */
+  const isStaff = (ctx: Context): boolean => {
+    if (isAdmin(ctx)) return true;
+    const ids = [ctx.from?.id, ctx.chat?.id].filter((x): x is number => typeof x === "number");
+    return ids.some((id) => (deps.allowedChatIds ?? []).includes(id) || deps.orderChats.includes(id));
   };
+  /** Клієнт магазину: особистий чат і не оператор. */
+  const isShopper = (ctx: Context): boolean => ctx.chat?.type === "private" && !isStaff(ctx);
+  /** Клієнт, чиї повідомлення обробляє ІІ-асистент (TG_CUSTOMER_CHAT=true). */
+  const isCustomer = (ctx: Context): boolean => !!deps.customerChat && isShopper(ctx);
+  const site = () => (deps.shop?.siteUrl() || "https://stanleybrand.com.ua").replace(/\/+$/, "");
 
   // ── Commands ──────────────────────────────────────────────
   bot.command("start", async (ctx) => {
-    if (isCustomer(ctx)) {
-      await ctx.reply(CUSTOMER_GREETING);
+    if (isShopper(ctx) || !isStaff(ctx)) {
+      await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
       return;
     }
     await ctx.reply(renderStart(), { parse_mode: "HTML" });
   });
 
   bot.command("help", async (ctx) => {
+    if (isShopper(ctx) || !isStaff(ctx)) {
+      await ctx.reply(T.help(langOf(ctx), site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+      return;
+    }
     await ctx.reply(renderHelp(), { parse_mode: "HTML" });
   });
 
+  bot.command("catalog", async (ctx) => {
+    if (!deps.shop) return;
+    const l = langOf(ctx);
+    const items = await deps.shop.queries.bestsellers(6).catch(() => []);
+    const { text, kb } = renderCatalog(items, l, site());
+    await ctx.reply(text, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
+  });
+
+  bot.command("order", async (ctx) => {
+    if (!deps.shop || !ctx.from) return;
+    const l = langOf(ctx);
+    const orders = await deps.shop.queries.ordersByTgUser(ctx.from.id).catch(() => null);
+    if (orders && orders.length) {
+      await ctx.reply(renderOrders(orders, l), { parse_mode: "HTML" });
+      return;
+    }
+    if (ctx.chat.type !== "private") {
+      await ctx.reply(T.noOrders(l, site()));
+      return;
+    }
+    await ctx.reply(T.askPhone(l), { reply_markup: phoneKeyboard(l) });
+  });
+
+  // Клієнт поділився номером (кнопка request_contact) — лише власний номер.
+  bot.on("message:contact", async (ctx) => {
+    if (!deps.shop || ctx.chat.type !== "private") return;
+    const l = langOf(ctx);
+    const c = ctx.message.contact;
+    if (c.user_id !== ctx.from.id) {
+      await ctx.reply(T.notOwnContact(l), { reply_markup: { remove_keyboard: true } });
+      return;
+    }
+    const orders = await deps.shop.queries.linkPhone(ctx.from.id, c.phone_number).catch(() => null);
+    await ctx.reply(orders && orders.length ? renderOrders(orders, l) : T.noOrders(l, site()), {
+      parse_mode: "HTML",
+      reply_markup: { remove_keyboard: true },
+      link_preview_options: { is_disabled: true },
+    });
+  });
+
   bot.command("whoami", async (ctx) => {
+    if (!isStaff(ctx)) {
+      await ctx.reply(T.noAccess(langOf(ctx)));
+      return;
+    }
     await ctx.reply(`Chat ID: <code>${ctx.chat.id}</code>\nType: ${ctx.chat.type}`, { parse_mode: "HTML" });
+  });
+
+  bot.command("stats", async (ctx) => {
+    if (!isAdmin(ctx) || !deps.shop) {
+      await ctx.reply(T.noAccess(langOf(ctx)));
+      return;
+    }
+    const s = await deps.shop.queries.todayStats();
+    await ctx.reply(`📊 Сьогодні: ${s.count} замовл. на ${s.revenue.toLocaleString("uk-UA")} ₴, нових (не підтверджених): ${s.fresh}.`);
   });
 
   // /register у групі — адмін (ADMIN_TG_IDS) підключає групу до сповіщень про замовлення й діалоги.
@@ -101,7 +165,10 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   });
 
   bot.command("test", async (ctx) => {
-    if (isCustomer(ctx)) return;
+    if (!isStaff(ctx)) {
+      await ctx.reply(T.noAccess(langOf(ctx)));
+      return;
+    }
     const m = await ctx.reply("🔄 Перевіряю NP API…");
     const r = await deps.np.testConnection();
     const text = r.ok ? r.value.message : `❌ ${r.error.message}`;

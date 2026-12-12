@@ -21,6 +21,10 @@ import { closePrisma } from "./infrastructure/persistence/prisma.js";
 import { closeRedis } from "./infrastructure/redis/redis.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { buildHttpServer, startHttpServer } from "./presentation/http/server.js";
+import { BotSupervisor } from "./infrastructure/telegram/BotSupervisor.js";
+import { syncBotCommands } from "./presentation/bot/shop-commands.js";
+import { LiveTokens } from "./presentation/http/live-routes.js";
+import type { IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
 
 async function main() {
   const cfg = loadConfig();
@@ -70,29 +74,69 @@ async function main() {
           publishLive: () => Boolean(cfg.META_PAGE_ACCESS_TOKEN),
           aiLive: () => Boolean(cfg.ANTHROPIC_API_KEY),
         },
+        stage5: {
+          integration: {
+            prisma: container.prisma,
+            runtime: container.runtime,
+            integrations: container.integrations,
+            meta: container.metaConnect,
+            site: container.site,
+            bus: container.bus,
+            graph: container.graph,
+          },
+          live: { bus: container.bus, status: container.liveStatus },
+          tokens: new LiveTokens(),
+        },
       })
     : null;
   if (http) await startHttpServer(http, cfg.ADMIN_API_HOST, cfg.PORT ?? cfg.ADMIN_API_PORT);
 
   // ── Telegram bot ───────────────────────────────────────────
-  let telegramBot: TelegramBot | null = null;
-  if (!cfg.TG_BOT_DISABLED) {
-    telegramBot = new TelegramBot(cfg.TG_BOT_TOKEN, container.rateLimiter);
-    registerHandlers(telegramBot.bot, {
-      ingest: container.ingestMessageUseCase,
-      createTtn: container.createTtnUseCase,
-      createTtnForOrder: container.createTtnForOrder,
-      draftRepo: container.draftRepo,
-      np: container.np,
-      orderChats: [...cfg.ORDER_NOTIFY_CHAT_IDS, ...cfg.ALLOWED_CHAT_IDS],
-      adminIds: cfg.ADMIN_TG_IDS,
-      customerChat: cfg.TG_CUSTOMER_CHAT ? container.handleIncoming : null,
-      allowedChatIds: cfg.ALLOWED_CHAT_IDS,
-      chats: container.telegramChats,
-      content: container.content,
-    });
-    await telegramBot.start();
-  }
+  // Етап 5: токен можна змінити з CRM → супервізор перезапускає polling (завжди рівно один бот).
+  const supervisor = new BotSupervisor(
+    (token) => {
+      const b = new TelegramBot(token, container.rateLimiter);
+      // «Схема»: кожне повідомлення боту — подія (особисті → бот, групи → Telegram-групи).
+      b.bot.use(async (ctx, next) => {
+        if (ctx.message || ctx.callbackQuery) {
+          const group = ctx.chat && ctx.chat.type !== "private";
+          container.bus.emitEvent({
+            node: group ? "tggroups" : "tgbot",
+            kind: ctx.callbackQuery ? "button" : "message",
+            text: ctx.callbackQuery ? "Натиснули кнопку" : group ? "Повідомлення в групі" : "Повідомлення боту",
+            path: group ? ["tggroups", "api"] : ["tgbot", "api"],
+          });
+        }
+        await next();
+      });
+      registerHandlers(b.bot, {
+        ingest: container.ingestMessageUseCase,
+        createTtn: container.createTtnUseCase,
+        createTtnForOrder: container.createTtnForOrder,
+        draftRepo: container.draftRepo,
+        np: container.np,
+        orderChats: [...cfg.ORDER_NOTIFY_CHAT_IDS, ...cfg.ALLOWED_CHAT_IDS],
+        adminIds: cfg.ADMIN_TG_IDS,
+        customerChat: cfg.TG_CUSTOMER_CHAT ? container.handleIncoming : null,
+        allowedChatIds: cfg.ALLOWED_CHAT_IDS,
+        chats: container.telegramChats,
+        content: container.content,
+        shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL },
+      });
+      return b;
+    },
+    () => (cfg.TG_BOT_DISABLED ? "" : cfg.TG_BOT_TOKEN),
+    async (b) => {
+      const n = await syncBotCommands(b.bot.api, cfg.ADMIN_TG_IDS);
+      log.info({ scopes: n }, "tg.commands_synced");
+    },
+  );
+  container.botControl.state = () => supervisor.state();
+  container.botControl.sync = () => supervisor.sync();
+  container.runtime.on("change", (keys: IntegrationKey[]) => {
+    if (keys.includes("TG_BOT_TOKEN")) void supervisor.sync();
+  });
+  await supervisor.sync();
 
   // ── NP status sync ─────────────────────────────────────────
   let syncTimer: NodeJS.Timeout | null = null;
@@ -135,7 +179,7 @@ async function main() {
     log.info({ signal }, "app.shutdown.start");
     if (syncTimer) clearInterval(syncTimer);
     if (marketingTimer) clearInterval(marketingTimer);
-    if (telegramBot) await telegramBot.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
+    await supervisor.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));
     await closeRedis().catch((e) => log.warn({ err: String(e) }, "shutdown.redis_failed"));

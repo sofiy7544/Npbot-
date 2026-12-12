@@ -1,0 +1,149 @@
+/**
+ * Етап 5: меню команд @StanSmayBot і клієнтські команди.
+ *
+ * Меню (setMyCommands) — за областями видимості Telegram:
+ *   - default (+ language_code ru / en / uk): лише клієнтські /start /catalog /order /help;
+ *   - chat (особистий чат кожного ADMIN_TG_IDS): клієнтські + службові /test /whoami /stats /register;
+ *   - all_group_chats: службові (групи — це операторські чати).
+ * Меню лише ховає команди; права все одно перевіряються в обробниках.
+ * Назву, опис і фото бота НЕ змінюємо.
+ */
+import { InlineKeyboard, Keyboard, type Api, type Context } from "grammy";
+import type { ShopItem, ShopOrder } from "../../application/use-cases/bot/ShopBotQueries.js";
+
+export type Lang = "uk" | "ru" | "en";
+export const botLang = (code?: string | null): Lang => (code === "ru" ? "ru" : code?.startsWith("en") ? "en" : "uk");
+
+type Cmd = { command: string; description: string };
+
+export const CUSTOMER_COMMANDS: Record<Lang, Cmd[]> = {
+  uk: [
+    { command: "start", description: "Почати: про магазин і як замовити" },
+    { command: "catalog", description: "Хіти в наявності з цінами" },
+    { command: "order", description: "Мої замовлення і ТТН" },
+    { command: "help", description: "Доставка, оплата, контакти" },
+  ],
+  ru: [
+    { command: "start", description: "Начать: о магазине и как заказать" },
+    { command: "catalog", description: "Хиты в наличии с ценами" },
+    { command: "order", description: "Мои заказы и ТТН" },
+    { command: "help", description: "Доставка, оплата, контакты" },
+  ],
+  en: [
+    { command: "start", description: "Start: about the shop and how to order" },
+    { command: "catalog", description: "Bestsellers in stock with prices" },
+    { command: "order", description: "My orders and tracking numbers" },
+    { command: "help", description: "Delivery, payment, contacts" },
+  ],
+};
+
+export const ADMIN_COMMANDS: Cmd[] = [
+  { command: "test", description: "Перевірити API Нової Пошти" },
+  { command: "whoami", description: "ID цього чату" },
+  { command: "stats", description: "Замовлення за сьогодні" },
+  { command: "register", description: "Підключити групу до сповіщень" },
+];
+
+type CommandsApi = Pick<Api, "setMyCommands">;
+
+/** Виставляє меню команд за областями. Повертає кількість викликів (для логів / тестів). */
+export async function syncBotCommands(api: CommandsApi, adminIds: readonly number[]): Promise<number> {
+  let n = 0;
+  const call = async (...args: Parameters<CommandsApi["setMyCommands"]>) => {
+    await api.setMyCommands(...args);
+    n++;
+  };
+  await call(CUSTOMER_COMMANDS.uk, { scope: { type: "default" } });
+  for (const lang of ["uk", "ru", "en"] as const) await call(CUSTOMER_COMMANDS[lang], { scope: { type: "default" }, language_code: lang });
+  await call(ADMIN_COMMANDS, { scope: { type: "all_group_chats" } });
+  for (const id of adminIds) await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS], { scope: { type: "chat", chat_id: id } });
+  return n;
+}
+
+// ── Тексти ───────────────────────────────────────────────────
+const STATUS: Record<Lang, Record<string, string>> = {
+  uk: { NEW: "нове", CONFIRMED: "підтверджене", SHIPPED: "відправлене", DELIVERED: "отримане", REFUSED: "відмова", RETURNED: "повернення", CANCELLED: "скасоване" },
+  ru: { NEW: "новый", CONFIRMED: "подтверждён", SHIPPED: "отправлен", DELIVERED: "получен", REFUSED: "отказ", RETURNED: "возврат", CANCELLED: "отменён" },
+  en: { NEW: "new", CONFIRMED: "confirmed", SHIPPED: "shipped", DELIVERED: "delivered", REFUSED: "refused", RETURNED: "returned", CANCELLED: "cancelled" },
+};
+const LOCALE: Record<Lang, string> = { uk: "uk-UA", ru: "ru-UA", en: "en-GB" };
+const uah = (n: number, l: Lang) => `${n.toLocaleString(LOCALE[l])} ₴`;
+const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+
+export const T = {
+  start: (l: Lang, site: string, aiChat: boolean) =>
+    ({
+      uk:
+        `Вітаємо в <b>Stanley Ukraine</b>! Оригінальні термокухлі й пляшки Stanley з доставкою Новою Поштою.\n\n` +
+        `🛍 Каталог: ${site}\n📦 /catalog — хіти в наявності\n🧾 /order — ваші замовлення\nℹ️ /help — доставка й оплата\n\n` +
+        (aiChat ? "💬 <b>Написати менеджеру</b> — просто напишіть питання сюди, ми відповімо." : "💬 <b>Написати менеджеру</b> — у Direct Instagram або через форму на сайті."),
+      ru:
+        `Добро пожаловать в <b>Stanley Ukraine</b>! Оригинальные термокружки и бутылки Stanley с доставкой Новой Почтой.\n\n` +
+        `🛍 Каталог: ${site}\n📦 /catalog — хиты в наличии\n🧾 /order — ваши заказы\nℹ️ /help — доставка и оплата\n\n` +
+        (aiChat ? "💬 <b>Написать менеджеру</b> — просто напишите вопрос сюда, мы ответим." : "💬 <b>Написать менеджеру</b> — в Direct Instagram или через форму на сайте."),
+      en:
+        `Welcome to <b>Stanley Ukraine</b>! Original Stanley tumblers and bottles, delivered by Nova Poshta.\n\n` +
+        `🛍 Shop: ${site}\n📦 /catalog — bestsellers in stock\n🧾 /order — your orders\nℹ️ /help — delivery and payment\n\n` +
+        (aiChat ? "💬 <b>Message a manager</b> — just type your question here and we will reply." : "💬 <b>Message a manager</b> — via Instagram Direct or the form on our site."),
+    })[l],
+  help: (l: Lang, site: string) =>
+    ({
+      uk:
+        "🚚 <b>Доставка</b> — Новою Поштою по всій Україні: відділення, поштомат або курʼєр. Відправка за 1–2 дні; від 5000 ₴ — безкоштовно.\n" +
+        "💳 <b>Оплата</b> — при отриманні (накладений платіж) або передоплата на картку.\n" +
+        "🔁 <b>Обмін і повернення</b> — 14 днів, якщо товар не використовувався.\n" +
+        `📞 <b>Контакти</b> — ${site}/contacts.html · Instagram Direct · або напишіть сюди.`,
+      ru:
+        "🚚 <b>Доставка</b> — Новой Почтой по всей Украине: отделение, почтомат или курьер. Отправка за 1–2 дня; от 5000 ₴ — бесплатно.\n" +
+        "💳 <b>Оплата</b> — при получении (наложенный платёж) или предоплата на карту.\n" +
+        "🔁 <b>Обмен и возврат</b> — 14 дней, если товар не использовался.\n" +
+        `📞 <b>Контакты</b> — ${site}/contacts.html · Instagram Direct · или напишите сюда.`,
+      en:
+        "🚚 <b>Delivery</b> — Nova Poshta across Ukraine: branch, parcel locker or courier. Dispatch within 1–2 days; free from 5000 ₴.\n" +
+        "💳 <b>Payment</b> — cash on delivery or card prepayment.\n" +
+        "🔁 <b>Exchange and returns</b> — within 14 days if unused.\n" +
+        `📞 <b>Contacts</b> — ${site}/contacts.html · Instagram Direct · or write here.`,
+    })[l],
+  catalogTitle: (l: Lang) => ({ uk: "🔥 <b>Хіти в наявності</b>", ru: "🔥 <b>Хиты в наличии</b>", en: "🔥 <b>Bestsellers in stock</b>" })[l],
+  catalogEmpty: (l: Lang, site: string) =>
+    ({ uk: `Каталог оновлюється — дивіться на сайті: ${site}`, ru: `Каталог обновляется — смотрите на сайте: ${site}`, en: `The catalogue is being updated — see ${site}` })[l],
+  catalogAll: (l: Lang) => ({ uk: "🛍 Увесь каталог", ru: "🛍 Весь каталог", en: "🛍 Full catalogue" })[l],
+  askPhone: (l: Lang) =>
+    ({
+      uk: "Щоб показати ваші замовлення, поділіться, будь ласка, номером телефону, на який оформлювали замовлення — кнопкою нижче.",
+      ru: "Чтобы показать ваши заказы, поделитесь, пожалуйста, номером телефона, на который оформляли заказ, — кнопкой ниже.",
+      en: "To show your orders, please share the phone number you used for ordering — tap the button below.",
+    })[l],
+  sharePhone: (l: Lang) => ({ uk: "📱 Поділитися номером", ru: "📱 Поделиться номером", en: "📱 Share my number" })[l],
+  notOwnContact: (l: Lang) =>
+    ({ uk: "Будь ласка, поділіться саме своїм номером кнопкою «Поділитися номером».", ru: "Пожалуйста, поделитесь именно своим номером кнопкой «Поделиться номером».", en: "Please share your own number with the “Share my number” button." })[l],
+  noOrders: (l: Lang, site: string) =>
+    ({ uk: `Замовлень на цей номер не знайшли. Оформити: ${site} або напишіть сюди.`, ru: `Заказов на этот номер не нашли. Оформить: ${site} или напишите сюда.`, en: `No orders found for this number. Order at ${site} or write here.` })[l],
+  ordersTitle: (l: Lang) => ({ uk: "🧾 <b>Ваші замовлення</b>", ru: "🧾 <b>Ваши заказы</b>", en: "🧾 <b>Your orders</b>" })[l],
+  noAccess: (l: Lang) => ({ uk: "Ця команда — для адміністраторів магазину.", ru: "Эта команда — для администраторов магазина.", en: "This command is for shop administrators." })[l],
+};
+
+export function renderCatalog(items: ShopItem[], l: Lang, site: string): { text: string; kb: InlineKeyboard } {
+  const kb = new InlineKeyboard();
+  if (!items.length) return { text: T.catalogEmpty(l, site), kb: kb.url(T.catalogAll(l), site) };
+  const lines = items.map((p) => {
+    const old = p.oldPrice && p.oldPrice > p.price ? ` <s>${uah(p.oldPrice, l)}</s>` : "";
+    return `• ${esc(p.name)} — <b>${uah(p.price, l)}</b>${old}`;
+  });
+  for (const p of items) kb.url(`${p.name.slice(0, 40)} · ${uah(p.price, l)}`, `${site}/product.html?id=${encodeURIComponent(p.sku)}`).row();
+  kb.url(T.catalogAll(l), `${site}/catalog.html`);
+  return { text: `${T.catalogTitle(l)}\n\n${lines.join("\n")}`, kb };
+}
+
+export function renderOrders(orders: ShopOrder[], l: Lang): string {
+  const lines = orders.map((o) => {
+    const d = o.createdAt.toLocaleDateString(LOCALE[l], { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Kyiv" });
+    const ttn = o.ttn ? `\n   ТТН <code>${esc(o.ttn)}</code>` : "";
+    return `• <b>${esc(o.number)}</b> · ${d} · ${STATUS[l][o.status] ?? o.status} · ${uah(o.total, l)}${ttn}`;
+  });
+  return `${T.ordersTitle(l)}\n\n${lines.join("\n")}`;
+}
+
+export const phoneKeyboard = (l: Lang) => new Keyboard().requestContact(T.sharePhone(l)).resized().oneTime();
+
+export const langOf = (ctx: Context): Lang => botLang(ctx.from?.language_code);

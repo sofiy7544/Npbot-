@@ -15,6 +15,9 @@ import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsS
 import { codFee, shippingCost } from "../../domain/shop-rules.js";
 import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
 import { MARKETING_OWNER_ONLY, registerMarketingRoutes } from "./marketing-routes.js";
+import { registerIntegrationRoutes } from "./integration-routes.js";
+import { registerLiveCrmRoutes } from "./live-routes.js";
+import type { PrismaClient } from "@prisma/client";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
 const DeliveryEnum = z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]);
@@ -117,8 +120,39 @@ declare module "fastify" {
   }
 }
 
-/** Лише власник: налаштування, Telegram-групи, співробітники. */
-const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/];
+/** Лише власник: налаштування, Telegram-групи, співробітники, інтеграції (етап 5). */
+const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/, /^\/api\/crm\/integrations/];
+
+// ── Етап 5: тема й мова CRM — для кожного користувача ──────────
+export const PrefsSchema = z
+  .object({ theme: z.enum(["light", "dark", "stanley"]).nullable().optional(), lang: z.enum(["uk", "ru", "en"]).nullable().optional() })
+  .strict();
+export type Prefs = { theme: "light" | "dark" | "stanley" | null; lang: "uk" | "ru" | "en" | null };
+const OWNER_PREFS_KEY = "prefs.owner";
+
+function cleanPrefs(raw: unknown): Prefs {
+  const r = PrefsSchema.safeParse(raw ?? {});
+  return { theme: (r.success && r.data.theme) || null, lang: (r.success && r.data.lang) || null };
+}
+
+export async function loadPrefs(prisma: PrismaClient, p: Principal): Promise<Prefs> {
+  if (p.kind === "owner") {
+    const row = await prisma.setting.findUnique({ where: { key: OWNER_PREFS_KEY } }).catch(() => null);
+    return cleanPrefs(row?.value);
+  }
+  const u = p.staffId ? await prisma.staffUser.findUnique({ where: { id: p.staffId }, select: { prefs: true } }).catch(() => null) : null;
+  return cleanPrefs(u?.prefs);
+}
+
+async function savePrefs(prisma: PrismaClient, p: Principal, patch: Partial<Prefs>): Promise<Prefs> {
+  const next = { ...(await loadPrefs(prisma, p)), ...patch };
+  if (p.kind === "owner") {
+    await prisma.setting.upsert({ where: { key: OWNER_PREFS_KEY }, create: { key: OWNER_PREFS_KEY, value: next, updatedBy: "owner" }, update: { value: next } });
+  } else if (p.staffId) {
+    await prisma.staffUser.update({ where: { id: p.staffId }, data: { prefs: next } });
+  }
+  return next;
+}
 
 export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): Promise<void> {
   const { cfg, orders, admin } = deps;
@@ -143,7 +177,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     if (!body.success) return reply.code(400).send({ ok: false, error: "Введіть пароль" });
     const r = await staff.login(body.data.login, body.data.password);
     if (!r) return reply.code(401).send({ ok: false, error: "Невірний логін або пароль" });
-    return { ok: true, token: r.token, user: publicPrincipal(r.user) };
+    return { ok: true, token: r.token, user: { ...publicPrincipal(r.user), prefs: await loadPrefs(deps.prisma, r.user) } };
   });
 
   await app.register(async (crm) => {
@@ -155,6 +189,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const p = m ? await staff.authenticate(m[1]!.trim()) : null;
       if (!p) return reply.code(401).send({ ok: false, error: "Потрібен вхід" });
       req.principal = p;
+      deps.stage5?.live.bus.touch(p.login, p.name, p.role);
       if (p.role === "VIEWER" && req.method !== "GET") {
         return reply.code(403).send({ ok: false, error: "Ваша роль — лише перегляд" });
       }
@@ -174,8 +209,30 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
-      user: publicPrincipal(req.principal!),
+      user: { ...publicPrincipal(req.principal!), prefs: await loadPrefs(deps.prisma, req.principal!) },
     }));
+    crm.patch("/me/prefs", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const b = PrefsSchema.safeParse(req.body);
+      if (!b.success) return badRequest(reply, b.error);
+      const patch: Partial<Prefs> = {};
+      if (b.data.theme !== undefined) patch.theme = b.data.theme;
+      if (b.data.lang !== undefined) patch.lang = b.data.lang;
+      return { ok: true, prefs: await savePrefs(deps.prisma, req.principal!, patch) };
+    });
+
+    // ── Етап 5: інтеграції + «Схема» ─────────────────────────
+    if (deps.stage5) {
+      await registerIntegrationRoutes(crm, deps.stage5.integration, actor);
+      await registerLiveCrmRoutes(crm, deps.stage5.live, deps.stage5.tokens);
+      const bus = deps.stage5.live.bus;
+      // Дії в CRM (усе, що змінює дані) — подія на вузлі «CRM».
+      crm.addHook("onResponse", async (req, reply) => {
+        if (req.method === "GET" || !req.principal || reply.statusCode >= 400) return;
+        const path = req.routeOptions.url ?? "";
+        if (path.startsWith("/api/crm/live") || path.startsWith("/api/crm/me")) return;
+        bus.emitEvent({ node: "crm", kind: "action", text: `${req.principal.name}: ${crmActionLabel(req.method, path)}`, path: ["crm", "api", "postgres"] });
+      });
+    }
 
     // ── Огляд ───────────────────────────────────────────────
     crm.get("/stats", async () => ({ ok: true, ...(await orders.stats()) }));
@@ -529,6 +586,23 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, user };
     });
   }, { prefix: "/api/crm" });
+}
+
+function crmActionLabel(method: string, path: string): string {
+  const p = path.replace(/^\/api\/crm\//, "");
+  const map: [RegExp, string][] = [
+    [/^orders\/:id\/ttn/, "створено ТТН"],
+    [/^orders\/:id/, "змінено замовлення"],
+    [/^orders/, "нове замовлення вручну"],
+    [/^conversations/, "відповідь у діалозі"],
+    [/^products/, "змінено товари"],
+    [/^marketing/, "маркетинг"],
+    [/^integrations/, "інтеграції"],
+    [/^settings/, "налаштування"],
+    [/^staff/, "співробітники"],
+    [/^telegram-chats/, "Telegram-групи"],
+  ];
+  return map.find(([r]) => r.test(p))?.[1] ?? `${method} ${p}`;
 }
 
 function publicPrincipal(p: Principal) {

@@ -131,6 +131,7 @@ model Customer {
   email        String?
   fullName     String?
   cityName     String?
+  tgUserId     BigInt?  @unique          // Telegram-користувач, що підтвердив цей номер (/order у боті)
   notes        String?
   totalOrders  Int      @default(0)
   totalSpent   Int      @default(0)      // UAH cumulative
@@ -711,6 +712,7 @@ model StaffUser {
   role         StaffRole @default(MANAGER)
   passwordHash String                               // scrypt$N$salt$hash
   isActive     Boolean   @default(true)
+  prefs        Json      @default("{}")             // { theme, lang } — вибір у шапці CRM
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -773,4 +775,14 @@ model AdSpendDaily {
   updatedAt   DateTime @updatedAt
 
   @@id([accountId, day])
+}
+
+/// Етап 5: токени й налаштування інтеграцій, введені в CRM → «Налаштування».
+/// Значення зашифровані AES-256-GCM (ключ — SECRETS_KEY або DATA_DIR/secrets.key) і перекривають змінні середовища.
+model IntegrationSecret {
+  key       String   @id                               // назва змінної, напр. TG_BOT_TOKEN
+  value     String   @db.Text                          // v1.<iv>.<tag>.<шифротекст>
+  keyId     String                                     // відбиток ключа шифрування — щоб помітити зміну ключа
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

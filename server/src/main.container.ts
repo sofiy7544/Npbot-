@@ -7,7 +7,7 @@
  *   - Easy to read top-to-bottom
  *   - Trivially mockable in tests (pass overrides)
  */
-import { loadConfig } from "./shared/config.js";
+import { envConfig, loadConfig, setConfigOverlay } from "./shared/config.js";
 import { getPrisma } from "./infrastructure/persistence/prisma.js";
 import { getRedis } from "./infrastructure/redis/redis.js";
 import { RedisRateLimiter } from "./infrastructure/redis/RedisRateLimiter.js";
@@ -30,7 +30,7 @@ import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehouse
 import { OrderService } from "./application/use-cases/orders/OrderService.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
-import { noopNotifier, type OrderNotifier } from "./application/ports/notifier.js";
+import type { OrderNotifier } from "./application/ports/notifier.js";
 import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
 import { Api } from "grammy";
 import { Catalog } from "./infrastructure/catalog/Catalog.js";
@@ -54,6 +54,18 @@ import { ContentPublisher } from "./infrastructure/meta/ContentPublisher.js";
 import { MediaStore, makePhotoLoader } from "./infrastructure/media/ContentRenderer.js";
 import { TelegramContentNotifier } from "./infrastructure/telegram/TelegramContentNotifier.js";
 import { makeLogger } from "./shared/logger.js";
+import { SecretBox } from "./infrastructure/security/SecretBox.js";
+import { RuntimeConfig, type IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
+import { setNpKeyResolver } from "./infrastructure/nova-poshta/np-mock.js";
+import { LiveBus, tap, type NodeId } from "./infrastructure/live/LiveBus.js";
+import { MetaConnect } from "./application/use-cases/integrations/MetaConnect.js";
+import { IntegrationService } from "./application/use-cases/integrations/IntegrationService.js";
+import { SiteService } from "./application/use-cases/site/SiteService.js";
+import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
+import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
+import type { NodeStatus } from "./presentation/http/live-routes.js";
+import type { LlmCreate } from "./application/use-cases/conversations/SalesAgent.js";
+import type { NovaPoshtaClient } from "./application/ports/nova-poshta.js";
 
 const log = makeLogger("container");
 
@@ -63,6 +75,15 @@ export async function buildContainer() {
   const config = loadConfig();
   const prisma = getPrisma();
   const redis = getRedis();
+
+  // ── Етап 5: значення інтеграцій із CRM (зашифровані) перекривають змінні середовища ──
+  const secretBox = SecretBox.fromConfig(envConfig());
+  const runtime = new RuntimeConfig(prisma, secretBox, envConfig());
+  await runtime.load().catch((e) => log.warn({ err: String(e) }, "runtime_config.load_failed"));
+  setConfigOverlay((k) => runtime.override(k));
+  setNpKeyResolver(() => config.NP_API_KEY);
+  if (secretBox.source !== "env") log.warn({ keyFile: secretBox.keyFile, source: secretBox.source }, "secrets.key_not_in_env");
+  const bus = new LiveBus();
 
   // ── Repositories ──────────────────────────────────────────
   const userRepo = new PrismaUserRepo(prisma);
@@ -77,7 +98,19 @@ export async function buildContainer() {
 
   // ── Adapters ──────────────────────────────────────────────
   const rateLimiter = new RedisRateLimiter(redis);
-  const np = new NovaPoshtaHttpClient(config, npCacheRepo, failedRepo);
+  const npRaw = new NovaPoshtaHttpClient(config, npCacheRepo, failedRepo);
+  const npLabel: Record<string, string> = {
+    findCity: "пошук міста",
+    searchCities: "пошук міста",
+    listWarehouses: "список відділень",
+    findWarehouse: "пошук відділення",
+    createTtn: "створення ТТН",
+    trackTtn: "статус посилки",
+    testConnection: "перевірка ключа",
+  };
+  const np: NovaPoshtaClient = tap(npRaw as NovaPoshtaClient, Object.keys(npLabel) as (keyof NovaPoshtaClient)[], (m, ok) =>
+    bus.emitEvent({ node: "np", kind: m, text: `${npLabel[m]}${ok ? "" : " — помилка"}`, ok, path: ["api", "np"] }),
+  );
   const npRawFetcher = new NpRawFetcherHttp(config);
 
   // ── Use cases ─────────────────────────────────────────────
@@ -88,18 +121,42 @@ export async function buildContainer() {
   // ── Orders / CRM ──────────────────────────────────────────
   // Telegram-групи: ORDER_NOTIFY_CHAT_IDS + групи, увімкнені в CRM → «Налаштування».
   // Сповіщення працюють за наявності токена, навіть якщо сам бот (polling) вимкнено.
-  const tgApi = config.TG_BOT_TOKEN ? new Api(config.TG_BOT_TOKEN) : null;
-  const telegramChats = new TelegramChatService(
-    prisma,
-    config.ORDER_NOTIFY_CHAT_IDS,
-    tgApi ? async (chatId, text) => void (await tgApi.sendMessage(chatId, text)) : null,
-  );
-  const notifier: OrderNotifier = tgApi
-    ? new TelegramOrderNotifier(tgApi, telegramChats, config.PUBLIC_URL.replace(/\/$/, ""))
-    : noopNotifier;
-  const orderService = new OrderService(prisma, notifier, config.ORDER_NUMBER_PREFIX);
-  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, notifier, config);
-  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, notifier);
+  // Етап 5: токен бота може змінитися з CRM — Api створюється під поточний токен.
+  let apiMemo: { token: string; api: Api } | null = null;
+  const tgApi = (): Api | null => {
+    const t = config.TG_BOT_TOKEN;
+    if (!t) return null;
+    if (apiMemo?.token !== t) apiMemo = { token: t, api: new Api(t) };
+    return apiMemo.api;
+  };
+  const telegramChats = new TelegramChatService(prisma, config.ORDER_NOTIFY_CHAT_IDS, async (chatId, text) => {
+    const api = tgApi();
+    if (!api) throw new Error("Telegram-бот не підключений (CRM → Налаштування → Telegram-бот)");
+    await api.sendMessage(chatId, text);
+  }, () => tgApi() !== null);
+  const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "instagram", TELEGRAM: "tgbot", MANUAL: "crm" };
+  const notifier: OrderNotifier = new TelegramOrderNotifier(tgApi, telegramChats, () => config.PUBLIC_URL);
+  // Події для «Схеми»: нове замовлення пробігає джерело → сервер → база → групи.
+  const liveNotifier: OrderNotifier = {
+    async orderCreated(order) {
+      const from = SRC_NODE[order.source] ?? "api";
+      bus.emitEvent({ node: from, kind: "order", text: `Замовлення ${order.number} · ${order.total} ₴`, path: [from, "api", "postgres", "tggroups"] });
+      bus.emitEvent({ node: "tggroups", kind: "order", text: `Картка ${order.number} у групах`, path: ["api", "tggroups"] });
+      await notifier.orderCreated(order);
+    },
+    async orderUpdate(order, text) {
+      bus.emitEvent({ node: "tggroups", kind: "order_update", text: `${order.number}: оновлення`, path: ["api", "tggroups"] });
+      await notifier.orderUpdate(order, text);
+    },
+    async conversationAlert(conv, text) {
+      bus.emitEvent({ node: "tggroups", kind: "dialog_alert", text: `Діалог #${conv.id} потребує менеджера`, path: ["api", "tggroups"] });
+      await notifier.conversationAlert(conv, text);
+    },
+  };
+
+  const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX);
+  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config);
+  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier);
 
   // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
   // Етап 3: товари в базі (CRM → «Товари») — головне джерело каталогу; сайт/файл — запасне.
@@ -136,50 +193,86 @@ export async function buildContainer() {
       setTimeout(() => void bootstrapCatalog(attempt + 1), 5 * 60_000).unref();
     }
   };
-  const meta = new MetaGraphSender({
+  const meta = new MetaGraphSender(() => ({
     pageAccessToken: config.META_PAGE_ACCESS_TOKEN,
     pageId: config.META_PAGE_ID,
     graphVersion: config.META_GRAPH_VERSION,
-  });
+  }));
   const channelSender = new RoutingChannelSender({
     FACEBOOK: meta,
     INSTAGRAM: meta,
-    ...(config.TG_BOT_TOKEN ? { TELEGRAM: new TelegramCustomerSender(new Api(config.TG_BOT_TOKEN)) } : {}),
+    TELEGRAM: new TelegramCustomerSender(tgApi),
   });
   const conversationService = new ConversationService(prisma, channelSender);
-  const salesAgent = config.ANTHROPIC_API_KEY
-    ? new SalesAgent({
-        llm: anthropicLlm(config.ANTHROPIC_API_KEY),
-        model: config.AI_MODEL,
-        effort: config.AI_EFFORT,
-        maxIterations: config.AI_MAX_ITERATIONS,
-        catalog,
-        np,
-        orders: orderService,
-        conversations: conversationService,
-        notifier,
-        instructions: () => settings.get("ai.instructions"),
-      })
-    : null;
-  const handleIncoming = new HandleIncomingMessageUseCase({
+  // Етап 5: ключ Claude може змінитися з CRM — клієнт створюється під поточний ключ.
+  let llmMemo: { key: string; llm: LlmCreate } | null = null;
+  const currentLlm = (): LlmCreate | null => {
+    const k = config.ANTHROPIC_API_KEY;
+    if (!k) return null;
+    if (llmMemo?.key !== k) llmMemo = { key: k, llm: anthropicLlm(k) };
+    return llmMemo.llm;
+  };
+  const liveLlm: LlmCreate = async (params) => {
+    const llm = currentLlm();
+    if (!llm) throw new Error("Claude не підключений");
+    try {
+      const r = await llm(params);
+      bus.emitEvent({ node: "ai", kind: "reply", text: "Claude відповів", path: ["api", "ai"] });
+      return r;
+    } catch (e) {
+      bus.emitEvent({ node: "ai", kind: "error", text: "Помилка Claude", ok: false, path: ["api", "ai"] });
+      throw e;
+    }
+  };
+  const salesAgent = new SalesAgent({
+    llm: liveLlm,
+    get model() {
+      return config.AI_MODEL;
+    },
+    get effort() {
+      return config.AI_EFFORT;
+    },
+    maxIterations: config.AI_MAX_ITERATIONS,
+    catalog,
+    np,
+    orders: orderService,
     conversations: conversationService,
-    notifier,
-    agent: salesAgent,
+    notifier: liveNotifier,
+    instructions: () => settings.get("ai.instructions"),
+  });
+  const CH_NODE: Record<string, NodeId> = { INSTAGRAM: "instagram", FACEBOOK: "facebook", TELEGRAM: "tgbot", THREADS: "instagram" };
+  const handleIncomingRaw = new HandleIncomingMessageUseCase({
+    conversations: conversationService,
+    notifier: liveNotifier,
+    agent: () => (config.ANTHROPIC_API_KEY ? salesAgent : null),
     profileLookup: (channel, id) =>
       channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
     aiEnabled: () => settings.get("ai.enabled"),
     notifyEveryMessage: () => settings.get("notify.everyMessage"),
+  });
+  // Подія «нове повідомлення» на вузлі каналу (Instagram / Facebook / Telegram) → сервер → база.
+  const handleIncoming = Object.assign(Object.create(handleIncomingRaw) as HandleIncomingMessageUseCase, {
+    execute: async (input: Parameters<HandleIncomingMessageUseCase["execute"]>[0]) => {
+      const node = CH_NODE[input.channel] ?? "api";
+      bus.emitEvent({ node, kind: "message", text: "Нове повідомлення клієнта", path: [node, "api", "postgres"] });
+      return handleIncomingRaw.execute(input);
+    },
   });
 
   // ── Етап 4: маркетинг ─────────────────────────────────────
   // Облікові дані читаються через функції — щоб їх можна було змінити без перезапуску (етап 5).
   const graph = new MetaGraphClient(() => config.META_GRAPH_VERSION);
   const metaCreds = () => ({ pageToken: config.META_PAGE_ACCESS_TOKEN, pageId: config.META_PAGE_ID, igUserId: config.META_IG_USER_ID });
+
   const adsCreds = (): AdsCreds => {
     const token = config.META_ADS_TOKEN || config.META_PAGE_ACCESS_TOKEN;
     return config.META_AD_ACCOUNT_ID && token ? { accountId: config.META_AD_ACCOUNT_ID, token } : null;
   };
-  const ads = new AdsService({ prisma, redis, graph, creds: adsCreds });
+  const adsRaw = new AdsService({ prisma, redis, graph, creds: adsCreds });
+  const ads = tap(adsRaw, ["summary"], (_m, ok, r) => {
+    const sum = r as { demo?: boolean; error?: string } | undefined;
+    if (sum && !sum.demo) bus.emitEvent({ node: "ads", kind: "insights", text: sum.error ? "Meta Ads: помилка" : "Оновлено статистику реклами", ok: ok && !sum.error, path: ["ads", "api"] });
+  });
   const pages = new PagesService({
     graph,
     redis,
@@ -187,18 +280,120 @@ export async function buildContainer() {
     ads,
     webhookConfigured: () => Boolean(config.META_VERIFY_TOKEN && config.META_APP_SECRET),
   });
-  const contentLlm = config.ANTHROPIC_API_KEY ? anthropicLlm(config.ANTHROPIC_API_KEY) : null;
   const media = new MediaStore(config.MEDIA_DIR);
   const content = new ContentService({
     prisma,
     settings,
-    generator: new ContentGenerator(() => (contentLlm ? { create: contentLlm, model: config.AI_MODEL } : null)),
+    generator: new ContentGenerator(() => (currentLlm() ? { create: liveLlm, model: config.AI_MODEL } : null)),
     publisher: new ContentPublisher(graph, metaCreds),
     media,
     loadPhoto: makePhotoLoader(() => siteBase(config)),
     publicUrl: () => config.PUBLIC_URL,
-    notifier: new TelegramContentNotifier(() => tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
+    notifier: new TelegramContentNotifier(tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
+    onEvent: (type, data) => {
+      const kind = String(data.kind ?? "") === "STORY" ? "сторіс" : "пост";
+      if (type === "content.created") bus.emitEvent({ node: "autopilot", kind: type, text: `Нова чернетка: ${kind} #${data.id}`, path: ["autopilot", "api", "tggroups"] });
+      else if (type === "content.published") {
+        const chans = (data.channels as string[]) ?? [];
+        const targets = chans.map((c) => (c === "INSTAGRAM" ? "instagram" : "facebook")) as NodeId[];
+        bus.emitEvent({ node: "autopilot", kind: type, text: `Опубліковано ${kind} #${data.id}`, path: ["autopilot", ...targets] });
+      } else if (type === "content.failed") bus.emitEvent({ node: "autopilot", kind: type, text: `Не вдалося опублікувати ${kind} #${data.id}`, ok: false, path: ["autopilot"] });
+    },
   });
+
+  // ── Етап 5: сайт, інтеграції, «Схема» ─────────────────────
+  const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
+  const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
+  /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
+  const botControl: { state: () => BotState; sync: () => Promise<void> } = {
+    state: () => ({ running: false, username: null, error: null, since: null }),
+    sync: async () => undefined,
+  };
+  const integrations = new IntegrationService({
+    prisma,
+    runtime,
+    meta: metaConnect,
+    site,
+    botState: () => botControl.state(),
+    botDisabled: () => config.TG_BOT_DISABLED,
+    syncBot: () => botControl.sync(),
+    chats: telegramChats,
+    envOrderChats: config.ORDER_NOTIFY_CHAT_IDS,
+    adminIds: config.ADMIN_TG_IDS,
+    publicUrl: () => config.PUBLIC_URL,
+    npUrl: () => config.NP_API_URL,
+  });
+  const shopQueries = new ShopBotQueries(prisma);
+
+  // Нові ключі Meta — скинути кеш сторінок і реклами, щоб CRM одразу показала нове.
+  runtime.on("change", (keys: IntegrationKey[]) => {
+    if (keys.some((k) => k.startsWith("META_"))) {
+      void adsRaw.invalidate();
+      void redis.keys("pages:status:*").then((ks) => (ks.length ? redis.del(...ks) : 0)).catch(() => 0);
+    }
+  });
+
+  // Лічильники «Схеми» після перезапуску: замовлення й повідомлення за сьогодні — з бази.
+  const seedLive = async () => {
+    const { kyivDate, kyivMidnight } = await import("./shared/kyiv-time.js");
+    const since = kyivMidnight(kyivDate());
+    const bySource = await prisma.order.groupBy({ by: ["source"], where: { createdAt: { gte: since } }, _count: { _all: true }, _max: { createdAt: true } });
+    for (const r of bySource) bus.seed(SRC_NODE[r.source] ?? "api", r._count._all, r._max.createdAt);
+  };
+  void seedLive().catch(() => undefined);
+
+  const probe = async (fn: () => Promise<unknown>) => {
+    try {
+      await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 2000))]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let statusCache: { at: number; value: Record<NodeId, NodeStatus> } | null = null;
+  /** Стан кожного вузла «Схеми» (кешується на 10 с). */
+  const liveStatus = async (): Promise<Record<NodeId, NodeStatus>> => {
+    if (statusCache && Date.now() - statusCache.at < 10_000) return statusCache.value;
+    const [{ cards }, pg, rd, st, contentOv, funnel, online] = await Promise.all([
+      integrations.cards(),
+      probe(() => prisma.$queryRaw`SELECT 1`),
+      probe(() => redis.ping()),
+      settings.all(),
+      content.overview().catch(() => null),
+      site.funnel().catch(() => null),
+      site.online().catch(() => 0),
+    ]);
+    const card = (id: string) => cards.find((c) => c.id === id)!;
+    const fromCard = (id: string): NodeStatus => ({ state: card(id).state, note: card(id).hint ?? card(id).summary });
+    const managers = bus.online();
+    const value: Record<NodeId, NodeStatus> = {
+      site: {
+        state: card("site").state,
+        note: `${online} на сайті зараз`,
+        metrics: funnel ? { views: funnel.views, visitors: funnel.visitors, carts: funnel.carts, checkouts: funnel.checkouts, orders: funnel.orders, online } : { online },
+      },
+      instagram: fromCard("instagram"),
+      facebook: fromCard("facebook"),
+      tgbot: fromCard("telegram"),
+      tggroups: fromCard("groups"),
+      ai: { ...fromCard("ai"), state: card("ai").state === "ok" && !st["ai.enabled"] ? "warn" : card("ai").state, note: card("ai").state === "ok" && !st["ai.enabled"] ? "Ключ є, але ІІ вимкнено в налаштуваннях" : fromCard("ai").note },
+      api: { state: "ok", note: `працює ${Math.round(process.uptime() / 60)} хв` },
+      postgres: { state: pg ? "ok" : "bad", note: pg ? "база відповідає" : "база не відповідає" },
+      redis: { state: rd ? "ok" : "bad", note: rd ? "кеш і черги працюють" : "Redis не відповідає" },
+      np: fromCard("np"),
+      ads: fromCard("ads"),
+      autopilot: {
+        state: st["autopilot.enabled"] ? (contentOv?.failed ? "warn" : "ok") : "off",
+        note: st["autopilot.enabled"]
+          ? `${st["autopilot.mode"] === "auto" ? "повністю сам" : "з підтвердженням"} · у черзі ${contentOv?.scheduled ?? 0}, чекають ${contentOv?.awaiting ?? 0}`
+          : "вимкнено",
+        metrics: contentOv ? { scheduled: contentOv.scheduled, awaiting: contentOv.awaiting, failed: contentOv.failed, publishedToday: contentOv.publishedToday } : undefined,
+      },
+      crm: { state: managers.length ? "ok" : "off", note: managers.length ? `онлайн: ${managers.map((m) => m.name).join(", ")}` : "ніхто не онлайн", metrics: { online: managers.length } },
+    };
+    statusCache = { at: Date.now(), value };
+    return value;
+  };
 
   return {
     config,
@@ -239,6 +434,17 @@ export async function buildContainer() {
     pages,
     content,
     media,
+    // етап 5
+    runtime,
+    secretBox,
+    bus,
+    tgApi,
+    site,
+    metaConnect,
+    integrations,
+    botControl,
+    shopQueries,
+    liveStatus,
   } as const;
 }
 

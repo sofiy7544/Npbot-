@@ -67,6 +67,7 @@ export class ContentPublisher {
   /** META_IG_USER_ID або Instagram, прив'язаний до сторінки (визначаємо один раз). */
   private async igId(): Promise<string> {
     const c = this.creds();
+    if (c.igUserId === "off") throw new Error("Instagram відключено в CRM → «Налаштування»");
     if (c.igUserId) return c.igUserId;
     if (this.detectedIg?.pageId === c.pageId) return this.detectedIg.ig;
     const p = await this.graph

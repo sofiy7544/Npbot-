@@ -18,10 +18,19 @@ export type MetaConfig = {
 };
 
 export class MetaGraphSender implements ChannelSender {
+  private readonly current: () => MetaConfig;
+
+  /** cfg — значення або функція (етап 5: токен сторінки можна змінити з CRM без перезапуску). */
   constructor(
-    private readonly cfg: MetaConfig,
+    cfg: MetaConfig | (() => MetaConfig),
     private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.current = typeof cfg === "function" ? cfg : () => cfg;
+  }
+
+  private get cfg(): MetaConfig {
+    return this.current();
+  }
 
   isLive(channel: Channel): boolean {
     return (channel === "FACEBOOK" || channel === "INSTAGRAM") && !!this.cfg.pageAccessToken;

@@ -19,8 +19,8 @@ export type ProfileLookup = (channel: Channel, userId: string) => Promise<string
 export type HandleIncomingDeps = {
   conversations: ConversationService;
   notifier: OrderNotifier;
-  /** null — ІІ не налаштований (немає ANTHROPIC_API_KEY). */
-  agent: SalesAgent | null;
+  /** null — ІІ не налаштований (немає ANTHROPIC_API_KEY). Функція — ключ можна підключити з CRM (етап 5). */
+  agent: SalesAgent | null | (() => SalesAgent | null);
   profileLookup?: ProfileLookup;
   /** Глобальний вимикач ІІ з CRM → «Налаштування». Не задано — ІІ увімкнений. */
   aiEnabled?: () => Promise<boolean>;
@@ -38,6 +38,10 @@ export class HandleIncomingMessageUseCase {
 
   constructor(private readonly d: HandleIncomingDeps) {}
 
+  private agent(): SalesAgent | null {
+    return typeof this.d.agent === "function" ? this.d.agent() : this.d.agent;
+  }
+
   async execute(input: IncomingInput): Promise<HandleIncomingResult> {
     const rec = await this.d.conversations.recordIncoming(input);
     if (rec.duplicate) return { status: "duplicate" };
@@ -51,13 +55,13 @@ export class HandleIncomingMessageUseCase {
       }
     }
 
-    const aiOn = this.d.agent ? await this.globalAi() : false;
-    if (!this.d.agent || !aiOn || !conv.aiEnabled) {
+    const aiOn = this.agent() ? await this.globalAi() : false;
+    if (!this.agent() || !aiOn || !conv.aiEnabled) {
       // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити
       // (або про кожне — якщо так налаштовано в CRM).
       const every = (await this.d.notifyEveryMessage?.().catch(() => false)) ?? false;
       if (conv.unreadCount <= 1 || every) {
-        const why = !this.d.agent || !aiOn ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
+        const why = !this.agent() || !aiOn ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
         await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
       }
       return { status: "manager", conversationId: conv.id };
@@ -97,7 +101,7 @@ export class HandleIncomingMessageUseCase {
   }
 
   private async runOnce(conversationId: bigint): Promise<void> {
-    const agent = this.d.agent;
+    const agent = this.agent();
     if (!agent) return;
     const conv = await this.d.conversations.getConversation(conversationId);
     if (!conv || !conv.aiEnabled || !(await this.globalAi())) return;

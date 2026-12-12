@@ -74,12 +74,17 @@ export function renderNewOrder(o: OrderWithItems): string {
 
 export class TelegramOrderNotifier implements OrderNotifier {
   private readonly targets: ChatTargets;
+  private readonly api: () => Api | null;
+  private readonly crmBase: () => string;
 
+  /** api / crmUrl — значення або функції (етап 5: токен і адресу можна змінити без перезапуску). */
   constructor(
-    private readonly api: Api,
+    api: Api | (() => Api | null),
     chats: readonly number[] | ChatTargets,
-    private readonly crmUrl: string,
+    crmUrl: string | (() => string),
   ) {
+    this.api = typeof api === "function" ? api : () => api;
+    this.crmBase = typeof crmUrl === "function" ? () => crmUrl().replace(/\/$/, "") : () => crmUrl;
     if (Array.isArray(chats)) {
       const fixed = [...(chats as readonly number[])];
       this.targets = { orders: async () => fixed, dialogs: async () => fixed };
@@ -90,7 +95,7 @@ export class TelegramOrderNotifier implements OrderNotifier {
 
   async orderCreated(order: OrderWithItems): Promise<void> {
     const kb = new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
-    if (/^https:\/\//.test(this.crmUrl)) kb.url("Відкрити в CRM", `${this.crmUrl}/crm#order-${order.id}`);
+    if (/^https:\/\//.test(this.crmBase())) kb.url("Відкрити в CRM", `${this.crmBase()}/crm#order-${order.id}`);
     await this.broadcast(await this.targets.orders(), renderNewOrder(order), kb);
   }
 
@@ -101,17 +106,19 @@ export class TelegramOrderNotifier implements OrderNotifier {
   async conversationAlert(conv: ConversationRef, text: string): Promise<void> {
     const icon = CHANNEL_ICON[conv.channel] ?? "💬";
     const who = conv.title ? esc(conv.title) : `діалог #${conv.id}`;
-    const kb = /^https:\/\//.test(this.crmUrl)
-      ? new InlineKeyboard().url("Відкрити діалог у CRM", `${this.crmUrl}/crm#dialog-${conv.id}`)
+    const kb = /^https:\/\//.test(this.crmBase())
+      ? new InlineKeyboard().url("Відкрити діалог у CRM", `${this.crmBase()}/crm#dialog-${conv.id}`)
       : undefined;
     await this.broadcast(await this.targets.dialogs(), `${icon} <b>${esc(SOURCE_LABEL[conv.channel] ?? conv.channel)}</b> · ${who}\n${esc(text)}`, kb);
   }
 
   private async broadcast(chatIds: readonly number[], text: string, kb?: InlineKeyboard): Promise<void> {
+    const api = this.api();
+    if (!api) return;
     await Promise.all(
       chatIds.map(async (chatId) => {
         try {
-          await this.api.sendMessage(chatId, text, {
+          await api.sendMessage(chatId, text, {
             parse_mode: "HTML",
             link_preview_options: { is_disabled: true },
             ...(kb ? { reply_markup: kb } : {}),

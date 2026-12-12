@@ -41,11 +41,17 @@ const MOCK_CITIES: Array<{ ref: string; name: string; area: string }> = [
   { ref: "db5c889f-391c-11dd-90d9-001a92567626", name: "Херсон", area: "Херсонська" },
 ];
 
+let npKeyResolver: (() => string) | null = null;
+/** Етап 5: ключ НП може прийти з CRM (без перезапуску) — тоді режим визначається за ним. */
+export function setNpKeyResolver(fn: (() => string) | null): void {
+  npKeyResolver = fn;
+}
+
 export function isMockMode(): boolean {
   if (process.env.NP_MOCK_MODE === "true") return true;
   if (process.env.NP_MOCK_MODE === "false") return false;
   // Auto: no API key → mock
-  return !process.env.NP_API_KEY;
+  return !(npKeyResolver ? npKeyResolver() : process.env.NP_API_KEY);
 }
 
 export function mockFindCity(query: string): NPCity | null {

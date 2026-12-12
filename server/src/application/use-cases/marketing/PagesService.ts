@@ -54,7 +54,8 @@ export class PagesService {
 
   private async live(c: MetaCreds): Promise<ConnectedPage[]> {
     const items: ConnectedPage[] = [];
-    let igId = c.igUserId;
+    const igOff = c.igUserId === "off"; // Instagram відключено в CRM
+    let igId = igOff ? "" : c.igUserId;
     // ── Facebook-сторінка
     try {
       const p = await this.d.graph.get<{
@@ -66,7 +67,7 @@ export class PagesService {
         picture?: { data?: { url?: string } };
         instagram_business_account?: { id: string };
       }>(c.pageId || "me", c.pageToken, { fields: "id,name,fan_count,followers_count,link,picture{url},instagram_business_account" });
-      igId ||= p.instagram_business_account?.id ?? "";
+      if (!igOff) igId ||= p.instagram_business_account?.id ?? "";
       const subs = await this.d.graph
         .get<{ data: { subscribed_fields?: string[] }[] }>(`${p.id}/subscribed_apps`, c.pageToken)
         .catch(() => ({ data: [] }));

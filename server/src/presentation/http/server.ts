@@ -12,6 +12,8 @@
  *   GET|POST /webhooks/meta              Messenger + Instagram Direct webhook — see meta-routes.ts
  *   GET  /crm                            CRM web UI (server/public/crm); /crm/ → 302 /crm
  *   GET  /media/:file                    картинки автопілота (публічно — Meta забирає їх за посиланням)
+ *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
+ *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
@@ -40,6 +42,8 @@ import type { DashboardService } from "../../application/use-cases/admin/Dashboa
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { Catalog, CatalogItem } from "../../infrastructure/catalog/Catalog.js";
 import type { MarketingDeps } from "./marketing-routes.js";
+import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
+import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 
@@ -69,6 +73,8 @@ export type HttpDeps = {
   };
   /** Етап 4: реклама, сторінки, автопілот. Не задано — вкладка «Маркетинг» вимкнена. */
   marketing?: MarketingDeps & { media: MediaStore };
+  /** Етап 5: інтеграції з CRM, «Схема» в реальному часі, сайт (каталог, аналітика). */
+  stage5?: { integration: IntegrationDeps; live: LiveDeps; tokens: LiveTokens };
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -76,6 +82,8 @@ const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../pu
 const CRM_FILES: Record<string, string> = {
   "app.js": "application/javascript; charset=utf-8",
   "app.css": "text/css; charset=utf-8",
+  "i18n.js": "application/javascript; charset=utf-8",
+  "schema.js": "application/javascript; charset=utf-8",
 };
 
 async function probe(fn: () => Promise<unknown>, ms = 2000): Promise<{ ok: boolean; error?: string }> {
@@ -126,6 +134,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       cb(null, false);
     },
     methods: ["GET", "POST", "PATCH"],
+    maxAge: 600,
   });
 
   await app.register(rateLimit, { global: false });
@@ -213,6 +222,10 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   // ── CRM ────────────────────────────────────────────────────
   await registerCrmRoutes(app, deps);
+  if (deps.stage5) {
+    await registerPublicStage5Routes(app, deps.stage5.integration);
+    await registerLiveStream(app, deps.stage5.live, deps.stage5.tokens);
+  }
 
   // ── Meta (Facebook Messenger + Instagram Direct) ──────────
   await registerMetaWebhook(app, { cfg, incoming: deps.incoming });

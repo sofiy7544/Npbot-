@@ -33,10 +33,12 @@ export class TelegramChatService implements ChatTargets {
     private readonly envChatIds: readonly number[],
     /** null — немає TG_BOT_TOKEN, надіслати тест неможливо. */
     private readonly sendText: SendText | null,
+    /** Чи підключений бот зараз (токен можна змінити в CRM без перезапуску). */
+    private readonly available: () => boolean = () => true,
   ) {}
 
   get canSend(): boolean {
-    return this.sendText !== null;
+    return this.sendText !== null && this.available();
   }
 
   get envChats(): readonly number[] {
@@ -134,7 +136,7 @@ export class TelegramChatService implements ChatTargets {
   async sendTest(id: bigint, actor: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const chat = await this.prisma.telegramChat.findUnique({ where: { id } });
     if (!chat) return { ok: false, error: "Групу не знайдено" };
-    if (!this.sendText) return { ok: false, error: "На сервері не задано TG_BOT_TOKEN — бот не може писати в групи" };
+    if (!this.sendText || !this.available()) return { ok: false, error: "Telegram-бот не підключений (TG_BOT_TOKEN): CRM → Налаштування → Telegram-бот" };
     try {
       await this.sendText(Number(chat.chatId), `✅ Тест зі Stanley CRM (${actor}). Сповіщення в цю групу працюють.`);
       return { ok: true };

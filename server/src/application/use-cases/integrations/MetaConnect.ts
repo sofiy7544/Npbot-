@@ -1,0 +1,213 @@
+/**
+ * Етап 5: «Підключити через Facebook» (OAuth) і ручне підключення токена Meta.
+ *
+ * Потік:
+ *   1. CRM (власник) → start(): одноразовий state у Redis (10 хв) → посилання на діалог входу Facebook.
+ *   2. Facebook → GET /api/integrations/meta/callback?code&state → перевірка state (CSRF) →
+ *      обмін code на токен → довгостроковий токен користувача (~60 днів) → збережено зашифрованим.
+ *   3. CRM показує сторінки, Instagram-акаунти й рекламні акаунти (assets) — без токенів.
+ *   4. Власник обирає → select(): токен сторінки береться на сервері, сторінка підписується на вебхук
+ *      (POST /{page_id}/subscribed_apps), усе зберігається; сервер одразу працює з новими значеннями.
+ */
+import { randomBytes } from "node:crypto";
+import type { Redis } from "ioredis";
+import type { MetaGraphClient } from "../../../infrastructure/meta/MetaGraphClient.js";
+import type { IntegrationKey, RuntimeConfig } from "../../../infrastructure/config/RuntimeConfig.js";
+
+export const META_SCOPES = [
+  "pages_show_list",
+  "pages_messaging",
+  "pages_manage_metadata",
+  "pages_manage_posts",
+  "pages_read_engagement",
+  "instagram_basic",
+  "instagram_manage_messages",
+  "instagram_content_publish",
+  "ads_read",
+  "ads_management",
+  "business_management",
+] as const;
+
+export const WEBHOOK_FIELDS = ["messages", "messaging_postbacks"];
+
+export class MetaConnectError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+
+export type MetaAssets = {
+  user: { id: string; name: string } | null;
+  pages: { id: string; name: string; picture: string | null; tasks: string[]; instagram: { id: string; username: string | null; picture: string | null } | null }[];
+  adAccounts: { id: string; name: string; currency: string | null; status: number | null }[];
+};
+
+type PageRow = {
+  id: string;
+  name: string;
+  access_token?: string;
+  tasks?: string[];
+  picture?: { data?: { url?: string } };
+  instagram_business_account?: { id: string; username?: string; profile_picture_url?: string };
+};
+
+export class MetaConnect {
+  constructor(
+    private readonly d: {
+      graph: MetaGraphClient;
+      redis: Redis;
+      runtime: RuntimeConfig;
+      publicUrl: () => string;
+      graphVersion: () => string;
+    },
+  ) {}
+
+  redirectUri(): string {
+    return `${this.d.publicUrl().replace(/\/+$/, "")}/api/integrations/meta/callback`;
+  }
+
+  webhookUrl(): string {
+    return `${this.d.publicUrl().replace(/\/+$/, "")}/webhooks/meta`;
+  }
+
+  /** Посилання на вхід через Facebook. */
+  async start(actor: string): Promise<{ url: string; redirectUri: string }> {
+    const appId = this.d.runtime.get("META_APP_ID");
+    if (!appId) throw new MetaConnectError("Спершу вкажіть App ID застосунку Meta");
+    if (!this.d.runtime.get("META_APP_SECRET")) throw new MetaConnectError("Спершу вкажіть App Secret застосунку Meta");
+    if (!/^https:\/\//.test(this.d.publicUrl())) throw new MetaConnectError("PUBLIC_URL сервера має бути з https://");
+    const state = randomBytes(24).toString("base64url");
+    await this.d.redis.set(`meta:oauth:${state}`, actor, "EX", 600);
+    const q = new URLSearchParams({
+      client_id: appId,
+      redirect_uri: this.redirectUri(),
+      state,
+      response_type: "code",
+      scope: META_SCOPES.join(","),
+    });
+    return { url: `https://www.facebook.com/${this.d.graphVersion()}/dialog/oauth?${q}`, redirectUri: this.redirectUri() };
+  }
+
+  /** Обробка повернення з Facebook. Повертає, хто розпочав підключення. */
+  async callback(q: { code?: string; state?: string; error?: string; error_description?: string }): Promise<{ actor: string }> {
+    if (!q.state || !/^[\w-]{20,64}$/.test(q.state)) throw new MetaConnectError("Невірний запит (state)", 400);
+    const actor = await this.d.redis.getdel(`meta:oauth:${q.state}`);
+    if (!actor) throw new MetaConnectError("Посилання застаріло або вже використане — почніть підключення знову", 400);
+    if (q.error) throw new MetaConnectError(q.error_description || "Вхід через Facebook скасовано", 400);
+    if (!q.code) throw new MetaConnectError("Facebook не передав код авторизації", 400);
+    const appId = this.d.runtime.get("META_APP_ID");
+    const secret = this.d.runtime.get("META_APP_SECRET");
+    const short = await this.d.graph.get<{ access_token: string }>("oauth/access_token", "", {
+      client_id: appId,
+      client_secret: secret,
+      redirect_uri: this.redirectUri(),
+      code: q.code,
+    });
+    const long = await this.d.graph
+      .get<{ access_token: string }>("oauth/access_token", "", {
+        grant_type: "fb_exchange_token",
+        client_id: appId,
+        client_secret: secret,
+        fb_exchange_token: short.access_token,
+      })
+      .catch(() => short); // не вдалося подовжити — працюємо з коротким, власник побачить строк
+    await this.d.runtime.set({ META_USER_TOKEN: long.access_token }, actor, "integration.connect");
+    return { actor };
+  }
+
+  /** Ручний токен: сторінки — зберігаємо одразу; користувача — далі вибір сторінки. */
+  async manualToken(token: string, actor: string): Promise<{ kind: "page" | "user"; name: string }> {
+    const me = await this.d.graph.get<{ id: string; name?: string; metadata?: { type?: string } }>("me", token, { fields: "id,name", metadata: "1" });
+    const kind = me.metadata?.type === "page" ? "page" : "user";
+    if (kind === "page") {
+      await this.d.runtime.set({ META_PAGE_ACCESS_TOKEN: token, META_PAGE_ID: me.id }, actor);
+      await this.subscribe(me.id, token).catch(() => undefined);
+    } else {
+      await this.d.runtime.set({ META_USER_TOKEN: token }, actor);
+    }
+    return { kind, name: me.name ?? me.id };
+  }
+
+  private userToken(): string {
+    const t = this.d.runtime.get("META_USER_TOKEN");
+    if (!t) throw new MetaConnectError("Спершу увійдіть через Facebook або вставте токен користувача");
+    return t;
+  }
+
+  /** Сторінки, Instagram і рекламні акаунти, до яких має доступ користувач. Токени не повертаються. */
+  async assets(): Promise<MetaAssets> {
+    const token = this.userToken();
+    const [me, pages, ads] = await Promise.all([
+      this.d.graph.get<{ id: string; name: string }>("me", token, { fields: "id,name" }).catch(() => null),
+      this.pages(token),
+      this.d.graph
+        .get<{ data: { account_id: string; name: string; currency?: string; account_status?: number }[] }>("me/adaccounts", token, {
+          fields: "account_id,name,currency,account_status",
+          limit: "50",
+        })
+        .then((r) => r.data)
+        .catch(() => []),
+    ]);
+    return {
+      user: me,
+      pages: pages.map((p) => ({
+        id: p.id,
+        name: p.name,
+        picture: p.picture?.data?.url ?? null,
+        tasks: p.tasks ?? [],
+        instagram: p.instagram_business_account
+          ? { id: p.instagram_business_account.id, username: p.instagram_business_account.username ?? null, picture: p.instagram_business_account.profile_picture_url ?? null }
+          : null,
+      })),
+      adAccounts: ads.map((a) => ({ id: a.account_id, name: a.name, currency: a.currency ?? null, status: a.account_status ?? null })),
+    };
+  }
+
+  /** Обрати сторінку (+ Instagram, + рекламний акаунт). Підписує сторінку на вебхук. */
+  async select(
+    pick: { pageId: string; instagram?: boolean; adAccountId?: string | null },
+    actor: string,
+  ): Promise<{ page: string; instagram: string | null; adAccount: string | null; subscribed: boolean; verifyTokenCreated: boolean }> {
+    const token = this.userToken();
+    const page = (await this.pages(token)).find((p) => p.id === pick.pageId);
+    if (!page) throw new MetaConnectError("Сторінку не знайдено серед доступних цьому акаунту", 404);
+    if (!page.access_token) throw new MetaConnectError("Facebook не видав токен сторінки — потрібні права адміністратора сторінки", 403);
+    const ig = pick.instagram === false ? null : page.instagram_business_account?.id ?? null;
+    const values: Partial<Record<IntegrationKey, string>> = {
+      META_PAGE_ACCESS_TOKEN: page.access_token,
+      META_PAGE_ID: page.id,
+      META_IG_USER_ID: ig ?? "off",
+    };
+    if (pick.adAccountId) {
+      values.META_AD_ACCOUNT_ID = pick.adAccountId;
+      values.META_ADS_TOKEN = token; // реклама читається токеном користувача (у токена сторінки немає ads_read)
+    }
+    let verifyTokenCreated = false;
+    if (!this.d.runtime.get("META_VERIFY_TOKEN")) {
+      values.META_VERIFY_TOKEN = randomBytes(24).toString("base64url");
+      verifyTokenCreated = true;
+    }
+    await this.d.runtime.set(values, actor);
+    const subscribed = await this.subscribe(page.id, page.access_token).then(
+      () => true,
+      () => false,
+    );
+    return { page: page.name, instagram: page.instagram_business_account?.username ?? ig, adAccount: pick.adAccountId ?? null, subscribed, verifyTokenCreated };
+  }
+
+  /** POST /{page_id}/subscribed_apps — без цього Meta не шле повідомлення на вебхук. */
+  async subscribe(pageId: string, pageToken: string): Promise<void> {
+    await this.d.graph.post(`${pageId}/subscribed_apps`, pageToken, { subscribed_fields: WEBHOOK_FIELDS.join(",") });
+  }
+
+  private async pages(token: string): Promise<PageRow[]> {
+    const r = await this.d.graph.get<{ data: PageRow[] }>("me/accounts", token, {
+      fields: "id,name,access_token,tasks,picture{url},instagram_business_account{id,username,profile_picture_url}",
+      limit: "50",
+    });
+    return r.data ?? [];
+  }
+}
