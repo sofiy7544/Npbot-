@@ -16,7 +16,7 @@ const cfg = loadConfig();
 const baseLogger: Logger = pino({
   level: cfg.LOG_LEVEL,
   base: {
-    service: "tg-ttn-bot",
+    service: "stanley-hub",
     env: cfg.NODE_ENV,
     pid: process.pid,
   },

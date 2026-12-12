@@ -1,9 +1,9 @@
 {
-  "name": "tg-ttn-bot",
+  "name": "stanley-hub",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Production Telegram-to-NovaPoshta bridge. Reads orders from chats, parses with NLP/regex, creates TTN via NP API.",
+  "description": "Stanley hub: order intake from the site, CRM, Nova Poshta TTN, Telegram bot and group notifications.",
   "main": "dist/main.js",
   "scripts": {
     "dev": "tsx watch src/main.ts",
@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:orders": "tsx src/domain/order-status.test.ts",
     "test:parser:legacy": "tsx src/parser.test.ts && tsx src/parser.stress.test.ts && tsx src/parser.mass.test.ts && tsx src/parser.real.test.ts",
     "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",
@@ -22,8 +23,7 @@
     "start:worker": "node dist/jobs/worker.js",
     "prisma:studio": "prisma studio",
     "worker": "tsx src/jobs/worker.ts",
-    "admin": "tsx src/presentation/admin/server.ts",
-    "sync:warehouses": "tsx src/jobs/warehouse-sync-cli.ts",
+        "sync:warehouses": "tsx src/jobs/warehouse-sync-cli.ts",
     "sync:warehouses:dry": "tsx src/jobs/warehouse-sync-cli.ts -- --dry-run --max=5",
     "smoke:e2e": "tsx scripts/smoke-e2e.ts"
   },
