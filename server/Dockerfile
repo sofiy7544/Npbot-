@@ -56,4 +56,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD node healthcheck.mjs || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "dist/main.js"]
+# Apply pending Prisma migrations, then start. Railway ignores server/railway.json
+# when Root Directory is /server, so the migration step must live in the image.
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && exec node dist/main.js"]
