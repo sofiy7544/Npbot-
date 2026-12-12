@@ -34,7 +34,8 @@
 (function () {
   var b = window.SITE_BRAND && window.SITE_BRAND.name;
   if (b) document.querySelectorAll("[data-brand-name]").forEach(function (el) { el.textContent = b; });
-  location.replace("/#home"); try { sessionStorage.setItem("stanley_scroll_to", "faq"); } catch (e) {}
+  try { sessionStorage.setItem("stanley_scroll_to", "faq"); } catch (e) {}
+  location.replace("/#home");
 })();
 </script>
 </body>

@@ -2974,7 +2974,7 @@ const I18N = {
     account: "Кабінет", login: "Увійти", register: "Реєстрація", logout: "Вийти",
     nav_catalog: "Каталог", nav_shipping: "Доставка",
     nav_top: "Топ продажу", nav_accessories: "Аксесуари", nav_sale: "Розпродаж", nav_gallery: "Галерея",
-    announce: "🚚 Безкоштовна доставка від <strong>5 000 ₴</strong>",
+    announce: "🚚 Безкоштовна доставка від&nbsp;<strong>5 000 ₴</strong>",
     announce_warranty: "Опт та роздріб",
     announce_origin: "Оригінальна продукція з країн Європи та США",
     announce_shipping: "📦 Відправка 2–3 дні",
@@ -3293,7 +3293,7 @@ I18N.pl = Object.assign({}, I18N.uk, {
   account: "Konto", login: "Zaloguj się", register: "Załóż konto", logout: "Wyloguj",
   nav_catalog: "Katalog", nav_shipping: "Dostawa",
   nav_top: "Top sprzedaży", nav_accessories: "Akcesoria", nav_sale: "Wyprzedaż", nav_gallery: "Galeria",
-  announce: "🚚 Darmowa dostawa od <strong>5 000 ₴</strong>",
+  announce: "🚚 Darmowa dostawa od&nbsp;<strong>5 000 ₴</strong>",
   announce_warranty: "Hurt i detal", announce_origin: "Oryginalne produkty z Europy i USA",
   announce_shipping: "📦 Wysyłka 2–3 dni",
   hero_eyebrow: "Premium drinkware z USA i Europy",
@@ -3605,7 +3605,7 @@ I18N.en = Object.assign({}, I18N.uk, {
   account: "Account", login: "Sign in", register: "Sign up", logout: "Sign out",
   nav_catalog: "Catalog", nav_shipping: "Shipping",
   nav_top: "Bestsellers", nav_accessories: "Accessories", nav_sale: "Sale", nav_gallery: "Gallery",
-  announce: "🚚 Free shipping over <strong>5,000 ₴</strong>",
+  announce: "🚚 Free shipping over&nbsp;<strong>5,000 ₴</strong>",
   announce_warranty: "Wholesale & retail", announce_origin: "Original products from Europe & USA",
   announce_shipping: "📦 Ships in 2–3 days",
   hero_eyebrow: "Premium drinkware from USA & Europe",
@@ -7761,6 +7761,19 @@ window.addEventListener("load", setupScrollHeader);
 <script src="catalog-sync.js"></script>
 <!-- Anonymous analytics beacon → POST /api/public/track -->
 <script src="track.js"></script>
+<script>
+/* Old /faq.html redirects to the home page and asks to scroll to the FAQ block. */
+(function () {
+  var want; try { want = sessionStorage.getItem("stanley_scroll_to"); sessionStorage.removeItem("stanley_scroll_to"); } catch (e) {}
+  if (want !== "faq") return;
+  var tries = 0;
+  (function go() {
+    var el = document.querySelector(".faq-section");
+    if (el) { el.scrollIntoView({ behavior: "auto", block: "start" }); return; }
+    if (++tries < 40) setTimeout(go, 100);
+  })();
+})();
+</script>
 
 </body>
 </html>
