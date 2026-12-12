@@ -94,10 +94,15 @@
   $("#tabs").addEventListener("click", function (e) {
     var b = e.target.closest(".tab");
     if (!b) return;
-    document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("is-active", x === b); });
-    ["orders", "customers", "dialogs"].forEach(function (t) { $("#tab-" + t).hidden = t !== b.dataset.tab; });
-    if (b.dataset.tab === "customers") loadCustomers();
+    showTab(b.dataset.tab);
   });
+  function showTab(name) {
+    document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("is-active", x.dataset.tab === name); });
+    ["orders", "customers", "dialogs"].forEach(function (t) { $("#tab-" + t).hidden = t !== name; });
+    $("#stats").hidden = name === "dialogs";
+    if (name === "customers") loadCustomers();
+    if (name === "dialogs") loadDialogs();
+  }
 
   // ── Stats + status pills ───────────────────────────────────
   function loadStats() {
@@ -124,7 +129,7 @@
     if (!b) return;
     state.status = b.dataset.status;
     state.page = 1;
-    document.querySelectorAll(".pill").forEach(function (x) { x.classList.toggle("is-active", x === b); });
+    document.querySelectorAll("#statusPills .pill").forEach(function (x) { x.classList.toggle("is-active", x === b); });
     loadOrders();
   });
   var searchTimer;
@@ -384,14 +389,217 @@
   var custTimer;
   $("#customerSearch").addEventListener("input", function () { clearTimeout(custTimer); custTimer = setTimeout(loadCustomers, 300); });
 
+  // ── Dialogs (Instagram / Facebook / Telegram) ──────────────
+  var CHANNEL = {
+    INSTAGRAM: ["📸", "Instagram"], FACEBOOK: ["💙", "Facebook"], TELEGRAM: ["✈️", "Telegram"],
+    THREADS: ["🧵", "Threads"], SITE: ["🌐", "Сайт"],
+  };
+  var CONV_STATUS = { OPEN: "Відкриті", WAITING: "Чекаємо клієнта", CLOSED: "Закриті" };
+  var dlg = { status: "", q: "", currentId: null, current: null, list: [] };
+
+  function chan(c) { var x = CHANNEL[c] || ["💬", c]; return '<span class="chan" title="' + esc(x[1]) + '">' + x[0] + "</span>"; }
+  function who(c) { return c.title || (CHANNEL[c.channel] ? CHANNEL[c.channel][1] : "") + " · " + String(c.externalThreadId).slice(-6); }
+  function author(m, c) {
+    if (m.direction === "IN") return esc(c.title || "Клієнт");
+    if (m.author === "ai") return "🤖 ІІ-асистент";
+    return "👤 Менеджер";
+  }
+
+  function renderDialogPills() {
+    var pills = [["", "Усі"]].concat(Object.keys(CONV_STATUS).map(function (k) { return [k, CONV_STATUS[k]]; }));
+    $("#dialogPills").innerHTML = pills.map(function (p) {
+      return '<button class="pill' + (dlg.status === p[0] ? " is-active" : "") + '" data-status="' + p[0] + '">' + esc(p[1]) + "</button>";
+    }).join("");
+  }
+  $("#dialogPills").addEventListener("click", function (e) {
+    var b = e.target.closest(".pill");
+    if (!b) return;
+    dlg.status = b.dataset.status;
+    renderDialogPills();
+    loadDialogs();
+  });
+  var dlgSearchTimer;
+  $("#dialogSearch").addEventListener("input", function (e) {
+    clearTimeout(dlgSearchTimer);
+    dlgSearchTimer = setTimeout(function () { dlg.q = e.target.value.trim(); loadDialogs(); }, 300);
+  });
+
+  function setUnread(n) {
+    var el = $("#dialogsUnread");
+    el.textContent = n > 99 ? "99+" : String(n);
+    el.hidden = !n;
+  }
+
+  function loadDialogs() {
+    renderDialogPills();
+    var qs = new URLSearchParams({ pageSize: "100" });
+    if (dlg.status) qs.set("status", dlg.status);
+    if (dlg.q) qs.set("q", dlg.q);
+    return api("/conversations?" + qs).then(function (d) {
+      dlg.list = d.items;
+      setUnread(d.unreadTotal || 0);
+      var n = $("#aiNotice");
+      n.hidden = !!d.aiConfigured;
+      n.textContent = d.aiConfigured ? "" : "ІІ-асистент вимкнений (на сервері не задано ANTHROPIC_API_KEY) — на всі повідомлення відповідає менеджер.";
+      renderDialogList();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function renderDialogList() {
+    if (!dlg.list.length) {
+      $("#dialogList").innerHTML = '<div class="empty"><p>Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.</p></div>';
+      return;
+    }
+    $("#dialogList").innerHTML = dlg.list.map(function (c) {
+      var last = c.lastMessage;
+      var lastText = last ? (last.direction === "OUT" ? (last.author === "ai" ? "🤖 " : "Ви: ") : "") + last.text : "";
+      return '<button class="dlg' + (String(c.id) === String(dlg.currentId) ? " is-active" : "") + (c.unreadCount ? " is-unread" : "") +
+        '" data-id="' + esc(c.id) + '">' +
+        '<div class="dlg__top">' + chan(c.channel) + '<b class="dlg__name">' + esc(who(c)) + "</b>" +
+        '<span class="sub">' + esc(dt(c.lastMessageAt)) + "</span></div>" +
+        '<div class="dlg__last">' + esc(lastText.slice(0, 140)) + "</div>" +
+        '<div class="dlg__tags">' +
+        (c.unreadCount ? '<span class="count">' + c.unreadCount + "</span>" : "") +
+        (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : '<span class="tag">менеджер</span>') +
+        (c.status === "CLOSED" ? '<span class="tag">закритий</span>' : "") +
+        (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "") +
+        "</div></button>";
+    }).join("");
+  }
+  $("#dialogList").addEventListener("click", function (e) {
+    var b = e.target.closest(".dlg");
+    if (b) openDialog(b.dataset.id);
+  });
+
+  function openDialog(id) {
+    dlg.currentId = id;
+    if (location.hash !== "#dialog-" + id) history.replaceState(null, "", "#dialog-" + id);
+    $("#dialogs").classList.add("has-view");
+    return api("/conversations/" + id).then(function (d) {
+      dlg.current = d.conversation;
+      renderDialog(d.conversation, d.aiConfigured);
+      var item = dlg.list.find(function (x) { return String(x.id) === String(id); });
+      if (item && item.unreadCount) { item.unreadCount = 0; renderDialogList(); loadDialogs(); }
+      else renderDialogList();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function renderMessages(c) {
+    if (!c.messages.length) return '<p class="muted">Повідомлень немає.</p>';
+    return c.messages.map(function (m) {
+      var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" ? "msg msg--ai" : "msg msg--out";
+      var undelivered = m.direction === "OUT" && m.meta && m.meta.live === false;
+      return '<div class="' + cls + '"><div class="msg__meta">' + author(m, c) + " · " + esc(dt(m.createdAt)) +
+        (undelivered ? ' · <span title="Канал не налаштований — повідомлення збережене лише в CRM">не відправлено</span>' : "") +
+        '</div><div class="msg__text">' + esc(m.text) + "</div></div>";
+    }).join("");
+  }
+
+  function renderDialog(c, aiConfigured) {
+    var orders = (c.orders || []).map(function (o) {
+      return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
+    }).join("<br>");
+    var warn = "";
+    if (!c.windowOpen) warn = '<p class="notice">Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
+    else if (!c.live) warn = '<p class="notice">Відправка в ' + esc(CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel) + " не налаштована на сервері — відповідь збережеться лише в CRM.</p>";
+
+    $("#dialogView").innerHTML =
+      '<div class="dv__head">' +
+      '<button class="btn btn--ghost btn--sm dv__back" data-act="back">← Діалоги</button>' +
+      '<h2 class="dv__title">' + chan(c.channel) + " " + esc(who(c)) + "</h2>" +
+      '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
+      '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>" +
+      (c.status === "CLOSED"
+        ? '<button class="btn btn--sm" data-act="reopen">Відкрити</button>'
+        : '<button class="btn btn--sm" data-act="close">Закрити</button>') +
+      "</div>" +
+      (orders ? '<div class="dv__orders"><span class="sub">Замовлення:</span> ' + orders + "</div>" : "") +
+      '<div class="dv__msgs" id="dvMsgs">' + renderMessages(c) + "</div>" +
+      warn +
+      '<form class="dv__compose" id="dvCompose">' +
+      '<textarea id="dvText" class="inp" rows="2" maxlength="4000" placeholder="Відповідь клієнту… (Ctrl+Enter — надіслати)"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
+      '<button class="btn btn--primary" type="submit"' + (c.windowOpen ? "" : " disabled") + ">Надіслати</button>" +
+      "</form>" +
+      '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>';
+    var box = $("#dvMsgs");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  $("#dialogView").addEventListener("click", function (e) {
+    var a = e.target.closest("[data-order]");
+    if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
+    var b = e.target.closest("[data-act]");
+    if (!b || !dlg.current) return;
+    var id = dlg.current.id;
+    if (b.dataset.act === "back") {
+      $("#dialogs").classList.remove("has-view");
+      dlg.currentId = null;
+      history.replaceState(null, "", location.pathname);
+      renderDialogList();
+    } else if (b.dataset.act === "close" || b.dataset.act === "reopen") {
+      patchDialog(id, { status: b.dataset.act === "close" ? "CLOSED" : "OPEN" }, b.dataset.act === "close" ? "Діалог закрито" : "Діалог відкрито");
+    }
+  });
+  $("#dialogView").addEventListener("change", function (e) {
+    if (e.target.dataset.act !== "ai" || !dlg.current) return;
+    var on = e.target.checked;
+    patchDialog(dlg.current.id, { aiEnabled: on }, on ? "ІІ знову відповідає в цьому діалозі" : "ІІ вимкнено — відповідаєте Ви");
+  });
+  function patchDialog(id, body, msg) {
+    api("/conversations/" + id, { method: "PATCH", body: body }).then(function () {
+      toast(msg);
+      return openDialog(id).then(loadDialogs);
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  $("#dialogView").addEventListener("submit", function (e) {
+    if (e.target.id !== "dvCompose" || !dlg.current) return;
+    e.preventDefault();
+    var t = $("#dvText");
+    var text = t.value.trim();
+    if (!text) return;
+    var btn = e.target.querySelector("button");
+    btn.disabled = true;
+    api("/conversations/" + dlg.current.id + "/messages", { method: "POST", body: { text: text } }).then(function () {
+      t.value = "";
+      return openDialog(dlg.current.id).then(loadDialogs);
+    }).catch(function (ex) { toast(ex.message, true); }).then(function () { btn.disabled = false; });
+  });
+  $("#dialogView").addEventListener("keydown", function (e) {
+    if (e.target.id === "dvText" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      $("#dvCompose").requestSubmit();
+    }
+  });
+
+  /** Тихе оновлення відкритого діалогу: не чіпаємо те, що менеджер набирає. */
+  function pollDialogs() {
+    if ($("#tab-dialogs").hidden) {
+      return api("/conversations?pageSize=1").then(function (d) { setUnread(d.unreadTotal || 0); }).catch(function () {});
+    }
+    loadDialogs();
+    if (!dlg.currentId) return;
+    api("/conversations/" + dlg.currentId).then(function (d) {
+      var prev = dlg.current;
+      dlg.current = d.conversation;
+      if (!prev || prev.messages.length !== d.conversation.messages.length) {
+        var box = $("#dvMsgs");
+        if (box) { box.innerHTML = renderMessages(d.conversation); box.scrollTop = box.scrollHeight; }
+      }
+    }).catch(function () {});
+  }
+  setInterval(function () { if (token() && !$("#app").hidden) pollDialogs(); }, 15000);
+
   // ── Boot ───────────────────────────────────────────────────
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start() {
     $("#login").hidden = true;
     $("#app").hidden = false;
     refreshLists();
+    pollDialogs();
     var m = /^#order-(\d+)$/.exec(location.hash);
     if (m) openOrder(m[1]);
+    var d = /^#dialog-(\d+)$/.exec(location.hash);
+    if (d) { showTab("dialogs"); openDialog(d[1]); }
   }
   setInterval(function () { if (token() && !$("#app").hidden && $("#drawer").hidden) refreshLists(); }, 60000);
 

@@ -29,7 +29,7 @@
       <nav class="tabs" id="tabs">
         <button class="tab is-active" data-tab="orders">Замовлення</button>
         <button class="tab" data-tab="customers">Клієнти</button>
-        <button class="tab" data-tab="dialogs">Діалоги</button>
+        <button class="tab" data-tab="dialogs">Діалоги <i id="dialogsUnread" class="count" hidden></i></button>
       </nav>
       <button class="btn btn--ghost" id="logout" title="Вийти">Вийти</button>
     </header>
@@ -54,14 +54,18 @@
       <div id="customersList" class="list"></div>
     </main>
 
-    <!-- Діалоги (етап 2) -->
+    <!-- Діалоги: Instagram, Facebook, Telegram -->
     <main id="tab-dialogs" class="panel" hidden>
-      <div class="empty">
-        <div class="empty__icon">💬</div>
-        <h2>Діалоги — етап 2</h2>
-        <p>Тут з'являться переписки з клієнтами з Instagram Direct, Facebook Messenger, Threads і Telegram.
-          ІІ-асистент відповідатиме сам, оформлятиме замовлення і передаватиме їх вам; ви зможете
-          перехопити будь-яку розмову.</p>
+      <div class="toolbar">
+        <div class="pills" id="dialogPills"></div>
+        <input id="dialogSearch" class="search" type="search" placeholder="Пошук: ім'я, текст повідомлення">
+      </div>
+      <p id="aiNotice" class="notice" hidden></p>
+      <div class="dialogs" id="dialogs">
+        <div id="dialogList" class="dialogs__list"></div>
+        <section id="dialogView" class="dialogs__view">
+          <div class="empty"><div class="empty__icon">💬</div><p>Оберіть діалог зліва.</p></div>
+        </section>
       </div>
     </main>
   </div>
