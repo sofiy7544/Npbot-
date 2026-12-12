@@ -2817,10 +2817,10 @@ body.scroll-lock { overflow: hidden; }
 <!-- Mobile CRO Patch v2 — стилі (фікс 35 проблем з аудиту) -->
 <link rel="stylesheet" href="mobile-cro-patch.css">
 
-<!-- Account v3 — Auth, Referral, EmailJS, COD prepay -->
+<!-- Account v3 — Auth, Referral (local) -->
 <link rel="stylesheet" href="account-v3-patch.css">
 
-<!-- Premium Patch v1 — PDP/lightbox redesign, Monobank flow, Telegram bot -->
+<!-- Premium Patch v1 — PDP/lightbox redesign -->
 <link rel="stylesheet" href="premium-patch.css">
 
 <!-- Premium Patch v2 — round-2 fixes (pcard cream, payment icons, referral readability, conf states) -->
@@ -2844,9 +2844,8 @@ body.scroll-lock { overflow: hidden; }
 <!-- Security: Referrer-Policy — strict but UX-friendly -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 
-<!-- Performance: DNS prefetch / preconnect for Telegram + Monobank API endpoints -->
-<link rel="dns-prefetch" href="https://api.telegram.org">
-<link rel="dns-prefetch" href="https://api.monobank.ua">
+<!-- Performance: preconnect to the order / catalog API (Stanley Hub) -->
+<link rel="preconnect" href="https://npbot-production.up.railway.app" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 </head>
@@ -7732,42 +7731,9 @@ window.addEventListener("load", setupScrollHeader);
 <!-- Mobile CRO Patch v2 — поведінка (sticky CTA з фото, bottom-nav, мова UA дефолт, swipe-close, etc.) -->
 <script src="mobile-cro-patch.js"></script>
 
-<!-- Account v3 — Auth, Referral, EmailJS, COD prepay, terms fix -->
+<!-- Account v3 — Auth, Referral (local), terms fix -->
 <script src="account-v3-patch.js"></script>
 
-<!-- Premium Patch v1 — PDP/lightbox premium redesign, Monobank flow, Telegram bot -->
-<script>
-/* ============================================================
-   Stanley premium config
-   ============================================================
-   apiBase — URL твого backend сервера (Railway/Render). Якщо порожній,
-   Mono Pay приховується. Усе інше (Privat24/LiqPay/COD) працює без backend.
-
-   telegramBotToken / telegramChatId — БОЛЬШЕ НЕ В FRONTEND.
-
-   ┌──────────────────────────────────────────────────────────────────────┐
-   │ ⚠ ВАЖНО (Pass 3 security audit)                                       │
-   │                                                                       │
-   │ Ранее в этом файле был встроен production-токен бота. Он опубликован  │
-   │ в зашифрованном Netlify deploy и потенциально скомпрометирован.       │
-   │ зашифрованном Netlify deploy. Перед production:                       │
-   │                                                                       │
-   │ 1. @BotFather → /revoke → новый токен                                 │
-   │ 2. Деплой backend (готов в monobank-demo.zip)                          │
-   │ 3. Backend хранит токен в env var и шлёт в TG                         │
-   │ 4. Здесь оставить ТОЛЬКО `apiBase: "https://backend.example.com"`     │
-   │                                                                       │
-   │ Если хочешь временно поработать без backend — впиши новый токен в    │
-   │ telegramBotToken ниже. Старый отозванный токен — публично известен. │
-   └──────────────────────────────────────────────────────────────────────┘
-   ============================================================ */
-window.STANLEY_CONFIG = {
-  apiBase: "",                  // backend URL — рекомендуется ОБЯЗАТЕЛЬНО для prod
-  monoEnabled: false,           // auto-enabled when apiBase is set
-  telegramBotToken: "",         // ⚠ ПУСТО. Вписать новый после /revoke. Лучше: backend.
-  telegramChatId: "",           // chat_id группы (формат: "-1001234567890")
-};
-</script>
 
 <!-- Auth & Storage Isolation (v5) — MUST load synchronously before any user
      data is read. Patches Storage.prototype to namespace per-user keys and
@@ -7778,9 +7744,10 @@ window.STANLEY_CONFIG = {
      scripts so their console.log calls are silenced in prod. -->
 <script src="premium-patch-v6.js"></script>
 
+<!-- Premium Patch v1 — lightbox, PDP image loading/swipe -->
 <script src="premium-patch.js"></script>
 
-<!-- Premium Patch v2 — lang fix, premium alert (replaces browser alert), conf states, COD explainer, real payment icons -->
+<!-- Premium Patch v2 — lang fix, premium alert (replaces browser alert), payment icons -->
 <script src="premium-patch-v2.js"></script>
 <script src="premium-patch-v3.js" defer></script>
 <script src="premium-patch-v4.js" defer></script>

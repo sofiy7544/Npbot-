@@ -1,9 +1,6 @@
 /* =====================================================================
-   ACCOUNT v3 — Auth + Referral + Cashback + EmailJS integration
-   =====================================================================
-   Конфігурація EmailJS: відкрий /admin.html → "Контакти / Brand" →
-   налаштуй emailjs_public_key, emailjs_service_id, emailjs_template_id.
-   Без них функції email-сповіщення нічого не роблять (просто скіпають).
+   ACCOUNT v3 — Auth + Referral + Cashback (локально в браузері)
+   Листів (EmailJS) більше немає: sendEmail() нічого не надсилає.
    ===================================================================== */
 (function() {
   "use strict";
@@ -17,78 +14,12 @@
     return (document.documentElement.lang || "uk").toLowerCase().slice(0, 2);
   }
 
-  // ==================== EmailJS CONFIG ====================
-  // Налаштовується через адмінку → localStorage["dua_email_config"]
-  // Формат: { publicKey, serviceId, templateOrder, templateWelcome, templateReset, telegramChatId }
-  function getEmailConfig() {
-    try {
-      return JSON.parse(localStorage.getItem("dua_email_config") || "null") || {};
-    } catch (e) { return {}; }
-  }
-  function setEmailConfig(cfg) {
-    try { localStorage.setItem("dua_email_config", JSON.stringify(cfg || {})); } catch (e) {}
-  }
-  window.DUA_EmailConfig = { get: getEmailConfig, set: setEmailConfig };
-
-  function isEmailConfigured() {
-    var c = getEmailConfig();
-    return !!(c.publicKey && c.serviceId);
-  }
-
-  // Завантаження SDK EmailJS на льоту (тільки якщо налаштовано)
-  var _emailjsLoading = null;
-  function loadEmailJS() {
-    if (window.emailjs) return Promise.resolve(window.emailjs);
-    if (_emailjsLoading) return _emailjsLoading;
-    var cfg = getEmailConfig();
-    if (!cfg.publicKey) return Promise.reject(new Error("EmailJS not configured"));
-    _emailjsLoading = new Promise(function (resolve, reject) {
-      var s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js";
-      s.onload = function () {
-        try { window.emailjs.init({ publicKey: cfg.publicKey }); } catch (e) {}
-        resolve(window.emailjs);
-      };
-      s.onerror = function () { reject(new Error("Failed to load EmailJS SDK")); };
-      document.head.appendChild(s);
-    });
-    return _emailjsLoading;
-  }
-
-  // Універсальна відправка через EmailJS
-  function sendEmail(templateKey, vars) {
-    var cfg = getEmailConfig();
-    var templateId = cfg[templateKey];
-    if (!cfg.publicKey || !cfg.serviceId || !templateId) {
-      console.warn("[EmailJS] Skipped " + templateKey + " — not configured");
-      return Promise.resolve({ skipped: true });
-    }
-    return loadEmailJS().then(function (ejs) {
-      return ejs.send(cfg.serviceId, templateId, vars);
-    });
-  }
-
-  // Відправка повідомлення в Telegram Bot API (прямий fetch, без сервера)
-  function sendTelegramMessage(text) {
-    var cfg = getEmailConfig();
-    if (!cfg.telegramBotToken || !cfg.telegramChatId) {
-      return Promise.resolve({ skipped: true });
-    }
-    var url = "https://api.telegram.org/bot" + cfg.telegramBotToken + "/sendMessage";
-    return fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: cfg.telegramChatId,
-        text: text,
-        parse_mode: "Markdown"
-      })
-    }).then(function (r) { return r.json(); }).catch(function (e) {
-      console.warn("Telegram failed:", e);
-      return { error: e.message };
-    });
-  }
-  window.DUA_Telegram = { send: sendTelegramMessage };
+  // ==================== Листи / Telegram ====================
+  // EmailJS і пряма відправка в Telegram Bot API з браузера прибрані:
+  // ключі в клієнтському коді бачить будь-хто. Замовлення тепер іде на сервер
+  // (order-api.js → POST /api/orders), а сповіщення в Telegram шле сервер.
+  function isEmailConfigured() { return false; }
+  function sendEmail() { return Promise.resolve({ skipped: true }); }
 
   // ==================== USER ACCOUNT — паролі (хеш PBKDF2) ====================
   // Зберігаємо хеші у localStorage. Це не банківський рівень безпеки, але це
@@ -230,37 +161,6 @@
           }).catch(function () {});
         }
       }
-
-      // Сповіщення про замовлення (в Telegram через EmailJS templateOrder)
-      sendEmail("templateOrder", {
-        order_id: lastOrder.id || "",
-        order_total: lastOrder.total || 0,
-        customer_email: lastOrder.email || "",
-        customer_phone: lastOrder.phone || "",
-        customer_name: ((lastOrder.firstName || "") + " " + (lastOrder.lastName || "")).trim(),
-        shipping_method: lastOrder.shipping || "",
-        payment_method: lastOrder.payment || "",
-        items_summary: ((lastOrder.items || []).map(function (i) {
-          return (i.name || "") + " ×" + (i.qty || 1);
-        }).join("\n")) || "",
-        order_date: new Date().toLocaleString("uk-UA")
-      }).catch(function () {});
-
-      // === ТАКОЖ надсилаємо ПРЯМО в Telegram через Bot API ===
-      var tgText =
-        "🛍 *Нове замовлення " + (lastOrder.id || "") + "*\n\n" +
-        "👤 *Клієнт:* " + ((lastOrder.firstName || "") + " " + (lastOrder.lastName || "")).trim() + "\n" +
-        "📧 *Email:* " + (lastOrder.email || "—") + "\n" +
-        "📱 *Телефон:* " + (lastOrder.phone || "—") + "\n\n" +
-        "📦 *Товари:*\n" +
-        ((lastOrder.items || []).map(function (i) {
-          return "• " + (i.name || "") + " ×" + (i.qty || 1) + " · " + (i.price || 0) + " ₴";
-        }).join("\n")) + "\n\n" +
-        "🚚 *Доставка:* " + (lastOrder.shipping || "—") + "\n" +
-        "💳 *Оплата:* " + (lastOrder.payment || "—") + "\n\n" +
-        "💰 *Сума:* " + (lastOrder.total || 0) + " ₴\n" +
-        "🕐 " + new Date().toLocaleString("uk-UA");
-      sendTelegramMessage(tgText).catch(function () {});
 
       // Welcome email (якщо це 1-ше замовлення)
       if (newCount === 1 && lastOrder.email) {
@@ -870,21 +770,21 @@
         btn: "Надіслати тимчасовий пароль",
         sent: "Якщо такий email існує — лист надіслано. Перевір пошту (та папку Спам).",
         notFound: "Email не знайдено в нашій системі.",
-        notConfigured: "Email-сервіс ще не налаштовано. Напиши нам напряму на " + ((window.BRAND && window.BRAND.email) || "support@example.com") + "."
+        notConfigured: "Відновлення пароля через email поки не працює. Напиши нам у Telegram — <a href=\"https://t.me/" + ((window.SITE_BRAND && window.SITE_BRAND.telegramBot) || "StanSmayBot") + "\" target=\"_blank\" rel=\"noopener\">@" + ((window.SITE_BRAND && window.SITE_BRAND.telegramBot) || "StanSmayBot") + "</a> — і ми допоможемо."
       },
       pl: {
         title: "Reset hasła", sub: "Wpisz email z rejestracji. Wyślemy tymczasowe hasło.",
         emailLabel: "Email", btn: "Wyślij tymczasowe hasło",
         sent: "Jeśli email istnieje — list wysłany.",
         notFound: "Nie znaleziono.",
-        notConfigured: "Email niegotowy. Pisz do nas bezpośrednio."
+        notConfigured: "Reset przez email jest niedostępny. Napisz do nas w Telegramie: @" + ((window.SITE_BRAND && window.SITE_BRAND.telegramBot) || "StanSmayBot")
       },
       en: {
         title: "Reset password", sub: "Enter your registered email. We'll send a temp password.",
         emailLabel: "Email", btn: "Send temp password",
         sent: "If email exists — letter sent. Check inbox (and Spam).",
         notFound: "Email not found.",
-        notConfigured: "Email service not yet configured. Contact us directly."
+        notConfigured: "Password reset by email is not available yet. Message us on Telegram: @" + ((window.SITE_BRAND && window.SITE_BRAND.telegramBot) || "StanSmayBot")
       }
     };
     var lbl = labels[L] || labels.uk;
@@ -912,6 +812,12 @@
         // ВАЖЛИВО з безпекової точки зору — не розкриваємо існує юзер чи ні
         msg.className = "auth-msg is-show auth-msg--info";
         msg.textContent = lbl.sent;
+        return;
+      }
+      if (!isEmailConfigured()) {
+        // Листів немає — пароль не змінюємо, інакше покупець втратить доступ.
+        msg.className = "auth-msg is-show auth-msg--info";
+        msg.innerHTML = lbl.notConfigured;
         return;
       }
       // Генеруємо тимчасовий пароль
