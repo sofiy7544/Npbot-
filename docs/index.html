@@ -74,7 +74,7 @@
   "areaServed": ["UA"],
   "sameAs": [
     "https://www.instagram.com/stanley_brand_ua/",
-    "https://t.me/stanley_brand_ua"
+    "https://t.me/StanSmayBot"
   ]
 }
 </script>
@@ -2947,14 +2947,16 @@ window.ASSETS = {"hero": "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://
 <script>
 "use strict";
 
+/* Назва й контакти — з site-config.js (window.SITE_BRAND); тут лише запасні значення. */
+const SITE_CFG = window.SITE_BRAND || {};
 const BRAND = Object.freeze({
-  name: "stanley_brand_ua",
+  name: SITE_CFG.name || "stanley_brand_ua",
   email: "stanley.brand.ua@gmail.com",
   phone: "+380 67 124 28 64",
   whatsapp: "380671242864",
-  telegram: "stanley_brand_ua",
+  telegram: SITE_CFG.telegramBot || "StanSmayBot",
   viber: "380671242864",
-  instagram: "stanley_brand_ua",
+  instagram: SITE_CFG.instagram || "stanley_brand_ua",
   freeShippingFrom: 5000,
   bundleDiscount: 0.10,
   bundleMinItems: 2,
@@ -2977,7 +2979,7 @@ const I18N = {
     announce_origin: "Оригінальна продукція з країн Європи та США",
     announce_shipping: "📦 Відправка 2–3 дні",
     hero_eyebrow: "Premium drinkware зі США та Європи",
-    hero_title_a: "stanley_brand_ua —", hero_title_b: "Stanley в Україні.",
+    hero_title_a: "{brand} —", hero_title_b: "Stanley в Україні.",
     hero_sub: "STANLEY — легендарний бренд з історією понад 100 років. Сьогодні це одна з найпопулярніших термокружок у світі.",
     hero_sub_p2: "На сайті представлені лише оригінальні товари Stanley в наявності в Україні.",
     hero_cta_buy: "Замовити", hero_cta_all: "Переглянути галерею",
@@ -3192,7 +3194,7 @@ const I18N = {
     footer_pay_label: "ОПЛАТА", footer_ship_label: "ДОСТАВКА",
     footer_company_text: "Прямі поставки оригінальних термокружок Stanley з США та Європи. Гарантія якості та автентичності кожного товару.",
     footer_legal_short: "Магазин не є офіційним представником згаданих брендів в Україні. Товари ввезено в рамках паралельного імпорту — повністю легально, з усіма митними деклараціями.",
-    rights: "© 2026 stanley_brand_ua. Усі права захищені.",
+    rights: "© 2026 {brand}. Усі права захищені.",
     welcome_back: "З поверненням", welcome_back_sub: "Увійдіть, щоб бачити свої замовлення.",
     field_password: "Пароль", forgot_password: "Забули?",
     no_account: "Ще не маєте акаунту?", have_account: "Вже маєте акаунт?",
@@ -3295,7 +3297,7 @@ I18N.pl = Object.assign({}, I18N.uk, {
   announce_warranty: "Hurt i detal", announce_origin: "Oryginalne produkty z Europy i USA",
   announce_shipping: "📦 Wysyłka 2–3 dni",
   hero_eyebrow: "Premium drinkware z USA i Europy",
-  hero_title_a: "stanley_brand_ua —", hero_title_b: "Stanley na Ukrainie.",
+  hero_title_a: "{brand} —", hero_title_b: "Stanley na Ukrainie.",
   hero_sub: "STANLEY — legendarna marka z ponad 100-letnią historią. Dziś jeden z najpopularniejszych kubków termicznych na świecie.",
   hero_sub_p2: "Na stronie prezentujemy wyłącznie oryginalne produkty Stanley dostępne na Ukrainie.",
   hero_cta_buy: "Zamów", hero_cta_all: "Zobacz galerię",
@@ -3505,7 +3507,7 @@ I18N.pl = Object.assign({}, I18N.uk, {
   footer_pay_label: "PŁATNOŚĆ", footer_ship_label: "DOSTAWA",
   footer_company_text: "Bezpośrednie dostawy oryginalnych kubków termicznych Stanley z USA i Europy. Gwarantujemy autentyczność każdego produktu.",
   footer_legal_short: "Sklep nie jest oficjalnym dystrybutorem wymienionych marek na Ukrainie. Towary sprowadzono w ramach importu równoległego — w pełni legalnie.",
-  rights: "© 2026 stanley_brand_ua. Wszelkie prawa zastrzeżone.",
+  rights: "© 2026 {brand}. Wszelkie prawa zastrzeżone.",
   welcome_back: "Witaj z powrotem", welcome_back_sub: "Zaloguj się, aby zobaczyć swoje zamówienia.",
   field_password: "Hasło", forgot_password: "Zapomniane?",
   no_account: "Nie masz jeszcze konta?", have_account: "Masz już konto?",
@@ -3607,7 +3609,7 @@ I18N.en = Object.assign({}, I18N.uk, {
   announce_warranty: "Wholesale & retail", announce_origin: "Original products from Europe & USA",
   announce_shipping: "📦 Ships in 2–3 days",
   hero_eyebrow: "Premium drinkware from USA & Europe",
-  hero_title_a: "stanley_brand_ua —", hero_title_b: "Stanley in Ukraine.",
+  hero_title_a: "{brand} —", hero_title_b: "Stanley in Ukraine.",
   hero_sub: "STANLEY — a legendary brand with over 100 years of history. Today, one of the world's most loved tumblers.",
   hero_sub_p2: "Our site features only original Stanley products in stock in Ukraine.",
   hero_cta_buy: "Order now", hero_cta_all: "View gallery",
@@ -3816,7 +3818,7 @@ I18N.en = Object.assign({}, I18N.uk, {
   footer_pay_label: "PAY", footer_ship_label: "SHIP",
   footer_company_text: "Direct supply of original Stanley tumblers from the USA and Europe. Authenticity guaranteed on every item.",
   footer_legal_short: "Store is not an official distributor of mentioned brands in Ukraine. Goods imported under parallel-import rules — fully legal.",
-  rights: "© 2026 stanley_brand_ua. All rights reserved.",
+  rights: "© 2026 {brand}. All rights reserved.",
   welcome_back: "Welcome back", welcome_back_sub: "Sign in to see your orders.",
   field_password: "Password", forgot_password: "Forgot?",
   no_account: "Don't have an account?", have_account: "Already have an account?",
@@ -3921,6 +3923,7 @@ let LANG = (function() {
 function t(key, vars) {
   const dict = I18N[LANG] || I18N.uk;
   let s = dict[key] !== undefined ? dict[key] : (I18N.uk[key] || key);
+  if (typeof s === "string" && s.indexOf("{brand}") >= 0) s = s.replace(/\{brand\}/g, BRAND.name);
   if (vars) {
     Object.keys(vars).forEach(k => { s = s.replace(new RegExp("\\{" + k + "\\}", "g"), vars[k]); });
   }
@@ -4958,7 +4961,7 @@ function parseRoute() {
 window.addEventListener("hashchange", render);
 
 function setPageTitle(name, p) {
-  const base = "stanley_brand_ua";
+  const base = BRAND.name;
   const map = {
     home: t("catalog_title") + " — " + base, shop: t("catalog_title") + " — " + base,
     cart: t("cart") + " — " + base, checkout: t("checkout_title") + " — " + base,
@@ -5237,6 +5240,10 @@ function renderMobileMenu() {
     '</ul>' +
     '<div class="mm-section-title">' + esc(t('contact_us')) + '</div>' +
     '<div class="mm-contact">' +
+      '<a href="https://t.me/' + BRAND.telegram + '" class="mm-contact__btn mm-contact__btn--tg" target="_blank" rel="noopener">' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>' +
+        'Telegram' +
+      '</a>' +
       '<a href="https://www.instagram.com/' + BRAND.instagram + '/" class="mm-contact__btn mm-contact__btn--ig" target="_blank" rel="noopener">' +
         '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.5" cy="6.5" r="0.9" fill="currentColor" stroke="none"/></svg>' +
         'Instagram' +
@@ -6810,6 +6817,7 @@ function viewDoc(slug) {
       '<h2>' + esc(t('doc_contact_phone')) + '</h2>' +
       '<p>' + t('doc_contact_phone_text') + '</p>' +
       '<h2>' + esc(t('doc_contact_social')) + '</h2>' +
+      '<p>Telegram: <a href="https://t.me/' + BRAND.telegram + '" target="_blank" rel="noopener">@' + BRAND.telegram + '</a></p>' +
       '<p>Instagram: <a href="https://www.instagram.com/' + BRAND.instagram + '/" target="_blank" rel="noopener">@' + BRAND.instagram + '</a></p>',
     privacy:
       '<h1>' + esc(t('doc_privacy_title')) + '</h1>' +
