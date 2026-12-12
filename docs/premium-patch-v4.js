@@ -77,7 +77,10 @@
 
       /* Watch for visual processing state changes */
       const obs = new MutationObserver(() => {
-        if (btn.disabled || /processing|обробка|przetwarzanie/i.test(btn.textContent || "")) {
+        /* classList.add() always rewrites the class attribute (= a new mutation),
+           so guard it — otherwise this observer re-triggers itself forever. */
+        if (btn.classList.contains("is-processing")) return;
+        if (btn.disabled || /processing|обробка|przetwarzanie|надсилаємо/i.test(btn.textContent || "")) {
           btn.classList.add("is-processing");
         }
       });

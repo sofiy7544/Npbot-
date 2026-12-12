@@ -1,0 +1,19 @@
+/* =====================================================================
+   SITE FIXES — loads after all premium/mobile patches.
+   1) Checkout: payment notes, order error box, honeypot
+   ===================================================================== */
+
+/* ---------- 1. Checkout ---------- */
+.choice__note { margin-top: 6px; color: var(--text-muted, #6B6359); }
+.hp-field { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.order-error {
+  margin-top: 16px; padding: 14px 16px; border-radius: 12px;
+  background: #FBEDEA; border: 1px solid rgba(160, 50, 40, .25); color: #6B231C;
+  font-size: 14px; line-height: 1.5;
+}
+.order-error[hidden] { display: none; }
+.order-error strong { display: block; font-size: 15px; margin-bottom: 4px; }
+.order-error p { margin: 4px 0; }
+.order-error__links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.order-error__links a { color: #1C3A2E; font-weight: 700; text-decoration: underline; }
+.success-hero__pay { margin: 14px auto 0; max-width: 520px; color: var(--text-soft, #4A453F); font-size: 15px; }

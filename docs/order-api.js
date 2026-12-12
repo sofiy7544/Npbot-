@@ -1,128 +1,100 @@
-/* Stanley Hub ↔ сайт: відправка замовлень на сервер + вибір міста/відділення НП зі списку.
+/* Stanley Hub ↔ сайт: відправка замовлення на сервер + вибір міста/відділення НП зі списку.
  *
- * Працює лише коли в site-config.js задано window.STANLEY_API_BASE. Інакше нічого не робить.
- * shop.html не змінюється: скрипт перехоплює запис замовлення в localStorage ("dua_orders"),
- * так само як premium-patch.js, і доповнює поля #f-city / #f-locker автопідбором.
+ *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate }>
+ *     Надсилає POST {STANLEY_API_BASE}/api/orders з тілом { order, np?, website? }
+ *     (формат — server/src/presentation/http/site-order.ts). Помилка → reject(Error)
+ *     з повідомленням українською, яке можна показати покупцю.
+ *
+ * Автопідбір: поля #f-city / #f-locker у чекауті (index.html → viewCheckout)
+ * отримують випадаючі списки GET /api/np/cities?q= і /api/np/warehouses?cityRef=&type=&q=.
  */
 (function () {
   "use strict";
   var BASE = String(window.STANLEY_API_BASE || "").replace(/\/+$/, "");
-  if (!BASE) return;
-
-  var PENDING_KEY = "stanley_hub_pending";
-  var SENT_KEY = "stanley_hub_sent";
-  var MAX_AGE_MS = 15 * 60 * 1000; // старі замовлення з localStorage не пересилаємо
-
-  var origSet = Storage.prototype.setItem;
-  var origGet = Storage.prototype.getItem;
-  function readJson(key, fallback) {
-    try { return JSON.parse(origGet.call(localStorage, key) || "") || fallback; } catch (e) { return fallback; }
-  }
-  function writeJson(key, v) {
-    try { origSet.call(localStorage, key, JSON.stringify(v)); } catch (e) {}
-  }
 
   /* ── Вибір НП (заповнюється автопідбором нижче) ─────────── */
   var np = { cityName: "", cityRef: "", warehouseRef: "", warehouseNumber: "", warehouseText: "" };
 
-  /* ── Товари: назва, колір, ціна з каталогу магазину ─────── */
-  function catalog() {
+  /* ── Товари: артикул CRM, назва, колір, ціна ─────────────── */
+  function products() {
     try { if (typeof PRODUCTS !== "undefined") return PRODUCTS; } catch (e) {}
-    return window.PRODUCTS || [];
+    return [];
   }
   function colors() {
     try { if (typeof COLORS !== "undefined") return COLORS; } catch (e) {}
-    return window.COLORS || {};
+    return {};
   }
-  function enrich(order) {
-    var list = catalog();
+  function toServerItems(items) {
+    var list = products();
     var cols = colors();
-    var items = (order.items || []).map(function (it) {
+    var map = window.STANLEY_CATALOG_MAP;
+    return (items || []).map(function (it) {
       var p = null;
       for (var i = 0; i < list.length; i++) if (list[i].id === it.id) { p = list[i]; break; }
-      var name = p ? ((p.shortName && p.shortName.uk) || (p.name && p.name.uk) || it.id) : (it.name || it.id);
-      var color = it.color ? ((cols[it.color] && cols[it.color].name_uk) || it.color) : null;
-      return {
-        id: it.id,
+      var name = p ? ((p.shortName && p.shortName.uk) || (p.name && p.name.uk) || it.id) : it.id;
+      var colorName = it.color ? ((cols[it.color] && cols[it.color].name_uk) || it.color) : null;
+      var sku = (map && map.sku(it.id, it.color)) || it.id;
+      var out = {
+        id: sku,                 // артикул CRM (catalog-data.json), якщо є пара; інакше id товару сайту
+        siteId: it.id,
+        colorKey: it.color || null,
         qty: it.qty,
-        color: color,
+        color: colorName,
         name: name,
-        volume: p && p.volume && p.volume !== "—" ? String(p.volume) : undefined,
-        price: p ? Number(p.price) : it.price,
+        price: p ? Number(p.price) : undefined,
       };
+      if (p && p.volume && p.volume !== "—") out.volume = String(p.volume);
+      return out;
     });
-    var out = {};
-    for (var k in order) if (Object.prototype.hasOwnProperty.call(order, k)) out[k] = order[k];
-    out.items = items;
-    return out;
   }
 
-  /* ── Відправка з повтором, якщо мережа впала ───────────── */
-  function post(payload) {
+  function buildBody(order, extra) {
+    var o = {};
+    for (var k in order) if (Object.prototype.hasOwnProperty.call(order, k)) o[k] = order[k];
+    o.items = toServerItems(order.items);
+    var body = { order: o };
+    var sh = order.shipping || {};
+    if (np.cityRef && sh.city === np.cityName) {
+      body.np = { cityRef: np.cityRef };
+      if (sh.method !== "np-courier" && np.warehouseRef && sh.locker === np.warehouseText) {
+        body.np.warehouseRef = np.warehouseRef;
+        body.np.warehouseNumber = String(np.warehouseNumber || "");
+        body.np.warehouseText = np.warehouseText;
+      }
+    }
+    if (extra && extra.website) body.website = String(extra.website).slice(0, 200);
+    return body;
+  }
+
+  function submit(order, extra) {
+    if (!BASE) return Promise.reject(new Error("Приймання замовлень на сайті тимчасово не працює."));
+    var body = buildBody(order, extra);
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 20000) : null;
+    var done = function () { if (timer) clearTimeout(timer); };
     return fetch(BASE + "/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      keepalive: true,
+      body: JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined,
     }).then(function (r) {
-      if (r.status >= 500) throw new Error("HTTP " + r.status);
-      return r.json().catch(function () { return {}; });
+      done();
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (r.ok && data && data.ok !== false) return { number: data.number || null, duplicate: !!data.duplicate };
+        var msg;
+        if (r.status === 429) msg = "Забагато спроб за хвилину. Зачекайте трохи й спробуйте ще раз.";
+        else if (r.status >= 500) msg = "Сервер магазину тимчасово не відповідає.";
+        else msg = (data && data.error) || "Сервер не прийняв замовлення (код " + r.status + ").";
+        throw new Error(msg);
+      });
+    }, function () {
+      done();
+      throw new Error("Немає зв'язку із сервером магазину. Перевірте інтернет.");
     });
   }
-  function markSent(id) {
-    var sent = readJson(SENT_KEY, []);
-    if (sent.indexOf(id) < 0) sent.unshift(id);
-    writeJson(SENT_KEY, sent.slice(0, 50));
-  }
-  function queue(payload) {
-    var p = readJson(PENDING_KEY, []).filter(function (x) { return x.order.id !== payload.order.id; });
-    p.push(payload);
-    writeJson(PENDING_KEY, p.slice(-10));
-  }
-  function unqueue(id) {
-    writeJson(PENDING_KEY, readJson(PENDING_KEY, []).filter(function (x) { return x.order.id !== id; }));
-  }
-  function send(payload) {
-    return post(payload).then(function (res) {
-      unqueue(payload.order.id);
-      markSent(payload.order.id);
-      if (res && res.number) {
-        try { origSet.call(sessionStorage, "stanley_hub_last_number", res.number); } catch (e) {}
-      }
-    }).catch(function () { queue(payload); });
-  }
 
-  function onOrder(order) {
-    if (!order || !order.id) return;
-    if (readJson(SENT_KEY, []).indexOf(order.id) >= 0) return;
-    var created = Date.parse(order.createdAt || "");
-    if (created && Date.now() - created > MAX_AGE_MS) return;
-    var sameCity = np.cityName && order.shipping && order.shipping.city === np.cityName;
-    var payload = { order: enrich(order) };
-    if (sameCity) {
-      payload.np = { cityRef: np.cityRef };
-      if (np.warehouseRef && order.shipping.locker === np.warehouseText) {
-        payload.np.warehouseRef = np.warehouseRef;
-        payload.np.warehouseNumber = np.warehouseNumber;
-        payload.np.warehouseText = np.warehouseText;
-      }
-    }
-    send(payload);
-  }
-
-  Storage.prototype.setItem = function (key, value) {
-    var ret = origSet.apply(this, arguments);
-    if (this === window.localStorage && key === "dua_orders") {
-      try {
-        var arr = JSON.parse(value);
-        if (Array.isArray(arr) && arr.length) setTimeout(function () { onOrder(arr[0]); }, 0);
-      } catch (e) {}
-    }
-    return ret;
-  };
-
-  // Дослати те, що не пішло минулого разу.
-  readJson(PENDING_KEY, []).forEach(function (p) { send(p); });
+  window.StanleyOrders = { enabled: !!BASE, submit: submit, buildBody: buildBody };
+  if (!BASE) return;
 
   /* ── Автопідбір міста та відділення НП ──────────────────── */
   var css = document.createElement("style");
@@ -131,7 +103,7 @@
     ".np-list{position:absolute;left:0;right:0;top:100%;z-index:50;margin:4px 0 0;padding:4px;list-style:none;" +
     "background:#fff;border:1px solid rgba(0,0,0,.12);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);" +
     "max-height:280px;overflow-y:auto;color:#1d1b18;font-size:14px}" +
-    ".np-list li{padding:8px 10px;border-radius:8px;cursor:pointer;line-height:1.3}" +
+    ".np-list li{padding:10px 12px;border-radius:8px;cursor:pointer;line-height:1.3}" +
     ".np-list li:hover,.np-list li.is-active{background:#f2efe9}" +
     ".np-list small{display:block;color:#7a746c;font-size:12px}" +
     ".np-list .np-empty{cursor:default;color:#7a746c}";
@@ -140,10 +112,13 @@
   function shippingMethod() { return (window._co && window._co.shipping) || "np-branch"; }
   function setValue(input, v) {
     input.value = v;
-    input.dispatchEvent(new Event("input", { bubbles: true })); // shop.html зберігає значення через input-подію
+    input.dispatchEvent(new Event("input", { bubbles: true })); // index.html зберігає значення через input-подію
   }
   function getJson(path) {
-    return fetch(BASE + path).then(function (r) { return r.json(); });
+    return fetch(BASE + path).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
   }
 
   function attachDropdown(input, fetcher, onPick) {
@@ -154,6 +129,7 @@
     wrap.classList.add("np-wrap");
     var list = document.createElement("ul");
     list.className = "np-list";
+    list.setAttribute("role", "listbox");
     list.hidden = true;
     wrap.appendChild(list);
     var items = [];
@@ -166,6 +142,7 @@
       list.innerHTML = "";
       items.forEach(function (it, i) {
         var li = document.createElement("li");
+        li.setAttribute("role", "option");
         if (it.empty) li.className = "np-empty";
         else if (i === active) li.className = "is-active";
         li.textContent = it.label;
@@ -190,7 +167,11 @@
         items = res;
         active = -1;
         render();
-      }).catch(function () { items = []; render(); });
+      }).catch(function () {
+        if (my !== seq) return;
+        items = []; // сервер недоступний — поле лишається звичайним текстом
+        render();
+      });
     }
     input.addEventListener("input", function (e) {
       if (!e.isTrusted) return; // наше власне setValue

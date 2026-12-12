@@ -2835,6 +2835,13 @@ body.scroll-lock { overflow: hidden; }
 <!-- Premium Patch v5 — account isolation, empty state, auth UI polish -->
 <link rel="stylesheet" href="premium-patch-v5.css">
 
+<!-- Site fixes — checkout (server orders), mobile layout, stock badges. Loads last. -->
+<link rel="stylesheet" href="site-fixes.css">
+
+<!-- Site config (API base, brand name, contacts) + CRM ↔ site product map. Before the app. -->
+<script src="site-config.js"></script>
+<script src="catalog-map.js"></script>
+
 <!-- Security: Permissions-Policy (deny browser features we don't need) -->
 <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=(), payment=(self), usb=(), magnetometer=(), accelerometer=(), gyroscope=()">
 
@@ -3139,6 +3146,14 @@ const I18N = {
     pay_apple: "Apple Pay", pay_apple_sub: "Touch / Face ID",
     pay_google: "Google Pay", pay_google_sub: "Картки з Google акаунту",
     pay_cod: "Накладений платіж", pay_cod_sub: "Оплата при отриманні · комісія НП ~20 ₴",
+    pay_cod_note: "Для накладеного платежу потрібна передоплата 200 ₴ на картку — реквізити надішле менеджер. Решту сплачуєте на пошті.",
+    pay_card: "Оплата на картку", pay_card_sub: "Повна передоплата на картку — реквізити надішле менеджер після підтвердження замовлення.",
+    order_sending: "Надсилаємо замовлення…",
+    order_err_title: "Не вдалося надіслати замовлення",
+    order_err_help: "Спробуйте ще раз або напишіть нам — оформимо вручну:",
+    conf_number: "Номер замовлення",
+    conf_pay_cod: "Менеджер напише вам для підтвердження й надішле реквізити для передоплати 200 ₴.",
+    conf_pay_card: "Менеджер напише вам для підтвердження й надішле реквізити для оплати.",
     terms_label: "Я приймаю <a href=\"#terms\">правила магазину</a> та <a href=\"#privacy\">політику конфіденційності</a>.",
     place_order: "Замовити · {total}", processing: "Обробка платежу…",
     fill_all: "Заповніть усі поля",
@@ -3149,11 +3164,11 @@ const I18N = {
     secure_payment: "🔒 Безпечна оплата · 256-bit SSL",
     your_order: "Ваше замовлення", items_n: "{n} товарів",
     conf_title: "Дякуємо, {name}!",
-    conf_sub: "Замовлення прийнято. Підтвердження надіслали на <strong>{email}</strong>.",
+    conf_sub: "Замовлення прийнято. Скоро з вами звʼяжеться менеджер.",
     conf_what_next: "Що далі",
-    conf_step_1: "Перевіряємо оплату — близько 5 хвилин",
+    conf_step_1: "Менеджер підтверджує замовлення",
     conf_step_2: "Готуємо до відправки протягом дня",
-    conf_step_3: "Надсилаємо ТТН Нової Пошти на e-mail і SMS",
+    conf_step_3: "Надсилаємо номер ТТН Нової Пошти",
     conf_step_4: "Посилка прибуває за 2–3 дні",
     conf_delivery: "Доставка", conf_order: "Замовлення",
     conf_my_orders: "Мої замовлення", conf_continue: "Продовжити покупки", conf_tg_support: "Підтримка в Telegram",
@@ -3443,6 +3458,14 @@ I18N.pl = Object.assign({}, I18N.uk, {
   pay_apple: "Apple Pay", pay_apple_sub: "Touch / Face ID",
   pay_google: "Google Pay", pay_google_sub: "Karty z konta Google",
   pay_cod: "Pobranie", pay_cod_sub: "Płatność przy odbiorze · prowizja NP ~20 ₴",
+  pay_cod_note: "Przy pobraniu wymagana jest przedpłata 200 ₴ na kartę — dane przyśle menedżer. Resztę płacisz na poczcie.",
+  pay_card: "Przelew na kartę", pay_card_sub: "Pełna przedpłata na kartę — dane przyśle menedżer po potwierdzeniu zamówienia.",
+  order_sending: "Wysyłamy zamówienie…",
+  order_err_title: "Nie udało się wysłać zamówienia",
+  order_err_help: "Spróbuj ponownie albo napisz do nas — przyjmiemy zamówienie ręcznie:",
+  conf_number: "Numer zamówienia",
+  conf_pay_cod: "Menedżer napisze, aby potwierdzić zamówienie i przesłać dane do przedpłaty 200 ₴.",
+  conf_pay_card: "Menedżer napisze, aby potwierdzić zamówienie i przesłać dane do płatności.",
   terms_label: "Akceptuję <a href=\"#terms\">regulamin sklepu</a> oraz <a href=\"#privacy\">politykę prywatności</a>.",
   place_order: "Zamów · {total}", processing: "Przetwarzanie płatności…",
   fill_all: "Uzupełnij wszystkie pola",
@@ -3453,11 +3476,11 @@ I18N.pl = Object.assign({}, I18N.uk, {
   secure_payment: "🔒 Bezpieczna płatność · 256-bit SSL",
   your_order: "Twoje zamówienie", items_n: "{n} produktów",
   conf_title: "Dziękujemy, {name}!",
-  conf_sub: "Zamówienie zostało przyjęte. Potwierdzenie wysłaliśmy na <strong>{email}</strong>.",
+  conf_sub: "Zamówienie zostało przyjęte. Wkrótce skontaktuje się z Tobą menedżer.",
   conf_what_next: "Co dalej",
-  conf_step_1: "Sprawdzamy płatność — około 5 minut",
+  conf_step_1: "Menedżer potwierdza zamówienie",
   conf_step_2: "Pakujemy i wysyłamy w ciągu dnia",
-  conf_step_3: "Wysyłamy numer TTN Nowej Poczty na e-mail i SMS",
+  conf_step_3: "Wysyłamy numer TTN Nowej Poczty",
   conf_step_4: "Paczka dociera w 2–3 dni",
   conf_delivery: "Dostawa", conf_order: "Zamówienie",
   conf_my_orders: "Moje zamówienia", conf_continue: "Kontynuuj zakupy", conf_tg_support: "Wsparcie w Telegramie",
@@ -3747,6 +3770,14 @@ I18N.en = Object.assign({}, I18N.uk, {
   pay_apple: "Apple Pay", pay_apple_sub: "Touch / Face ID",
   pay_google: "Google Pay", pay_google_sub: "Cards from Google account",
   pay_cod: "Cash on delivery", pay_cod_sub: "Pay on receipt · NP fee ~20 ₴",
+  pay_cod_note: "Cash on delivery needs a 200 ₴ prepayment to a card — the manager will send the details. The rest is paid at the post office.",
+  pay_card: "Card transfer", pay_card_sub: "Full prepayment to a card — the manager sends the details after confirming the order.",
+  order_sending: "Sending your order…",
+  order_err_title: "We could not send your order",
+  order_err_help: "Please try again or message us — we will take the order manually:",
+  conf_number: "Order number",
+  conf_pay_cod: "The manager will message you to confirm the order and send details for the 200 ₴ prepayment.",
+  conf_pay_card: "The manager will message you to confirm the order and send payment details.",
   terms_label: "I accept the <a href=\"#terms\">store terms</a> and <a href=\"#privacy\">privacy policy</a>.",
   place_order: "Place order · {total}", processing: "Processing payment…",
   fill_all: "Fill in all fields",
@@ -3757,11 +3788,11 @@ I18N.en = Object.assign({}, I18N.uk, {
   secure_payment: "🔒 Secure payment · 256-bit SSL",
   your_order: "Your order", items_n: "{n} items",
   conf_title: "Thanks, {name}!",
-  conf_sub: "Order received. Confirmation sent to <strong>{email}</strong>.",
+  conf_sub: "Order received. Our manager will contact you shortly.",
   conf_what_next: "What's next",
-  conf_step_1: "We verify the payment — about 5 minutes",
+  conf_step_1: "The manager confirms your order",
   conf_step_2: "We pack and ship within the day",
-  conf_step_3: "Nova Poshta tracking number sent to email and SMS",
+  conf_step_3: "We send the Nova Poshta tracking number",
   conf_step_4: "Package arrives in 2–3 days",
   conf_delivery: "Delivery", conf_order: "Order",
   conf_my_orders: "My orders", conf_continue: "Continue shopping", conf_tg_support: "Telegram support",
@@ -5164,11 +5195,8 @@ function renderFooter() {
           '<span style="font-size: 11px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-right: 4px;">' + esc(t('footer_pay_label')) + '</span>' +
           '<span class="pay-badge pay-badge--privat">Privat24</span>' +
           '<span class="pay-badge pay-badge--mono">mono</span>' +
-          '<span class="pay-badge pay-badge--liqpay">LiqPay</span>' +
           '<span class="pay-badge pay-badge--visa">VISA</span>' +
           '<span class="pay-badge pay-badge--mc">MC</span>' +
-          '<span class="pay-badge"> Pay</span>' +
-          '<span class="pay-badge">G Pay</span>' +
           '<span style="font-size: 11px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 4px 0 12px;">' + esc(t('footer_ship_label')) + '</span>' +
           '<span class="pay-badge pay-badge--np">Нова Пошта</span>' +
         '</div>' +
@@ -6304,7 +6332,7 @@ function viewCheckout() {
     city: stored.city || "",
     locker: stored.locker || "",
     shipping: "np-branch",
-    payment: "privat24",
+    payment: stored.payment === "card" ? "card" : "cod",
   };
   window._co = f;
 
@@ -6312,7 +6340,7 @@ function viewCheckout() {
   const disc = Cart.discount();
   const subAfter = sub - disc;
   const initShip = subAfter >= BRAND.freeShippingFrom ? 0 : 80;
-  const initTotal = subAfter + initShip;
+  const initTotal = subAfter + initShip + (f.payment === "cod" ? 20 : 0);
 
   const lines = Cart.items.map(item => {
     const p = PRODUCTS.find(x => x.id === item.id); if (!p) return "";
@@ -6397,57 +6425,21 @@ function viewCheckout() {
 
         '<div class="cs">' +
           '<h2><span class="num">4</span>' + esc(t('cs_payment')) + '</h2>' +
-          '<label class="choice checked" data-payment="privat24">' +
-            '<span class="choice__radio"></span>' +
-            '<div class="choice__main">' +
-              '<div class="choice__title"><span class="choice__logo choice__logo--privat">P24</span> ' + esc(t('pay_privat24')) + '</div>' +
-              '<div class="choice__sub">' + esc(t('pay_privat24_sub')) + '</div>' +
-            '</div>' +
-          '</label>' +
-          '<label class="choice" data-payment="mono">' +
-            '<span class="choice__radio"></span>' +
-            '<div class="choice__main">' +
-              '<div class="choice__title"><span class="choice__logo choice__logo--mono">mono</span> ' + esc(t('pay_mono')) + '</div>' +
-              '<div class="choice__sub">' + esc(t('pay_mono_sub')) + '</div>' +
-            '</div>' +
-          '</label>' +
-          '<label class="choice" data-payment="liqpay">' +
-            '<span class="choice__radio"></span>' +
-            '<div class="choice__main">' +
-              '<div class="choice__title"><span class="choice__logo choice__logo--liqpay">L</span> ' + esc(t('pay_liqpay')) + '</div>' +
-              '<div class="choice__sub">' + esc(t('pay_liqpay_sub')) + '</div>' +
-            '</div>' +
-          '</label>' +
-          '<label class="choice" data-payment="applepay">' +
-            '<span class="choice__radio"></span>' +
-            '<div class="choice__main">' +
-              '<div class="choice__title">' + esc(t('pay_apple')) + '</div>' +
-              '<div class="choice__sub">' + esc(t('pay_apple_sub')) + '</div>' +
-            '</div>' +
-          '</label>' +
-          '<label class="choice" data-payment="googlepay">' +
-            '<span class="choice__radio"></span>' +
-            '<div class="choice__main">' +
-              '<div class="choice__title">' + esc(t('pay_google')) + '</div>' +
-              '<div class="choice__sub">' + esc(t('pay_google_sub')) + '</div>' +
-            '</div>' +
-          '</label>' +
-          '<label class="choice" data-payment="cod">' +
+          '<label class="choice' + (f.payment === "cod" ? ' checked' : '') + '" data-payment="cod">' +
             '<span class="choice__radio"></span>' +
             '<div class="choice__main">' +
               '<div class="choice__title">' + esc(t('pay_cod')) + '</div>' +
               '<div class="choice__sub">' + esc(t('pay_cod_sub')) + '</div>' +
+              '<div class="choice__sub choice__note">' + esc(t('pay_cod_note')) + '</div>' +
             '</div>' +
           '</label>' +
-
-          '<div id="cardFields" style="margin-top: 14px; display: none;">' +
-            fld("cardNumber", esc(t('field_card_number')), "text", { inputmode: "numeric", placeholder: "1234 5678 9012 3456", autocomplete: "cc-number" }) +
-            '<div class="grid-2" style="margin-top: 12px;">' +
-              fld("cardExpiry", esc(t('field_card_expiry')), "text", { placeholder: "MM/РР", inputmode: "numeric", autocomplete: "cc-exp" }) +
-              fld("cardCvv", esc(t('field_card_cvv')), "text", { placeholder: "123", inputmode: "numeric", autocomplete: "cc-csc" }) +
+          '<label class="choice' + (f.payment === "card" ? ' checked' : '') + '" data-payment="card">' +
+            '<span class="choice__radio"></span>' +
+            '<div class="choice__main">' +
+              '<div class="choice__title">' + esc(t('pay_card')) + '</div>' +
+              '<div class="choice__sub">' + esc(t('pay_card_sub')) + '</div>' +
             '</div>' +
-            '<div style="margin-top: 12px;">' + fld("cardName", esc(t('field_card_name')), "text", { autocomplete: "cc-name" }) + '</div>' +
-          '</div>' +
+          '</label>' +
         '</div>' +
 
         '<div class="cs">' +
@@ -6456,6 +6448,8 @@ function viewCheckout() {
             '<span class="checkbox__mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg></span>' +
             '<span>' + t('terms_label') + '<span class="req">*</span></span>' +
           '</label>' +
+          '<input type="text" id="f-website" name="website" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true"/>' +
+          '<div id="orderError" class="order-error" role="alert" hidden></div>' +
           '<button type="button" id="placeOrder" class="btn btn-primary btn-lg btn-block" style="margin-top: 16px;">' +
             t('place_order', { total: fmt(initTotal) }) +
           '</button>' +
@@ -6510,6 +6504,9 @@ function viewConfirmation() {
   };
   const shipLbl = (shipLabels[order.shipping.method] || {})[LANG] || (shipLabels[order.shipping.method] || {}).uk || order.shipping.method;
 
+  /* Номер із CRM (сервер повертає його на POST /api/orders); старі замовлення — локальний id. */
+  const orderNo = order.number ? "№ " + order.number : order.id;
+
   /* Telegram support handle — optional, ONLY a manual button (no auto-open). */
   const tgUser = (BRAND.telegram || "").replace(/^@/, "");
 
@@ -6525,14 +6522,15 @@ function viewConfirmation() {
           '</svg>' +
         '</div>' +
         '<h1 class="success-hero__title">' + t('conf_title', { name: esc(order.shipping.firstName) }) + '</h1>' +
-        '<p class="success-hero__sub">' + t('conf_sub', { email: esc(order.contact.email) }) + '</p>' +
+        '<p class="success-hero__sub">' + esc(t('conf_sub')) + '</p>' +
         '<div class="success-hero__id">' +
-          '<span class="success-hero__id-label">' + esc(t('conf_order')) + '</span>' +
-          '<code class="success-hero__id-code">' + esc(order.id) + '</code>' +
-          '<button type="button" class="success-hero__copy" data-copy-order-id="' + esc(order.id) + '" aria-label="Copy order id">' +
+          '<span class="success-hero__id-label">' + esc(order.number ? t('conf_number') : t('conf_order')) + '</span>' +
+          '<code class="success-hero__id-code">' + esc(orderNo) + '</code>' +
+          '<button type="button" class="success-hero__copy" data-copy-order-id="' + esc(orderNo) + '" aria-label="Copy order number">' +
             '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
           '</button>' +
         '</div>' +
+        '<p class="success-hero__pay">' + esc(order.payment === "cod" ? t('conf_pay_cod') : t('conf_pay_card')) + '</p>' +
       '</header>' +
 
       /* DELIVERY + SUMMARY — two-card layout on desktop, stacked on mobile */
@@ -7321,12 +7319,15 @@ function bindCheckout() {
     recalc();
   }));
 
-  // Payment radios — only LiqPay shows the card form (Privat24/Mono/Apple/Google/COD redirect externally)
+  // Payment radios: накладений платіж або оплата на картку (реквізити надсилає менеджер)
   $$("[data-payment]").forEach(c => c.addEventListener("click", () => {
     f.payment = c.dataset.payment;
     $$("[data-payment]").forEach(x => x.classList.toggle("checked", x === c));
-    const card = $("#cardFields");
-    if (card) card.style.display = f.payment === "liqpay" ? "block" : "none";
+    try {
+      const stored = JSON.parse(localStorage.getItem("dua_checkout") || "{}");
+      stored.payment = f.payment;
+      localStorage.setItem("dua_checkout", JSON.stringify(stored));
+    } catch(e) {}
     recalc();
   }));
 
@@ -7371,30 +7372,12 @@ function bindCheckout() {
     f.phone = v;
   });
 
-  // Card number formatting
-  const cardN = $("#f-cardNumber");
-  if (cardN) cardN.addEventListener("input", () => {
-    let v = cardN.value.replace(/\D/g, "").slice(0, 19);
-    cardN.value = v.replace(/(\d{4})(?=\d)/g, "$1 ");
-  });
-  // Card expiry MM/YY
-  const cardE = $("#f-cardExpiry");
-  if (cardE) cardE.addEventListener("input", () => {
-    let v = cardE.value.replace(/\D/g, "").slice(0, 4);
-    if (v.length > 2) v = v.slice(0, 2) + "/" + v.slice(2);
-    cardE.value = v;
-  });
-  // CVV
-  const cardC = $("#f-cardCvv");
-  if (cardC) cardC.addEventListener("input", () => {
-    cardC.value = cardC.value.replace(/\D/g, "").slice(0, 4);
-  });
-
   // Terms checkbox
   let termsOk = false;
   const termsCh = $("#termsCh");
   if (termsCh) termsCh.addEventListener("click", e => {
     if (e.target.tagName === "A") return;
+    e.preventDefault(); // <label> містить <input>: без цього клік рахується двічі
     termsOk = !termsOk;
     termsCh.classList.toggle("checked", termsOk);
     const cb = $("#termsBox"); if (cb) cb.checked = termsOk;
@@ -7425,6 +7408,7 @@ function clearErrors() {
 
 function placeOrder(f, recalc, isTermsOk) {
   clearErrors();
+  hideOrderError();
   let bad = false;
 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || "")) { showError("email", t('err_email')); bad = true; }
@@ -7436,17 +7420,6 @@ function placeOrder(f, recalc, isTermsOk) {
   if (!(f.city || "").trim()) { showError("city", t('err_required')); bad = true; }
   if (!(f.locker || "").trim()) { showError("locker", t('err_required')); bad = true; }
 
-  // Card validation only for LiqPay (Privat24 / Mono / Apple / Google / COD redirect to external)
-  if (f.payment === "liqpay") {
-    const cn = ($("#f-cardNumber") ? $("#f-cardNumber").value : "").replace(/\D/g, "");
-    if (cn.length < 13 || cn.length > 19) { showError("cardNumber", t('err_card')); bad = true; }
-    const cx = $("#f-cardExpiry") ? $("#f-cardExpiry").value : "";
-    if (!/^\d{2}\/\d{2}$/.test(cx)) { showError("cardExpiry", t('err_expiry')); bad = true; }
-    const cc = ($("#f-cardCvv") ? $("#f-cardCvv").value : "").replace(/\D/g, "");
-    if (cc.length < 3 || cc.length > 4) { showError("cardCvv", t('err_cvv')); bad = true; }
-    if (!($("#f-cardName") ? $("#f-cardName").value.trim() : "")) { showError("cardName", t('err_required')); bad = true; }
-  }
-
   if (!isTermsOk()) {
     const tch = $("#termsCh"); if (tch) tch.classList.add("shake");
     setTimeout(() => { const t2 = $("#termsCh"); if (t2) t2.classList.remove("shake"); }, 500);
@@ -7457,56 +7430,78 @@ function placeOrder(f, recalc, isTermsOk) {
   if (bad) return;
 
   const po = $("#placeOrder");
-  if (po) { po.disabled = true; po.textContent = t('processing'); }
+  if (po) { po.disabled = true; po.setAttribute("aria-busy", "true"); po.textContent = t('order_sending'); }
 
-  setTimeout(() => {
-    const sub = Cart.subtotal();
-    const disc = Cart.discount();
-    const subAfter = sub - disc;
-    let ship = 0;
-    if (f.shipping === "np-courier") ship = 120;
-    else if (f.shipping === "ukrposhta") ship = 50;
-    else if (f.shipping === "np-locker") ship = subAfter >= BRAND.freeShippingFrom ? 0 : 80;
-    else if (f.shipping === "np-branch") ship = subAfter >= BRAND.freeShippingFrom ? 0 : 80;
-    const codFee = f.payment === "cod" ? 20 : 0;
-    const total = +(subAfter + ship + codFee).toFixed(2);
+  const sub = Cart.subtotal();
+  const disc = Cart.discount();
+  const subAfter = sub - disc;
+  let ship = 0;
+  if (f.shipping === "np-courier") ship = 120;
+  else if (f.shipping === "np-locker") ship = subAfter >= BRAND.freeShippingFrom ? 0 : 80;
+  else if (f.shipping === "np-branch") ship = subAfter >= BRAND.freeShippingFrom ? 0 : 80;
+  const codFee = f.payment === "cod" ? 20 : 0;
+  const total = +(subAfter + ship + codFee).toFixed(2);
 
-    const order = {
-      id: "DUA-" + Date.now().toString(36).toUpperCase(),
-      createdAt: new Date().toISOString(),
-      items: Cart.items.slice(),
-      contact: { email: f.email, phone: f.phone },
-      shipping: { method: f.shipping, firstName: f.firstName, lastName: f.lastName, city: f.city, locker: f.locker },
-      payment: f.payment,
-      subtotal: sub, discount: disc, shippingCost: ship, codFee: codFee, total: total,
-      lang: LANG,
-    };
+  // Один id на спробу оформлення: повторне натискання після помилки не створить дубль (сервер ідемпотентний).
+  if (!f._orderId) f._orderId = "DUA-" + Date.now().toString(36).toUpperCase();
+  const order = {
+    id: f._orderId,
+    createdAt: new Date().toISOString(),
+    items: Cart.items.slice(),
+    contact: { email: f.email, phone: f.phone },
+    shipping: { method: f.shipping, firstName: (f.firstName || "").trim(), lastName: (f.lastName || "").trim(), city: (f.city || "").trim(), locker: (f.locker || "").trim() },
+    payment: f.payment === "card" ? "card" : "cod",
+    subtotal: sub, discount: disc, shippingCost: ship, codFee: codFee, total: total,
+    lang: LANG,
+  };
+  const hp = $("#f-website");
 
+  const api = window.StanleyOrders;
+  const send = api ? api.submit(order, { website: hp ? hp.value : "" }) : Promise.reject(new Error(""));
+  send.then(res => {
+    order.number = res && res.number ? res.number : null;
     try { localStorage.setItem("dua_last_order", JSON.stringify(order)); } catch(e) {}
     try {
       const all = JSON.parse(localStorage.getItem("dua_orders") || "[]");
       all.unshift(order);
       localStorage.setItem("dua_orders", JSON.stringify(all));
     } catch(e) {}
-
-    // Order is silently forwarded to Telegram via premium-patch.js
-    // (sendOrderDirectToBot using sendMediaGroup + sendMessage Bot API).
-    // No more window.open("https://t.me/...?text=...") — that was a legacy
-    // no-backend hack that broke trust by opening a Telegram popup.
-    // The Storage.setItem hook on "dua_orders" handles dispatch automatically.
-
+    if (window.StanleyTrack) window.StanleyTrack.send("order_sent");
+    f._orderId = null;
     Cart.clear();
     location.hash = "confirmation";
-  }, 900);
+  }, err => {
+    showOrderError(err && err.message);
+    const btn = $("#placeOrder");
+    if (btn) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.classList.remove("is-processing");
+      btn.dataset.v4Submitting = "";
+    }
+    recalc();
+  });
 }
 
-/* ===== Silent Telegram dispatch is in premium-patch.js — DO NOT call window.open() here.
-   This function is kept as a no-op shim for backwards compatibility with any external
-   code that may still reference it. The real dispatch happens via the Storage.setItem
-   hook on "dua_orders" → dispatchOrderToTelegram() → sendOrderDirectToBot(). */
-function sendOrderToTelegram(order) {
-  /* intentionally empty — see premium-patch.js sendOrderDirectToBot() */
-  return false;
+/* Помилка відправки замовлення: зрозумілий текст + запасні контакти. */
+function showOrderError(message) {
+  const box = $("#orderError"); if (!box) return;
+  const sb = window.SITE_BRAND || {};
+  const tg = sb.telegramBot || "StanSmayBot";
+  const ig = sb.instagram || BRAND.instagram;
+  box.innerHTML =
+    '<strong>' + esc(t('order_err_title')) + '</strong>' +
+    (message ? '<p>' + esc(message) + '</p>' : '') +
+    '<p>' + esc(t('order_err_help')) + '</p>' +
+    '<div class="order-error__links">' +
+      '<a href="https://t.me/' + encodeURIComponent(tg) + '" target="_blank" rel="noopener">Telegram @' + esc(tg) + '</a>' +
+      '<a href="https://www.instagram.com/' + encodeURIComponent(ig) + '/" target="_blank" rel="noopener">Instagram @' + esc(ig) + '</a>' +
+    '</div>';
+  box.hidden = false;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function hideOrderError() {
+  const box = $("#orderError"); if (box) { box.hidden = true; box.innerHTML = ""; }
 }
 
 /* ===== Sticky CTA on PDP (mobile) ===== */
@@ -7751,6 +7746,9 @@ window.addEventListener("load", setupScrollHeader);
 <script src="premium-patch-v2.js"></script>
 <script src="premium-patch-v3.js" defer></script>
 <script src="premium-patch-v4.js" defer></script>
+
+<!-- Stanley Hub: orders → POST /api/orders, Nova Poshta autocomplete -->
+<script src="order-api.js"></script>
 
 </body>
 </html>

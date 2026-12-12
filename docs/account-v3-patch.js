@@ -414,7 +414,8 @@
     };
     $$("input[id^='f-'], input[name]").forEach(function (inp) {
       var key = (inp.id || "").replace(/^f-/, "") || inp.name;
-      if (!key) return;
+      if (!key || inp.dataset.npBound || inp.dataset.acDone) return; // НП-автопідбір керує своїми полями сам
+      inp.dataset.acDone = "1";
       if (!inp.autocomplete || inp.autocomplete === "off") {
         var ac = map[key] || map[key.toLowerCase()];
         if (ac) inp.autocomplete = ac;
@@ -849,9 +850,8 @@
 
   // ==================== INIT ====================
   function reInit() {
-    rebindTerms();
-    patchPlaceOrderValidator();
-    injectCodPrepayUI();
+    // rebindTerms / patchPlaceOrderValidator / injectCodPrepayUI вимкнено:
+    // чекаут (умови, оплата, відправка на сервер) тепер повністю в index.html.
     enhanceCheckoutAutocomplete();
     enhanceAccount();
     enhanceRegister();
