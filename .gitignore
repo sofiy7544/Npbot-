@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local scratch
 *.tmp
+
+# Runtime data (generated story/post images, local secrets key)
+server/data/
