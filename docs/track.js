@@ -1,6 +1,6 @@
 /* Анонімна аналітика сайту → POST {STANLEY_API_BASE}/api/public/track
  *
- * Тіло: { event, sessionId, path, productId?, ts }
+ * Тіло: { e, sid, p?, sku? } — strict-схема сервера (SiteService.TrackSchema)
  *   event     — page_view | product_view | add_to_cart | checkout_start | order_sent
  *   sessionId — випадковий id вкладки (sessionStorage), без жодних персональних даних
  *   path      — «віртуальний» шлях розділу без параметрів: "/", "/shop", "/product", "/checkout"…
@@ -16,7 +16,7 @@
   var URL_ = BASE + "/api/public/track";
 
   /* Назви полів в одному місці — якщо сервер чекає інші, міняти тут. */
-  var F = { event: "event", sessionId: "sessionId", path: "path", productId: "productId", ts: "ts" };
+  var F = { event: "e", sessionId: "sid", path: "p", productId: "sku", ts: null }; // назви полів, як чекає сервер (SiteService.TrackSchema, strict)
 
   function sessionId() {
     var key = "stanley_sid";
@@ -66,7 +66,7 @@
       body[F.sessionId] = SID;
       body[F.path] = vpath(route().name);
       if (productId) body[F.productId] = productId;
-      body[F.ts] = Date.now();
+      if (F.ts) body[F.ts] = Date.now();
       var data = JSON.stringify(body);
       var ok = false;
       if (navigator.sendBeacon) {
