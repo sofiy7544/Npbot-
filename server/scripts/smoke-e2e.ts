@@ -23,6 +23,7 @@ import { registerHandlers } from "../src/presentation/bot/handlers.js";
 import { closePrisma } from "../src/infrastructure/persistence/prisma.js";
 import { closeRedis } from "../src/infrastructure/redis/redis.js";
 import { isMockMode } from "../src/infrastructure/nova-poshta/np-mock.js";
+import { TelegramOrderNotifier } from "../src/infrastructure/telegram/TelegramOrderNotifier.js";
 
 // ── Tiny assert harness, same ✅/❌ convention as the other test files ──
 let passed = 0;
@@ -71,17 +72,17 @@ function messageUpdate(text: string, messageId: number): Update {
   } as Update;
 }
 
-function callbackUpdate(data: string, messageId: number): Update {
+function callbackUpdate(data: string, messageId: number, chatId = CHAT_ID, userId = USER_ID): Update {
   return {
     update_id: 2,
     callback_query: {
       id: "cb-1",
       chat_instance: "ci-1",
-      from: { id: USER_ID, is_bot: false, first_name: "Софія", username: "shop_owner", language_code: "uk" },
+      from: { id: userId, is_bot: false, first_name: "Софія", username: "shop_owner", language_code: "uk" },
       message: {
         message_id: messageId,
         date: Math.floor(Date.now() / 1000),
-        chat: { id: CHAT_ID, type: "supergroup", title: "Замовлення" },
+        chat: { id: chatId, type: "supergroup", title: "Замовлення" },
         from: BOT_INFO,
         text: "preview",
       } as Message,
@@ -133,6 +134,9 @@ async function main(): Promise<void> {
     createTtn: container.createTtnUseCase,
     draftRepo: container.draftRepo,
     np: container.np,
+    createTtnForOrder: container.createTtnForOrder,
+    orderChats: [CHAT_ID],
+    adminIds: [],
   });
 
   // ── Signal 1: the order message ──────────────────────────────────
@@ -190,6 +194,59 @@ async function main(): Promise<void> {
     "resending the same message reuses the same draft (no duplicate TTN)",
     `first: ${createData}, second: ${resendCreate}`,
   );
+
+  // ── Signal 4: site order duplicated into two groups ──────────────
+  console.log("--- signal 4: site order → Telegram groups → «Створити ТТН» ---");
+  calls.length = 0;
+  const OTHER_CHAT = -1009876543210;
+  const notifier = new TelegramOrderNotifier(telegramBot.bot.api, [CHAT_ID, OTHER_CHAT], "https://hub.example.com");
+  const created = await container.orderService.create(
+    {
+      externalId: `smoke:${Date.now()}`,
+      source: "SITE",
+      firstName: "Олена",
+      lastName: "Коваль",
+      phone: "0671234567",
+      deliveryType: "NP_BRANCH",
+      cityName: "Київ",
+      warehouseText: "Відділення №7",
+      paymentType: "COD",
+      items: [{ sku: "stanley-quencher-40", name: "Quencher 40oz", color: "Ваніль", qty: 1, unitPrice: 2200 }],
+      codFee: 20,
+    },
+    "smoke",
+  );
+  assert(created.ok, "site order saved", created.ok ? "" : created.error.message);
+  if (!created.ok) return;
+  const order = created.value.order;
+  await notifier.orderCreated(order);
+  const sent = calls.filter((c) => c.method === "sendMessage");
+  assert(sent.length === 2, "order duplicated into both groups", `sendMessage × ${sent.length}`);
+  assert(sent.every((c) => String(c.payload.text).includes(order.number)), "group message carries the order number");
+  const ttnBtn = findCallbackData(sent[0]?.payload ?? {}, "order_ttn:");
+  assert(ttnBtn === `order_ttn:${order.id}`, "group message has «📦 Створити ТТН»", `got ${ttnBtn}`);
+
+  // a stranger in another chat must not create a TTN
+  calls.length = 0;
+  await telegramBot.bot.handleUpdate(callbackUpdate(`order_ttn:${order.id}`, 2001, -100111, 42));
+  const denied = calls.find((c) => c.method === "answerCallbackQuery");
+  assert(String(denied?.payload.text ?? "").includes("Немає доступу"), "button is refused outside the order chats");
+
+  calls.length = 0;
+  await telegramBot.bot.handleUpdate(callbackUpdate(`order_ttn:${order.id}`, 2002));
+  const after = await container.orderService.get(order.id);
+  assert(after?.status === "SHIPPED", "order is SHIPPED after the button", `status: ${after?.status}`);
+  const sh = after?.shipments[0];
+  assert(!!sh && /^9999/.test(sh.ttn), "mock TTN stored on the order", `ttn: ${sh?.ttn}`);
+  assert(sh?.codAmount === 2220, "COD amount = goods + COD fee (2200 + 20)", `codAmount: ${sh?.codAmount}`);
+  assert(calls.some((c) => c.method === "editMessageReplyMarkup"), "button removed from the group message");
+
+  // second press must not create a second TTN
+  calls.length = 0;
+  await telegramBot.bot.handleUpdate(callbackUpdate(`order_ttn:${order.id}`, 2002));
+  const again = await container.orderService.get(order.id);
+  assert((again?.shipments.length ?? 0) === 1, "second press does not create a second TTN");
+  assert(calls.some((c) => c.method === "sendMessage" && String(c.payload.text).includes("вже є ТТН")), "second press explains the TTN exists");
 }
 
 main()
