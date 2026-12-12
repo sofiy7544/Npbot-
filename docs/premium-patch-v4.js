@@ -77,7 +77,10 @@
 
       /* Watch for visual processing state changes */
       const obs = new MutationObserver(() => {
-        if (btn.disabled || /processing|обробка|przetwarzanie/i.test(btn.textContent || "")) {
+        /* classList.add() always rewrites the class attribute (= a new mutation),
+           so guard it — otherwise this observer re-triggers itself forever. */
+        if (btn.classList.contains("is-processing")) return;
+        if (btn.disabled || /processing|обробка|przetwarzanie|надсилаємо/i.test(btn.textContent || "")) {
           btn.classList.add("is-processing");
         }
       });
@@ -134,10 +137,11 @@
     if (!main) return;
 
     const lang = (document.documentElement.lang || "uk").toLowerCase();
+    const BRAND_NAME = (window.SITE_BRAND && window.SITE_BRAND.name) || "stanley_brand_ua";
     const labels = {
-      uk: { copy: "© Stanley Brand UA · Усі права захищено", priv: "Конфіденційність", terms: "Умови", contact: "Контакти" },
-      pl: { copy: "© Stanley Brand UA · Wszelkie prawa zastrzeżone", priv: "Prywatność", terms: "Warunki", contact: "Kontakt" },
-      en: { copy: "© Stanley Brand UA · All rights reserved", priv: "Privacy", terms: "Terms", contact: "Contact" },
+      uk: { copy: "© " + BRAND_NAME + " · Усі права захищено", priv: "Конфіденційність", terms: "Умови", contact: "Контакти" },
+      pl: { copy: "© " + BRAND_NAME + " · Wszelkie prawa zastrzeżone", priv: "Prywatność", terms: "Warunki", contact: "Kontakt" },
+      en: { copy: "© " + BRAND_NAME + " · All rights reserved", priv: "Privacy", terms: "Terms", contact: "Contact" },
     };
     const lbl = labels[lang] || labels.uk;
 
@@ -147,9 +151,9 @@
       '<div class="mini-footer__row">' +
         '<span class="mini-footer__brand">' + lbl.copy + '</span>' +
         '<nav class="mini-footer__legal">' +
-          '<a href="#docs?slug=privacy">' + lbl.priv + '</a>' +
-          '<a href="#docs?slug=terms">' + lbl.terms + '</a>' +
-          '<a href="#docs?slug=contact">' + lbl.contact + '</a>' +
+          '<a href="#privacy">' + lbl.priv + '</a>' +
+          '<a href="#terms">' + lbl.terms + '</a>' +
+          '<a href="#contact">' + lbl.contact + '</a>' +
         '</nav>' +
       '</div>';
     main.appendChild(f);

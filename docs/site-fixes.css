@@ -1,0 +1,94 @@
+/* =====================================================================
+   SITE FIXES — loads after all premium/mobile patches.
+   1) Checkout: payment notes, order error box, honeypot
+   ===================================================================== */
+
+/* ---------- 1. Checkout ---------- */
+.choice__note { margin-top: 6px; color: var(--text-muted, #6B6359); }
+.hp-field { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; border: 0 !important; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); opacity: 0; pointer-events: none; }
+.order-error {
+  margin-top: 16px; padding: 14px 16px; border-radius: 12px;
+  background: #FBEDEA; border: 1px solid rgba(160, 50, 40, .25); color: #6B231C;
+  font-size: 14px; line-height: 1.5;
+}
+.order-error[hidden] { display: none; }
+.order-error strong { display: block; font-size: 15px; margin-bottom: 4px; }
+.order-error p { margin: 4px 0; }
+.order-error__links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.order-error__links a { color: #1C3A2E; font-weight: 700; text-decoration: underline; }
+.success-hero__pay { margin: 14px auto 0; max-width: 520px; color: var(--text-soft, #4A453F); font-size: 15px; }
+
+/* ---------- 2. Stock from CRM (catalog-sync.js) ---------- */
+.pcard.is-oos .pcard__media img { opacity: .5; filter: grayscale(.35); }
+.pcard__oos {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; padding: 6px 12px; border-radius: 999px;
+  background: rgba(28, 58, 46, .92); color: #F5F0E8; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  white-space: nowrap; pointer-events: none;
+}
+.pcard__quick-add.is-oos, #addBtn.is-oos, #stickyAdd.is-oos {
+  background: #CFC8BC !important; border-color: #CFC8BC !important; color: #4A453F !important; cursor: not-allowed;
+}
+#colorRow [data-color].is-oos { opacity: .45; }
+
+/* premium-patch-v2 gives every `[data-payment] > span/div` flex:1, which stretched
+   the radio dot into a wide ellipse and left an empty column in the payment cards. */
+.cs [data-payment] > .choice__radio { flex: 0 0 18px !important; width: 18px !important; height: 18px !important; display: block !important; }
+
+/* Several views render `<div class="container" style="padding: 32px 0 …">`; the
+   inline shorthand zeroes the side gutter, so on phones the checkout title, doc
+   pages and account sat flush against the screen edge. Keep the gutter. */
+@media (max-width: 768px) {
+  main .container[style*="padding"] { padding-left: var(--gutter) !important; padding-right: var(--gutter) !important; }
+  body[data-route="checkout"] main .container[style*="padding"],
+  body[data-route="confirmation"] main .container[style*="padding"] { padding-left: 16px !important; padding-right: 16px !important; }
+}
+
+/* Footer tagline was #2A2A2A text on the dark green footer (unreadable). */
+footer p[style*="--text-soft"] { color: rgba(245, 240, 232, 0.72) !important; }
+
+/* Desktop header: «Топ продажу» wrapped onto two lines at 1024px and on
+   checkout/confirmation (premium-patch-v4 narrows every .container to 1080px
+   there, header included). Keep links on one line and tighten the gap. */
+.site-header .nav-link { white-space: nowrap; }
+@media (max-width: 1279px) { .site-header .nav-primary { gap: 20px; } }
+@media (max-width: 1199px) {
+  .site-header .nav-primary { gap: 14px; }
+  .site-header .nav-link { font-size: 12px; letter-spacing: .04em; }
+  .site-header__inner { gap: 12px; }
+}
+body[data-route="checkout"] .site-header .container,
+body[data-route="confirmation"] .site-header .container { max-width: var(--container) !important; }
+
+/* ---------- 3. Mobile layout ---------- */
+/* The bottom nav (≤900px) already has Обране / Кабінет, so the header keeps only
+   language, cart and menu there — the icon row no longer pushes the page to 409px
+   on a 390px screen, and a long brand name truncates instead of overflowing. */
+@media (max-width: 900px) {
+  .site-header a.icon-btn[href="#wishlist"],
+  .site-header a.icon-btn[href="#account"] { display: none !important; }
+  .site-header__inner > .brand-mark { flex: 1 1 auto; min-width: 0; }
+  .site-header__inner > .brand-mark .brand-mark__text {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .site-header__inner > div { flex: none; }
+
+  /* Content must clear the fixed bottom nav on every route (premium-patch-v4
+     set 0 on #checkout, so the «Замовити» button could sit under the nav). */
+  body, body[data-route] { padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important; }
+  body.has-sticky-cta-rich { padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+  html { scroll-padding-top: 76px; scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+  /* Floating Instagram button covered product text and the PDP buttons; on
+     phones Instagram is in the menu, the gallery strip and the footer. */
+  .fab-contact { display: none !important; }
+
+  /* Toasts sat on top of the bottom nav / sticky «В кошик» bar. */
+  #toast-host { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body.has-sticky-cta-rich #toast-host { bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+/* Hero: the 1fr column grew to the CTA's nowrap width (359px), so at 360px
+   the whole hero was 24px wider than the screen and clipped on the right. */
+@media (max-width: 767px) {
+  .hero__inner { grid-template-columns: minmax(0, 1fr); }
+  .hero__cta .btn { white-space: normal; text-align: center; }
+}

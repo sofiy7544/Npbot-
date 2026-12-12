@@ -269,7 +269,7 @@
           "🔢 Кількість: " + qty + "\n" +
           "💰 Ціна: " + (pdpPrice ? pdpPrice.textContent.trim() : "")
         );
-        var tg = (window.BRAND && window.BRAND.telegram) ? window.BRAND.telegram : "stanley_brand_ua";
+        var tg = (window.SITE_BRAND && window.SITE_BRAND.telegramBot) || "StanSmayBot";
         tg = tg.replace(/^@/, "").replace(/^https?:\/\/t\.me\//, "");
         window.open("https://t.me/" + tg + "?text=" + msg, "_blank");
       });
@@ -574,12 +574,12 @@
   function buildIgStrip() {
     var L = getLang();
     var labels = {
-      uk: { handle: "@stanley_brand_ua", sub: "Реальні фото клієнтів · Підпишись" },
-      pl: { handle: "@stanley_brand_ua", sub: "Prawdziwe zdjęcia klientów · Obserwuj" },
-      en: { handle: "@stanley_brand_ua", sub: "Real customer photos · Follow" }
+      uk: { handle: "@" + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua"), sub: "Реальні фото клієнтів · Підпишись" },
+      pl: { handle: "@" + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua"), sub: "Prawdziwe zdjęcia klientów · Obserwuj" },
+      en: { handle: "@" + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua"), sub: "Real customer photos · Follow" }
     };
     var l = labels[L] || labels.uk;
-    return '<a href="https://www.instagram.com/stanley_brand_ua/" target="_blank" rel="noopener" class="gallery-ig-strip">' +
+    return '<a href="https://www.instagram.com/' + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua") + '/" target="_blank" rel="noopener" class="gallery-ig-strip">' +
       '<span class="gallery-ig-strip__icon">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
           '<rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/>' +
@@ -830,9 +830,9 @@
     // Counter
     glb.querySelector(".glb__counter").textContent = (GLB_STATE.idx + 1) + " / " + GLB_STATE.items.length;
     // Caption
-    var glbCap = glb.querySelector(".glb__caption");
-    glbCap.innerHTML = '<strong>@stanley_brand_ua</strong>';
-    if (item.alt) glbCap.appendChild(document.createTextNode(' · ' + item.alt));
+    glb.querySelector(".glb__caption").innerHTML = item.alt
+      ? '<strong>@' + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua") + '</strong> · ' + item.alt
+      : '<strong>@' + ((window.SITE_BRAND && window.SITE_BRAND.instagram) || "stanley_brand_ua") + '</strong>';
     // Thumbs
     var thumbs = glb.querySelector(".glb__thumbs");
     if (thumbs.children.length !== GLB_STATE.items.length) {
