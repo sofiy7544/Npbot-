@@ -127,7 +127,8 @@ model AllowedChat {
 /// Recipient customers (de-duplicated by phone). Used for repeat-customer analytics.
 model Customer {
   id           BigInt   @id @default(autoincrement())
-  phone        String   @unique          // normalized E.164: +380XXXXXXXXX
+  phone        String?  @unique          // normalized E.164: +380XXXXXXXXX (може не бути в клієнта з Instagram)
+  email        String?
   fullName     String?
   cityName     String?
   notes        String?
@@ -136,7 +137,9 @@ model Customer {
   firstSeenAt  DateTime @default(now())
   lastOrderAt  DateTime?
 
-  shipments    Shipment[]
+  shipments     Shipment[]
+  orders        Order[]
+  conversations Conversation[]
 
   @@index([phone])
   @@index([cityName])
@@ -194,10 +197,12 @@ model Shipment {
   id                  BigInt           @id @default(autoincrement())
   draftId             BigInt?          @unique
   draft               ShipmentDraft?   @relation(fields: [draftId], references: [id])
-  userId              BigInt
-  user                User             @relation(fields: [userId], references: [id])
+  userId              BigInt?          // NULL — створено з CRM/сайту, а не з Telegram
+  user                User?            @relation(fields: [userId], references: [id])
   customerId          BigInt?
   customer            Customer?        @relation(fields: [customerId], references: [id])
+  orderId             BigInt?
+  order               Order?           @relation(fields: [orderId], references: [id])
 
   // Idempotency key (sourceChatId:sourceMessageId hash) — protects against double-creation
   idempotencyKey      String           @unique
@@ -220,6 +225,7 @@ model Shipment {
   courierAddress      String?
 
   cost                Int
+  codAmount           Int?             // накладений платіж (грн), NULL — без наложки
   weightKg            Decimal          @db.Decimal(6, 3)
   description         String
   paymentMethod       PaymentMethod
@@ -238,6 +244,7 @@ model Shipment {
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([customerId])
+  @@index([orderId])
   @@index([status, statusUpdatedAt])
   @@index([ttn])
   @@index([cityName])
@@ -456,4 +463,184 @@ model NpSyncRun {
 
   @@index([status, startedAt(sort: Desc)])
   @@index([startedAt(sort: Desc)])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// CRM: ЗАМОВЛЕННЯ ТА ДІАЛОГИ
+// ─────────────────────────────────────────────────────────────────────
+
+/// Етапи воронки замовлення. Статус посилки НП рухає SHIPPED → DELIVERED / REFUSED / RETURNED.
+enum OrderStatus {
+  NEW         // щойно надійшло, менеджер ще не підтвердив
+  CONFIRMED   // підтверджено з клієнтом, готове до відправки
+  SHIPPED     // створено ТТН, посилка в дорозі
+  DELIVERED   // клієнт забрав посилку
+  REFUSED     // клієнт відмовився / не забрав
+  RETURNED    // посилка повернулась
+  CANCELLED   // скасовано до відправки
+}
+
+/// Звідки прийшло замовлення.
+enum OrderSource {
+  SITE
+  TELEGRAM
+  INSTAGRAM
+  FACEBOOK
+  THREADS
+  MANUAL      // менеджер створив вручну в CRM
+}
+
+enum DeliveryType {
+  NP_BRANCH
+  NP_POSTOMAT
+  NP_COURIER
+}
+
+enum PaymentType {
+  COD         // накладений платіж (оплата при отриманні)
+  PREPAID     // повна передоплата (картка / рахунок)
+  ONLINE      // онлайн-оплата на сайті (Monobank тощо)
+}
+
+/// Канал переписки з клієнтом.
+enum Channel {
+  SITE
+  TELEGRAM
+  INSTAGRAM
+  FACEBOOK
+  THREADS
+}
+
+enum ConversationStatus {
+  OPEN        // потрібна відповідь
+  WAITING     // чекаємо клієнта
+  CLOSED
+}
+
+enum MessageDirection {
+  IN          // від клієнта
+  OUT         // від нас (ІІ або менеджер)
+}
+
+model Order {
+  id              BigInt        @id @default(autoincrement())
+  number          String        @unique                 // людський номер: "SB-1042"
+  externalId      String?       @unique                 // id із джерела (напр. "DUA-…" із сайту) — захист від дублів
+  source          OrderSource
+  status          OrderStatus   @default(NEW)
+
+  customerId      BigInt?
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  conversationId  BigInt?
+  conversation    Conversation? @relation(fields: [conversationId], references: [id])
+
+  // Контакт отримувача
+  firstName       String
+  lastName        String
+  phone           String                                 // E.164
+  email           String?
+
+  // Доставка
+  deliveryType    DeliveryType  @default(NP_BRANCH)
+  cityName        String
+  cityRef         String?                                // NP Ref, якщо клієнт обрав місто зі списку
+  warehouseNumber String?
+  warehouseRef    String?
+  warehouseText   String?                                // як написав клієнт / опис відділення
+  courierAddress  String?
+
+  // Оплата (усе в гривнях)
+  paymentType     PaymentType   @default(COD)
+  paymentMethod   String?                                // сирий вибір на сайті: privat24 / mono / cod …
+  subtotal        Int
+  discount        Int           @default(0)
+  shippingCost    Int           @default(0)
+  codFee          Int           @default(0)
+  total           Int
+  prepaidAmount   Int           @default(0)              // скільки вже сплачено (передоплата)
+  isPaid          Boolean       @default(false)
+
+  comment         String?       @db.Text                 // коментар клієнта
+  managerNote     String?       @db.Text
+  lang            String?
+  rawPayload      Json          @default("{}")
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  confirmedAt     DateTime?
+  shippedAt       DateTime?
+  closedAt        DateTime?
+
+  items           OrderItem[]
+  shipments       Shipment[]
+  events          OrderEvent[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([customerId])
+  @@index([phone])
+  @@index([createdAt(sort: Desc)])
+}
+
+model OrderItem {
+  id          BigInt   @id @default(autoincrement())
+  orderId     BigInt
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku         String                                     // id товару на сайті
+  name        String
+  color       String?
+  qty         Int
+  unitPrice   Int                                        // грн
+  weightKg    Decimal? @db.Decimal(6, 3)
+
+  @@index([orderId])
+  @@index([sku])
+}
+
+/// Історія замовлення: зміни статусу, нотатки, ТТН, оплата.
+model OrderEvent {
+  id        BigInt   @id @default(autoincrement())
+  orderId   BigInt
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String                                       // created | status_changed | note | ttn_created | ttn_failed | np_status | paid
+  payload   Json     @default("{}")
+  actor     String?                                      // "crm", "site", "np-sync", "ai", "telegram:<id>"
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+/// Діалог з клієнтом у будь-якому каналі. Готово під ІІ-агента (етап 2).
+model Conversation {
+  id               BigInt             @id @default(autoincrement())
+  channel          Channel
+  externalThreadId String                                // id треду/користувача в каналі (IG-scoped id, chat id …)
+  customerId       BigInt?
+  customer         Customer?          @relation(fields: [customerId], references: [id])
+  title            String?                               // ім'я / нік клієнта
+  status           ConversationStatus @default(OPEN)
+  aiEnabled        Boolean            @default(true)     // false — менеджер перехопив розмову
+  unreadCount      Int                @default(0)
+  lastMessageAt    DateTime           @default(now())
+  createdAt        DateTime           @default(now())
+
+  messages         Message[]
+  orders           Order[]
+
+  @@unique([channel, externalThreadId])
+  @@index([status, lastMessageAt(sort: Desc)])
+}
+
+model Message {
+  id             BigInt           @id @default(autoincrement())
+  conversationId BigInt
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      MessageDirection
+  author         String                                  // customer | ai | manager:<name>
+  text           String           @db.Text
+  externalId     String?                                 // id повідомлення в каналі (для дедуплікації)
+  meta           Json             @default("{}")
+  createdAt      DateTime         @default(now())
+
+  @@unique([conversationId, externalId])
+  @@index([conversationId, createdAt])
 }
