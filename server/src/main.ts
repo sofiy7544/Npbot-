@@ -34,8 +34,9 @@ async function main() {
   }, "app.starting");
 
   const container = await buildContainer();
-  // Каталог для ІІ-асистента: не блокуємо старт, якщо сайт недоступний.
-  void container.catalog.load();
+  // Каталог для ІІ-асистента: з бази (CRM → «Товари»); перший запуск — імпорт із сайту.
+  // Не блокуємо старт, якщо сайт недоступний.
+  void container.bootstrapCatalog();
 
   // ── HTTP (orders, NP lookups, CRM) ─────────────────────────
   const http = cfg.ADMIN_API_ENABLED
@@ -49,6 +50,15 @@ async function main() {
         sync: container.syncOrderStatuses,
         conversations: container.conversationService,
         incoming: container.handleIncoming,
+        admin: {
+          products: container.products,
+          settings: container.settings,
+          staff: container.staff,
+          dashboard: container.dashboard,
+          telegramChats: container.telegramChats,
+          catalog: container.catalog,
+          fetchSiteCatalog: () => container.catalog.fetchExternal(),
+        },
       })
     : null;
   if (http) await startHttpServer(http, cfg.ADMIN_API_HOST, cfg.PORT ?? cfg.ADMIN_API_PORT);
@@ -67,6 +77,7 @@ async function main() {
       adminIds: cfg.ADMIN_TG_IDS,
       customerChat: cfg.TG_CUSTOMER_CHAT ? container.handleIncoming : null,
       allowedChatIds: cfg.ALLOWED_CHAT_IDS,
+      chats: container.telegramChats,
     });
     await telegramBot.start();
   }

@@ -1,10 +1,13 @@
 /**
- * Дублює замовлення в одну або кілька Telegram-груп (ORDER_NOTIFY_CHAT_IDS).
+ * Дублює замовлення в одну або кілька Telegram-груп: ORDER_NOTIFY_CHAT_IDS + групи,
+ * увімкнені в CRM → «Налаштування» (TelegramChatService). Список читається на кожну подію,
+ * тож нова група починає отримувати замовлення одразу, без перезапуску.
  * Кожен чат — окрема спроба: збій в одній групі не заважає іншим і не ламає замовлення.
  */
 import { InlineKeyboard, type Api } from "grammy";
 import type { Order } from "@prisma/client";
 import type { ConversationRef, OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
+import type { ChatTargets } from "../../application/use-cases/admin/TelegramChatService.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("tg.notify");
@@ -70,20 +73,29 @@ export function renderNewOrder(o: OrderWithItems): string {
 }
 
 export class TelegramOrderNotifier implements OrderNotifier {
+  private readonly targets: ChatTargets;
+
   constructor(
     private readonly api: Api,
-    private readonly chatIds: readonly number[],
+    chats: readonly number[] | ChatTargets,
     private readonly crmUrl: string,
-  ) {}
+  ) {
+    if (Array.isArray(chats)) {
+      const fixed = [...(chats as readonly number[])];
+      this.targets = { orders: async () => fixed, dialogs: async () => fixed };
+    } else {
+      this.targets = chats as ChatTargets;
+    }
+  }
 
   async orderCreated(order: OrderWithItems): Promise<void> {
     const kb = new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
     if (/^https:\/\//.test(this.crmUrl)) kb.url("Відкрити в CRM", `${this.crmUrl}/crm#order-${order.id}`);
-    await this.broadcast(renderNewOrder(order), kb);
+    await this.broadcast(await this.targets.orders(), renderNewOrder(order), kb);
   }
 
   async orderUpdate(order: Order, text: string): Promise<void> {
-    await this.broadcast(`<b>${esc(order.number)}</b> · ${esc(order.lastName)} ${esc(order.firstName)}\n${text}`);
+    await this.broadcast(await this.targets.orders(), `<b>${esc(order.number)}</b> · ${esc(order.lastName)} ${esc(order.firstName)}\n${text}`);
   }
 
   async conversationAlert(conv: ConversationRef, text: string): Promise<void> {
@@ -92,12 +104,12 @@ export class TelegramOrderNotifier implements OrderNotifier {
     const kb = /^https:\/\//.test(this.crmUrl)
       ? new InlineKeyboard().url("Відкрити діалог у CRM", `${this.crmUrl}/crm#dialog-${conv.id}`)
       : undefined;
-    await this.broadcast(`${icon} <b>${esc(SOURCE_LABEL[conv.channel] ?? conv.channel)}</b> · ${who}\n${esc(text)}`, kb);
+    await this.broadcast(await this.targets.dialogs(), `${icon} <b>${esc(SOURCE_LABEL[conv.channel] ?? conv.channel)}</b> · ${who}\n${esc(text)}`, kb);
   }
 
-  private async broadcast(text: string, kb?: InlineKeyboard): Promise<void> {
+  private async broadcast(chatIds: readonly number[], text: string, kb?: InlineKeyboard): Promise<void> {
     await Promise.all(
-      this.chatIds.map(async (chatId) => {
+      chatIds.map(async (chatId) => {
         try {
           await this.api.sendMessage(chatId, text, {
             parse_mode: "HTML",

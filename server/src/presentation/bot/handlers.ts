@@ -12,6 +12,7 @@ import type { CreateTtnForOrderUseCase } from "../../application/use-cases/order
 import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
+import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 
@@ -34,6 +35,12 @@ export type Handlers = {
   customerChat?: HandleIncomingMessageUseCase | null;
   /** ALLOWED_CHAT_IDS — оператори, чиї повідомлення розбираються як замовлення. */
   allowedChatIds?: readonly number[];
+  /**
+   * Етап 3: групи зі сповіщеннями, якими керують у CRM. Бота додали в групу → група
+   * з'являється в CRM (сповіщення вимкнені, доки власник не ввімкне); /register від адміна
+   * вмикає їх одразу.
+   */
+  chats?: TelegramChatService | null;
 };
 
 const CUSTOMER_GREETING =
@@ -63,6 +70,31 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   bot.command("whoami", async (ctx) => {
     await ctx.reply(`Chat ID: <code>${ctx.chat.id}</code>\nType: ${ctx.chat.type}`, { parse_mode: "HTML" });
+  });
+
+  // /register у групі — адмін (ADMIN_TG_IDS) підключає групу до сповіщень про замовлення й діалоги.
+  bot.command("register", async (ctx) => {
+    if (!deps.chats) return;
+    if (!ctx.from || !deps.adminIds.includes(ctx.from.id)) {
+      await ctx.reply("Підключати групи може лише адміністратор магазину (ADMIN_TG_IDS). Або увімкніть групу в CRM → Налаштування.");
+      return;
+    }
+    const chat = ctx.chat;
+    const title = "title" in chat ? chat.title : [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ");
+    await deps.chats.register({ id: chat.id, title, type: chat.type }, `telegram:${ctx.from.id}`);
+    await ctx.reply("✅ Групу підключено: сюди будуть приходити нові замовлення та діалоги, що потребують відповіді. Змінити — CRM → Налаштування → Telegram-групи.");
+  });
+
+  // Бота додали / видалили з групи — оновлюємо список у CRM.
+  bot.on("my_chat_member", async (ctx) => {
+    if (!deps.chats) return;
+    const upd = ctx.myChatMember;
+    if (upd.chat.type === "private") return;
+    const present = ["member", "administrator"].includes(upd.new_chat_member.status);
+    const title = "title" in upd.chat ? upd.chat.title : null;
+    await deps.chats
+      .seen({ id: upd.chat.id, title, type: upd.chat.type }, present, `telegram:${upd.from.id}`)
+      .catch((e) => log.warn({ err: String(e) }, "tg.chat_member_failed"));
   });
 
   bot.command("test", async (ctx) => {
@@ -214,7 +246,9 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     const orderId = BigInt(ctx.match[1]);
     const chatId = ctx.chat?.id;
     const allowed =
-      deps.adminIds.includes(ctx.from.id) || (chatId !== undefined && deps.orderChats.includes(chatId));
+      deps.adminIds.includes(ctx.from.id) ||
+      (chatId !== undefined &&
+        (deps.orderChats.includes(chatId) || ((await deps.chats?.isOrderChat(chatId).catch(() => false)) ?? false)));
     if (!allowed) {
       await ctx.answerCallbackQuery({ text: "Немає доступу до створення ТТН", show_alert: true });
       return;

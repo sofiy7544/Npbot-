@@ -6,7 +6,9 @@
  *   POST /api/tg/order                   same, legacy payload of docs/premium-patch.js
  *   GET  /api/np/cities?q=               NP city autocomplete for checkout
  *   GET  /api/np/warehouses?cityRef=&type=branch|postomat&q=
- *   /api/crm/*                           CRM API (Bearer ADMIN_API_TOKEN) — see crm-routes.ts
+ *   GET  /api/catalog                    актуальні ціни/наявність із CRM → «Товари» (для сайту)
+ *   POST /api/crm/login                  вхід у CRM (власник або співробітник) → токен сесії
+ *   /api/crm/*                           CRM API (Bearer токен сесії або ADMIN_API_TOKEN) — see crm-routes.ts
  *   GET|POST /webhooks/meta              Messenger + Instagram Direct webhook — see meta-routes.ts
  *   GET  /crm                            CRM web UI (server/public/crm)
  */
@@ -30,6 +32,12 @@ import { registerCrmRoutes } from "./crm-routes.js";
 import { registerMetaWebhook } from "./meta-routes.js";
 import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
+import type { ProductService } from "../../application/use-cases/admin/ProductService.js";
+import type { SettingsService } from "../../application/use-cases/admin/SettingsService.js";
+import type { StaffService } from "../../application/use-cases/admin/StaffService.js";
+import type { DashboardService } from "../../application/use-cases/admin/DashboardService.js";
+import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
+import type { Catalog, CatalogItem } from "../../infrastructure/catalog/Catalog.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("http");
@@ -45,6 +53,17 @@ export type HttpDeps = {
   conversations: ConversationService;
   /** null — вебхук Meta приймає події, але не обробляє (не повинно траплятися в проді). */
   incoming: HandleIncomingMessageUseCase | null;
+  /** Етап 3: центр керування (товари, налаштування, співробітники, Telegram-групи, огляд). */
+  admin: {
+    products: ProductService;
+    settings: SettingsService;
+    staff: StaffService;
+    dashboard: DashboardService;
+    telegramChats: TelegramChatService;
+    catalog: Catalog;
+    /** Каталог сайту (для «Додати нові з сайту»). */
+    fetchSiteCatalog: () => Promise<CatalogItem[]>;
+  };
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -86,7 +105,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:"],
+        imgSrc: ["'self'", "data:", "https:"],
         connectSrc: ["'self'"],
       },
     },
@@ -177,6 +196,14 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       ok: true,
       items: r.value.map((w) => ({ ref: w.ref, number: w.number, name: w.description, address: w.shortAddress })),
     };
+  });
+
+  // ── Каталог для сайту: ціни й наявність, якими керують у CRM ──
+  app.get("/api/catalog", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (_req, reply) => {
+    const items = deps.admin.catalog.all
+      .filter((i) => i.status !== "hidden")
+      .map((i) => ({ id: i.sku, name: i.name, price: i.price, compareAt: i.oldPrice ?? null, inStock: i.inStock, color: i.color, volume: i.volume }));
+    return reply.header("cache-control", "public, max-age=60").send({ ok: true, source: deps.admin.catalog.loadedFrom, items });
   });
 
   // ── CRM ────────────────────────────────────────────────────

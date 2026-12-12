@@ -37,6 +37,8 @@ export type AgentDeps = {
   orders: OrderService;
   conversations: ConversationService;
   notifier: OrderNotifier;
+  /** Додаткові інструкції власника з CRM → «Налаштування» (акції, тон). Порожньо — нічого. */
+  instructions?: () => Promise<string>;
 };
 
 export type AgentOutcome =
@@ -247,6 +249,13 @@ export class SalesAgent {
       { type: "text" as const, text: `${ROLE_PROMPT}\n\nПравила магазину:\n${shopRulesText()}` },
       { type: "text" as const, text: catalogPrompt(this.d.catalog.all), cache_control: { type: "ephemeral" as const } },
     ];
+    const extra = (await this.d.instructions?.().catch(() => ""))?.trim();
+    if (extra) {
+      system.push({
+        type: "text" as const,
+        text: `Додаткові вказівки власника магазину (виконуй, якщо не суперечать правилам вище):\n${extra}`,
+      } as (typeof system)[number]);
+    }
 
     for (let i = 0; i < this.d.maxIterations; i++) {
       let res: Beta;

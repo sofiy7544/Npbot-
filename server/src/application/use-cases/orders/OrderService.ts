@@ -323,4 +323,23 @@ export class OrderService {
       include: { _count: { select: { orders: true } } },
     });
   }
+
+  /** Картка клієнта: дані + усі замовлення + діалоги. */
+  customer(id: bigint) {
+    return this.prisma.customer.findUnique({
+      where: { id },
+      include: {
+        orders: {
+          orderBy: { createdAt: "desc" },
+          take: 100,
+          select: { id: true, number: true, status: true, total: true, source: true, createdAt: true, isPaid: true },
+        },
+        conversations: {
+          orderBy: { lastMessageAt: "desc" },
+          take: 20,
+          select: { id: true, channel: true, title: true, status: true, lastMessageAt: true },
+        },
+      },
+    });
+  }
 }

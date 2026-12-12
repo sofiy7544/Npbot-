@@ -644,3 +644,73 @@ model Message {
   @@unique([conversationId, externalId])
   @@index([conversationId, createdAt])
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// ЕТАП 3: ЦЕНТР КЕРУВАННЯ (товари, Telegram-групи, налаштування, співробітники)
+// ─────────────────────────────────────────────────────────────────────
+
+/// Товар магазину. Джерело правди для цін ІІ-асистента та ручних замовлень.
+/// Першим запуском заповнюється з каталогу сайту (docs/catalog-data.json).
+model Product {
+  id         BigInt   @id @default(autoincrement())
+  sku        String   @unique                       // id товару на сайті
+  name       String
+  model      String   @default("")
+  volume     String   @default("")
+  color      String?
+  category   String   @default("")
+  price      Int                                    // грн
+  oldPrice   Int?                                   // закреслена ціна (акція)
+  inStock    Boolean  @default(true)
+  stockQty   Int?                                   // залишок, якщо ведеться облік; NULL — не ведеться
+  isActive   Boolean  @default(true)                // false — прихований (ІІ не пропонує, в ручне замовлення не додається)
+  imageUrl   String?
+  desc       String   @default("") @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive, inStock])
+  @@index([category])
+}
+
+/// Telegram-група/чат, куди бот дублює замовлення та сповіщення про діалоги.
+/// Додається автоматично, коли бота додають у групу, або вручну в CRM.
+model TelegramChat {
+  id            BigInt   @id @default(autoincrement())
+  chatId        BigInt   @unique
+  title         String?
+  type          String   @default("group")          // private | group | supergroup | channel
+  notifyOrders  Boolean  @default(false)            // нові замовлення + кнопка «Створити ТТН»
+  notifyDialogs Boolean  @default(false)            // діалоги, що потребують людини
+  isActive      Boolean  @default(true)             // false — бота видалили з групи
+  addedBy       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+/// Налаштування, які власник змінює з CRM без перезапуску сервера.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+enum StaffRole {
+  OWNER       // усе, включно з налаштуваннями та співробітниками
+  MANAGER     // замовлення, діалоги, клієнти, товари
+  VIEWER      // лише перегляд
+}
+
+/// Співробітники CRM (вхід логін + пароль). Власник також може входити паролем ADMIN_API_TOKEN.
+model StaffUser {
+  id           BigInt    @id @default(autoincrement())
+  login        String    @unique
+  name         String
+  role         StaffRole @default(MANAGER)
+  passwordHash String                               // scrypt$N$salt$hash
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}

@@ -22,6 +22,10 @@ export type HandleIncomingDeps = {
   /** null — ІІ не налаштований (немає ANTHROPIC_API_KEY). */
   agent: SalesAgent | null;
   profileLookup?: ProfileLookup;
+  /** Глобальний вимикач ІІ з CRM → «Налаштування». Не задано — ІІ увімкнений. */
+  aiEnabled?: () => Promise<boolean>;
+  /** true — сповіщати групи про кожне повідомлення клієнта, а не лише про перше непрочитане. */
+  notifyEveryMessage?: () => Promise<boolean>;
 };
 
 export type HandleIncomingResult =
@@ -47,10 +51,13 @@ export class HandleIncomingMessageUseCase {
       }
     }
 
-    if (!this.d.agent || !conv.aiEnabled) {
-      // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити.
-      if (conv.unreadCount <= 1) {
-        const why = !this.d.agent ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
+    const aiOn = this.d.agent ? await this.globalAi() : false;
+    if (!this.d.agent || !aiOn || !conv.aiEnabled) {
+      // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити
+      // (або про кожне — якщо так налаштовано в CRM).
+      const every = (await this.d.notifyEveryMessage?.().catch(() => false)) ?? false;
+      if (conv.unreadCount <= 1 || every) {
+        const why = !this.d.agent || !aiOn ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
         await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
       }
       return { status: "manager", conversationId: conv.id };
@@ -84,11 +91,16 @@ export class HandleIncomingMessageUseCase {
     return state.done;
   }
 
+  private async globalAi(): Promise<boolean> {
+    if (!this.d.aiEnabled) return true;
+    return this.d.aiEnabled().catch(() => true);
+  }
+
   private async runOnce(conversationId: bigint): Promise<void> {
     const agent = this.d.agent;
     if (!agent) return;
     const conv = await this.d.conversations.getConversation(conversationId);
-    if (!conv || !conv.aiEnabled) return;
+    if (!conv || !conv.aiEnabled || !(await this.globalAi())) return;
 
     // Meta: якщо клієнт мовчить понад 24 год, автоматично писати не можна.
     if (outsideWindow(conv.channel, await this.d.conversations.lastIncomingAt(conv.id))) {

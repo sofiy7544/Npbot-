@@ -16,6 +16,8 @@
     "test:meta": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/infrastructure/meta/meta.test.ts",
     "test:agent": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/application/use-cases/conversations/agent.test.ts",
     "test:stage2": "npm run test:meta && npm run test:agent",
+    "test:stage3": "tsx scripts/stage3.test.ts",
+    "test:all": "npm run test:orders && npm run test:stage2 && npm run test:stage3",
     "test:parser:legacy": "tsx src/parser.test.ts && tsx src/parser.stress.test.ts && tsx src/parser.mass.test.ts && tsx src/parser.real.test.ts",
     "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",

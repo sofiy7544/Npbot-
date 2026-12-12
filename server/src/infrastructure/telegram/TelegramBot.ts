@@ -94,7 +94,7 @@ export class TelegramBot {
       // Don't await — bot.start() blocks until shutdown
       void this.bot.start({
         drop_pending_updates: true,
-        allowed_updates: ["message", "edited_message", "callback_query"],
+        allowed_updates: ["message", "edited_message", "callback_query", "my_chat_member"],
         onStart: (me) => log.info({ username: me.username, id: me.id }, "tg.started"),
       });
     }

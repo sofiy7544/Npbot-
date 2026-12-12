@@ -40,6 +40,14 @@ import { ConversationService } from "./application/use-cases/conversations/Conve
 import { SalesAgent } from "./application/use-cases/conversations/SalesAgent.js";
 import { HandleIncomingMessageUseCase } from "./application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import { anthropicLlm } from "./infrastructure/ai/AnthropicLlm.js";
+import { ProductService } from "./application/use-cases/admin/ProductService.js";
+import { SettingsService } from "./application/use-cases/admin/SettingsService.js";
+import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
+import { StaffService } from "./application/use-cases/admin/StaffService.js";
+import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
+import { makeLogger } from "./shared/logger.js";
+
+const log = makeLogger("container");
 
 export type AppContainer = ReturnType<typeof buildContainer> extends Promise<infer T> ? T : never;
 
@@ -70,17 +78,56 @@ export async function buildContainer() {
   const syncWarehousesUseCase = new SyncNpWarehousesUseCase(prisma, npRawFetcher);
 
   // ── Orders / CRM ──────────────────────────────────────────
+  // Telegram-групи: ORDER_NOTIFY_CHAT_IDS + групи, увімкнені в CRM → «Налаштування».
   // Сповіщення працюють за наявності токена, навіть якщо сам бот (polling) вимкнено.
-  const notifier: OrderNotifier =
-    config.TG_BOT_TOKEN && config.ORDER_NOTIFY_CHAT_IDS.length
-      ? new TelegramOrderNotifier(new Api(config.TG_BOT_TOKEN), config.ORDER_NOTIFY_CHAT_IDS, config.PUBLIC_URL.replace(/\/$/, ""))
-      : noopNotifier;
+  const tgApi = config.TG_BOT_TOKEN ? new Api(config.TG_BOT_TOKEN) : null;
+  const telegramChats = new TelegramChatService(
+    prisma,
+    config.ORDER_NOTIFY_CHAT_IDS,
+    tgApi ? async (chatId, text) => void (await tgApi.sendMessage(chatId, text)) : null,
+  );
+  const notifier: OrderNotifier = tgApi
+    ? new TelegramOrderNotifier(tgApi, telegramChats, config.PUBLIC_URL.replace(/\/$/, ""))
+    : noopNotifier;
   const orderService = new OrderService(prisma, notifier, config.ORDER_NUMBER_PREFIX);
   const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, notifier, config);
   const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, notifier);
 
   // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
-  const catalog = new Catalog({ url: config.CATALOG_URL || undefined, path: config.CATALOG_PATH || undefined });
+  // Етап 3: товари в базі (CRM → «Товари») — головне джерело каталогу; сайт/файл — запасне.
+  // eslint-disable-next-line prefer-const
+  let products: ProductService;
+  const catalog = new Catalog({
+    url: config.CATALOG_URL || undefined,
+    path: config.CATALOG_PATH || undefined,
+    db: () => products.catalogItems(),
+  });
+  products = new ProductService(prisma, () => catalog.load());
+  const settings = new SettingsService(prisma);
+  const staff = new StaffService(prisma, config.ADMIN_API_TOKEN);
+  const dashboard = new DashboardService(prisma);
+
+  /**
+   * Перший запуск: порожня таблиця товарів → імпорт із сайту. Ніколи не кидає.
+   * Сайт недоступний — повторює кожні 5 хв (до 12 разів); також є кнопка «Нові з сайту» в CRM.
+   */
+  const bootstrapCatalog = async (attempt = 1): Promise<void> => {
+    let empty = false;
+    try {
+      if ((await prisma.product.count()) === 0) {
+        const added = await products.seedIfEmpty(await catalog.fetchExternal());
+        if (added) log.info({ added }, "products.bootstrap");
+        empty = added === 0;
+      }
+    } catch (e) {
+      log.warn({ err: String(e) }, "products.bootstrap_failed");
+      empty = true;
+    }
+    await catalog.load();
+    if (empty && attempt < 12) {
+      setTimeout(() => void bootstrapCatalog(attempt + 1), 5 * 60_000).unref();
+    }
+  };
   const meta = new MetaGraphSender({
     pageAccessToken: config.META_PAGE_ACCESS_TOKEN,
     pageId: config.META_PAGE_ID,
@@ -103,6 +150,7 @@ export async function buildContainer() {
         orders: orderService,
         conversations: conversationService,
         notifier,
+        instructions: () => settings.get("ai.instructions"),
       })
     : null;
   const handleIncoming = new HandleIncomingMessageUseCase({
@@ -111,6 +159,8 @@ export async function buildContainer() {
     agent: salesAgent,
     profileLookup: (channel, id) =>
       channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
+    aiEnabled: () => settings.get("ai.enabled"),
+    notifyEveryMessage: () => settings.get("notify.everyMessage"),
   });
 
   return {
@@ -141,5 +191,11 @@ export async function buildContainer() {
     conversationService,
     salesAgent,
     handleIncoming,
+    products,
+    settings,
+    staff,
+    dashboard,
+    telegramChats,
+    bootstrapCatalog,
   } as const;
 }

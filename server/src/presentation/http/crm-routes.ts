@@ -1,62 +1,180 @@
 /**
- * CRM API — everything under /api/crm requires `Authorization: Bearer <ADMIN_API_TOKEN>`.
- * Empty ADMIN_API_TOKEN → CRM is switched off (503), never open.
+ * CRM API. Усе під /api/crm, крім POST /api/crm/login, вимагає `Authorization: Bearer <token>`:
+ *   - токен сесії з /login (власник або співробітник), або
+ *   - сам ADMIN_API_TOKEN (власник; так працюють скрипти й старі клієнти).
+ * Порожній ADMIN_API_TOKEN → CRM вимкнена (503), ніколи не відкрита.
+ *
+ * Ролі: OWNER — усе; MANAGER — замовлення, діалоги, клієнти, товари; VIEWER — лише читання.
+ * Налаштування, Telegram-групи та співробітників змінює лише OWNER.
  */
-import type { FastifyInstance } from "fastify";
-import { createHash, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { HttpDeps } from "./server.js";
+import { actorOf, StaffError, type Principal } from "../../application/use-cases/admin/StaffService.js";
+import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsService.js";
+import { codFee, shippingCost } from "../../domain/shop-rules.js";
+import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
+const DeliveryEnum = z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]);
+const PaymentEnum = z.enum(["COD", "PREPAID", "ONLINE"]);
+const RoleEnum = z.enum(["OWNER", "MANAGER", "VIEWER"]);
 const nullableStr = (max: number) => z.string().trim().max(max).nullable();
+const money = z.number().int().min(0).max(10_000_000);
 
 const PatchSchema = z
   .object({
     status: OrderStatusEnum,
     managerNote: nullableStr(2000),
     isPaid: z.boolean(),
-    prepaidAmount: z.number().int().min(0).max(10_000_000),
+    prepaidAmount: money,
     firstName: z.string().trim().min(1).max(80),
     lastName: z.string().trim().min(1).max(80),
     phone: z.string().trim().min(5).max(30),
     email: nullableStr(200),
-    deliveryType: z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]),
+    deliveryType: DeliveryEnum,
     cityName: z.string().trim().min(1).max(120),
     cityRef: nullableStr(64),
     warehouseNumber: nullableStr(16),
     warehouseRef: nullableStr(64),
     warehouseText: nullableStr(300),
     courierAddress: nullableStr(300),
-    paymentType: z.enum(["COD", "PREPAID", "ONLINE"]),
+    paymentType: PaymentEnum,
   })
   .partial()
   .strict();
 
-const digest = (s: string) => createHash("sha256").update(s).digest();
+const ManualOrderSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(80),
+    lastName: z.string().trim().min(1).max(80),
+    phone: z.string().trim().min(5).max(30),
+    email: nullableStr(200).optional(),
+    deliveryType: DeliveryEnum,
+    cityName: z.string().trim().min(1).max(120),
+    cityRef: nullableStr(64).optional(),
+    warehouseNumber: nullableStr(16).optional(),
+    warehouseRef: nullableStr(64).optional(),
+    warehouseText: nullableStr(300).optional(),
+    courierAddress: nullableStr(300).optional(),
+    paymentType: PaymentEnum,
+    items: z
+      .array(
+        z.object({
+          sku: z.string().trim().min(1).max(80),
+          qty: z.number().int().min(1).max(100),
+          /** Своя ціна за штуку (домовленість із клієнтом). Не задано — ціна з «Товарів». */
+          unitPrice: money.optional(),
+        }).strict(),
+      )
+      .min(1)
+      .max(50),
+    discount: money.optional(),
+    /** Не задано — за правилами магазину (80/120 ₴, безкоштовно від 5000 ₴). */
+    shippingCost: money.optional(),
+    prepaidAmount: money.optional(),
+    comment: nullableStr(2000).optional(),
+    managerNote: nullableStr(2000).optional(),
+    conversationId: z.string().regex(/^\d{1,18}$/).nullable().optional(),
+    confirm: z.boolean().optional(),
+  })
+  .strict();
+
+const ProductFields = {
+  name: z.string().trim().min(1).max(200),
+  model: z.string().trim().max(120),
+  volume: z.string().trim().max(40),
+  color: nullableStr(80),
+  category: z.string().trim().max(80),
+  price: z.number().int().min(1).max(1_000_000),
+  oldPrice: z.number().int().min(1).max(1_000_000).nullable(),
+  inStock: z.boolean(),
+  stockQty: z.number().int().min(0).max(1_000_000).nullable(),
+  isActive: z.boolean(),
+  imageUrl: nullableStr(500),
+  desc: z.string().trim().max(5000),
+};
+const ProductCreateSchema = z
+  .object({ sku: z.string().trim().min(1).max(80).regex(/^[\w.-]+$/, "лише латиниця, цифри, - _ ."), ...ProductFields })
+  .partial({ model: true, volume: true, color: true, category: true, oldPrice: true, inStock: true, stockQty: true, isActive: true, imageUrl: true, desc: true })
+  .strict();
+const ProductPatchSchema = z.object(ProductFields).partial().strict();
 
 function parseId(raw: string): bigint | null {
   return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
 }
+const idOf = (req: FastifyRequest) => parseId((req.params as { id: string }).id);
+
+function badRequest(reply: FastifyReply, error: z.ZodError) {
+  const i = error.issues[0];
+  return reply.code(400).send({ ok: false, error: `Невірні дані: ${i?.path.join(".") || "—"} — ${i?.message}` });
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    principal?: Principal;
+  }
+}
+
+/** Лише власник: налаштування, Telegram-групи, співробітники. */
+const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/];
 
 export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): Promise<void> {
-  const { cfg, orders } = deps;
-  const expected = cfg.ADMIN_API_TOKEN ? digest(cfg.ADMIN_API_TOKEN) : null;
+  const { cfg, orders, admin } = deps;
+  const { staff } = admin;
+  /** Відносні шляхи фото (img/…) — від адреси сайту, звідки береться каталог. */
+  const imageBase = (() => {
+    try {
+      if (cfg.CATALOG_URL) return new URL(".", cfg.CATALOG_URL).href;
+      return cfg.SITE_ORIGINS[0] ? `${cfg.SITE_ORIGINS[0].replace(/\/$/, "")}/` : "";
+    } catch {
+      return "";
+    }
+  })();
+
+  // ── Вхід (без токена) ─────────────────────────────────────
+  app.post("/api/crm/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    if (!staff.enabled) return reply.code(503).send({ ok: false, error: "CRM вимкнена: задайте ADMIN_API_TOKEN на сервері" });
+    const body = z
+      .object({ login: z.string().trim().max(60).default(""), password: z.string().min(1).max(200) })
+      .strict()
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ ok: false, error: "Введіть пароль" });
+    const r = await staff.login(body.data.login, body.data.password);
+    if (!r) return reply.code(401).send({ ok: false, error: "Невірний логін або пароль" });
+    return { ok: true, token: r.token, user: publicPrincipal(r.user) };
+  });
 
   await app.register(async (crm) => {
     crm.addHook("onRequest", async (req, reply) => {
-      if (!expected) {
+      if (!staff.enabled) {
         return reply.code(503).send({ ok: false, error: "CRM вимкнена: задайте ADMIN_API_TOKEN на сервері" });
       }
       const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "");
-      if (!m || !timingSafeEqual(digest(m[1].trim()), expected)) {
-        return reply.code(401).send({ ok: false, error: "Невірний пароль" });
+      const p = m ? await staff.authenticate(m[1]!.trim()) : null;
+      if (!p) return reply.code(401).send({ ok: false, error: "Потрібен вхід" });
+      req.principal = p;
+      if (p.role === "VIEWER" && req.method !== "GET") {
+        return reply.code(403).send({ ok: false, error: "Ваша роль — лише перегляд" });
+      }
+      const path = req.url.split("?")[0]!;
+      const ownerOnly = OWNER_ONLY.some((r) => r.test(path)) || (path === "/api/crm/settings" && req.method !== "GET");
+      if (ownerOnly && p.role !== "OWNER") {
+        return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
     });
+    const actor = (req: FastifyRequest) => actorOf(req.principal!);
 
-    crm.get("/me", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async () => ({ ok: true }));
+    crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
+      ok: true,
+      user: publicPrincipal(req.principal!),
+    }));
 
+    // ── Огляд ───────────────────────────────────────────────
     crm.get("/stats", async () => ({ ok: true, ...(await orders.stats()) }));
+    crm.get("/dashboard", async () => ({ ok: true, ...(await admin.dashboard.overview()) }));
 
+    // ── Замовлення ──────────────────────────────────────────
     crm.get("/orders", async (req, reply) => {
       const q = z
         .object({
@@ -70,38 +188,96 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, ...(await orders.list(q.data)) };
     });
 
+    crm.post("/orders", async (req, reply) => {
+      const body = ManualOrderSchema.safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const b = body.data;
+
+      const products = await admin.products.findBySkus(b.items.map((i) => i.sku));
+      const bySku = new Map(products.map((p) => [p.sku, p]));
+      const missing = b.items.filter((i) => !bySku.has(i.sku)).map((i) => i.sku);
+      if (missing.length) return reply.code(400).send({ ok: false, error: `Немає таких товарів: ${missing.join(", ")}` });
+      const items = b.items.map((i) => {
+        const p = bySku.get(i.sku)!;
+        return { sku: p.sku, name: p.name, color: p.color, qty: i.qty, unitPrice: i.unitPrice ?? p.price };
+      });
+
+      let source: "MANUAL" | "INSTAGRAM" | "FACEBOOK" | "TELEGRAM" | "THREADS" | "SITE" = "MANUAL";
+      let conversationId: bigint | null = null;
+      if (b.conversationId) {
+        const conv = await deps.conversations.getConversation(BigInt(b.conversationId));
+        if (!conv) return reply.code(400).send({ ok: false, error: "Діалог не знайдено" });
+        conversationId = conv.id;
+        source = conv.channel;
+      }
+
+      const goods = items.reduce((s, i) => s + i.unitPrice * i.qty, 0) - (b.discount ?? 0);
+      const r = await orders.create(
+        {
+          source,
+          conversationId,
+          firstName: b.firstName,
+          lastName: b.lastName,
+          phone: b.phone,
+          email: b.email ?? null,
+          deliveryType: b.deliveryType,
+          cityName: b.cityName,
+          cityRef: b.cityRef ?? null,
+          warehouseNumber: b.warehouseNumber ?? null,
+          warehouseRef: b.warehouseRef ?? null,
+          warehouseText: b.warehouseText ?? null,
+          courierAddress: b.courierAddress ?? null,
+          paymentType: b.paymentType,
+          paymentMethod: "crm",
+          items,
+          discount: b.discount ?? 0,
+          shippingCost: b.shippingCost ?? shippingCost(b.deliveryType, Math.max(0, goods)),
+          codFee: codFee(b.paymentType),
+          comment: b.comment ?? null,
+          raw: { createdIn: "crm", by: actor(req) },
+        },
+        actor(req),
+      );
+      if (!r.ok) return reply.code(r.error.code.startsWith("validation") ? 400 : 500).send({ ok: false, error: r.error.message });
+      const id = r.value.order.id;
+      const follow = {
+        ...(b.confirm ? { status: "CONFIRMED" as const } : {}),
+        ...(b.prepaidAmount ? { prepaidAmount: b.prepaidAmount } : {}),
+        ...(b.managerNote ? { managerNote: b.managerNote } : {}),
+      };
+      if (Object.keys(follow).length) await orders.update(id, follow, actor(req));
+      return reply.code(201).send({ ok: true, order: await orders.get(id) });
+    });
+
     crm.get("/orders/:id", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       const order = id ? await orders.get(id) : null;
       if (!order) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
       return { ok: true, order };
     });
 
     crm.patch("/orders/:id", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
       const body = PatchSchema.safeParse(req.body);
-      if (!body.success) {
-        const i = body.error.issues[0];
-        return reply.code(400).send({ ok: false, error: `Невірні дані: ${i?.path.join(".")} — ${i?.message}` });
-      }
-      const r = await orders.update(id, body.data, "crm");
+      if (!body.success) return badRequest(reply, body.error);
+      const r = await orders.update(id, body.data, actor(req));
       if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 400).send({ ok: false, error: r.error.message });
       return { ok: true, order: await orders.get(id) };
     });
 
     crm.post("/orders/:id/ttn", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
-      const r = await deps.createTtn.execute(id, "crm");
+      const r = await deps.createTtn.execute(id, actor(req));
       if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 422).send({ ok: false, error: r.error.message });
       return { ok: true, ...r.value, order: await orders.get(id) };
     });
 
     crm.post("/orders/:id/refresh-status", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
-      const r = await deps.sync.refreshOrder(id, "crm");
+      const r = await deps.sync.refreshOrder(id, actor(req));
       return { ok: true, ...r, order: await orders.get(id) };
     });
 
@@ -109,6 +285,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     const conversations = deps.conversations;
     const ChannelEnum = z.enum(["SITE", "TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS"]);
     const ConvStatusEnum = z.enum(["OPEN", "WAITING", "CLOSED"]);
+    const aiReady = async () => Boolean(cfg.ANTHROPIC_API_KEY) && (await admin.settings.get("ai.enabled"));
 
     crm.get("/conversations", async (req, reply) => {
       const q = z
@@ -121,24 +298,24 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         })
         .safeParse(req.query);
       if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
-      const [list, unread] = await Promise.all([conversations.list(q.data), conversations.unreadTotal()]);
-      return { ok: true, ...list, unreadTotal: unread, aiConfigured: Boolean(cfg.ANTHROPIC_API_KEY) };
+      const [list, unread, ai] = await Promise.all([conversations.list(q.data), conversations.unreadTotal(), aiReady()]);
+      return { ok: true, ...list, unreadTotal: unread, aiConfigured: ai, aiKey: Boolean(cfg.ANTHROPIC_API_KEY) };
     });
 
     crm.get("/conversations/:id", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       const conversation = id ? await conversations.get(id) : null;
       if (!conversation || !id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
-      if (conversation.unreadCount > 0) await conversations.markRead(id);
-      return { ok: true, conversation, aiConfigured: Boolean(cfg.ANTHROPIC_API_KEY) };
+      if (conversation.unreadCount > 0 && req.principal!.role !== "VIEWER") await conversations.markRead(id);
+      return { ok: true, conversation, aiConfigured: await aiReady() };
     });
 
     crm.post("/conversations/:id/messages", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
       const body = z.object({ text: z.string().trim().min(1).max(4000) }).strict().safeParse(req.body);
       if (!body.success) return reply.code(400).send({ ok: false, error: "Порожнє або задовге повідомлення" });
-      const r = await conversations.managerReply(id, body.data.text, "manager");
+      const r = await conversations.managerReply(id, body.data.text, `manager:${req.principal!.login}`);
       if (!r.ok) {
         const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" ? 409 : 502;
         return reply.code(code).send({ ok: false, error: r.error.message });
@@ -147,7 +324,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     });
 
     crm.patch("/conversations/:id", async (req, reply) => {
-      const id = parseId((req.params as { id: string }).id);
+      const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
       const body = z.object({ aiEnabled: z.boolean(), status: ConvStatusEnum }).partial().strict().safeParse(req.body);
       if (!body.success || !Object.keys(body.data).length) return reply.code(400).send({ ok: false, error: "Невірні дані" });
@@ -156,9 +333,181 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, conversation: updated };
     });
 
+    // ── Клієнти ─────────────────────────────────────────────
     crm.get("/customers", async (req) => {
       const q = z.object({ q: z.string().trim().max(100).optional() }).safeParse(req.query);
       return { ok: true, items: await orders.customers({ q: q.success ? q.data.q : undefined }) };
     });
+
+    crm.get("/customers/:id", async (req, reply) => {
+      const id = idOf(req);
+      const customer = id ? await orders.customer(id) : null;
+      if (!customer) return reply.code(404).send({ ok: false, error: "Клієнта не знайдено" });
+      return { ok: true, customer };
+    });
+
+    // ── Товари ──────────────────────────────────────────────
+    crm.get("/products", async (req, reply) => {
+      const q = z
+        .object({ q: z.string().trim().max(100).optional(), filter: z.enum(["all", "active", "hidden", "out"]).optional() })
+        .safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
+      return { ok: true, items: await admin.products.list(q.data), catalogSource: admin.catalog.loadedFrom, imageBase };
+    });
+
+    crm.post("/products", async (req, reply) => {
+      const body = ProductCreateSchema.safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      if ((await admin.products.findBySkus([body.data.sku])).length) {
+        return reply.code(409).send({ ok: false, error: "Товар з таким артикулом уже є" });
+      }
+      try {
+        return reply.code(201).send({ ok: true, product: await admin.products.create(body.data) });
+      } catch (e) {
+        if ((e as { code?: string }).code === "P2002") return reply.code(409).send({ ok: false, error: "Товар з таким артикулом уже є" });
+        throw e;
+      }
+    });
+
+    crm.patch("/products/:id", async (req, reply) => {
+      const id = idOf(req);
+      const body = ProductPatchSchema.safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const product = id ? await admin.products.update(id, body.data) : null;
+      if (!product) return reply.code(404).send({ ok: false, error: "Товар не знайдено" });
+      return { ok: true, product };
+    });
+
+    crm.post("/products/import-site", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (_req, reply) => {
+      const items = await admin.fetchSiteCatalog();
+      if (!items.length) return reply.code(502).send({ ok: false, error: "Не вдалося завантажити каталог сайту" });
+      return { ok: true, ...(await admin.products.importMissing(items)) };
+    });
+
+    // ── Налаштування та інтеграції ──────────────────────────
+    crm.get("/settings", async () => {
+      const [settings, chats] = await Promise.all([admin.settings.all(), admin.telegramChats.orders()]);
+      const base = cfg.PUBLIC_URL.replace(/\/$/, "");
+      return {
+        ok: true,
+        settings,
+        integrations: {
+          telegram: {
+            token: Boolean(cfg.TG_BOT_TOKEN),
+            botRunning: Boolean(cfg.TG_BOT_TOKEN) && !cfg.TG_BOT_DISABLED,
+            orderChats: chats.length,
+            envChats: admin.telegramChats.envChats.length,
+            customerChat: cfg.TG_CUSTOMER_CHAT,
+            admins: cfg.ADMIN_TG_IDS.length,
+          },
+          novaPoshta: {
+            mode: isMockMode() ? "mock" : "live",
+            sender: Boolean(cfg.NP_SENDER_REF && cfg.NP_SENDER_CONTACT_REF && cfg.NP_SENDER_CITY_REF && cfg.NP_SENDER_WAREHOUSE_REF),
+            statusSyncMinutes: cfg.STATUS_SYNC_MINUTES,
+          },
+          meta: {
+            appSecret: Boolean(cfg.META_APP_SECRET),
+            verifyToken: Boolean(cfg.META_VERIFY_TOKEN),
+            pageToken: Boolean(cfg.META_PAGE_ACCESS_TOKEN),
+            pageId: Boolean(cfg.META_PAGE_ID),
+            webhookUrl: base ? `${base}/webhooks/meta` : null,
+          },
+          ai: { key: Boolean(cfg.ANTHROPIC_API_KEY), model: cfg.AI_MODEL, effort: cfg.AI_EFFORT, enabled: settings["ai.enabled"] },
+          catalog: { source: admin.catalog.loadedFrom, items: admin.catalog.all.length },
+          site: { origins: cfg.SITE_ORIGINS, publicUrl: base || null, crmUrl: base ? `${base}/crm` : null },
+        },
+      };
+    });
+
+    crm.patch("/settings", async (req, reply) => {
+      const body = SettingsPatchSchema.safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      return { ok: true, settings: await admin.settings.update(body.data, actor(req)) };
+    });
+
+    // ── Telegram-групи (лише власник) ───────────────────────
+    crm.get("/telegram-chats", async () => ({
+      ok: true,
+      items: await admin.telegramChats.list(),
+      envChats: admin.telegramChats.envChats,
+      canSend: admin.telegramChats.canSend,
+    }));
+
+    crm.post("/telegram-chats", async (req, reply) => {
+      const body = z
+        .object({
+          chatId: z.union([z.number().int(), z.string().regex(/^-?\d{1,18}$/)]).transform((v) => Number(v)),
+          title: z.string().trim().max(120).optional(),
+          notifyOrders: z.boolean().optional(),
+          notifyDialogs: z.boolean().optional(),
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ ok: false, error: "Вкажіть chat id групи (число, для груп починається з -100…)" });
+      const { chatId, title, ...flags } = body.data;
+      const chat = await admin.telegramChats.register({ id: chatId, title: title || null }, actor(req), flags);
+      return reply.code(201).send({ ok: true, chat });
+    });
+
+    crm.patch("/telegram-chats/:id", async (req, reply) => {
+      const id = idOf(req);
+      const body = z
+        .object({ title: z.string().trim().max(120), notifyOrders: z.boolean(), notifyDialogs: z.boolean(), isActive: z.boolean() })
+        .partial()
+        .strict()
+        .safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const chat = id ? await admin.telegramChats.update(id, body.data) : null;
+      if (!chat) return reply.code(404).send({ ok: false, error: "Групу не знайдено" });
+      return { ok: true, chat };
+    });
+
+    crm.post("/telegram-chats/:id/test", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = idOf(req);
+      if (!id) return reply.code(404).send({ ok: false, error: "Групу не знайдено" });
+      const r = await admin.telegramChats.sendTest(id, req.principal!.name);
+      if (!r.ok) return reply.code(422).send(r);
+      return r;
+    });
+
+    // ── Співробітники (лише власник) ────────────────────────
+    const password = z.string().min(10, "пароль — щонайменше 10 символів").max(200);
+    crm.get("/staff", async () => ({ ok: true, items: await staff.list() }));
+
+    crm.post("/staff", async (req, reply) => {
+      const body = z
+        .object({
+          login: z.string().trim().toLowerCase().min(3).max(40).regex(/^[a-z0-9._-]+$/, "лише латиниця, цифри, . _ -"),
+          name: z.string().trim().min(1).max(80),
+          role: RoleEnum,
+          password,
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      try {
+        return reply.code(201).send({ ok: true, user: await staff.create(body.data) });
+      } catch (e) {
+        if (e instanceof StaffError) return reply.code(409).send({ ok: false, error: e.message });
+        throw e;
+      }
+    });
+
+    crm.patch("/staff/:id", async (req, reply) => {
+      const id = idOf(req);
+      const body = z
+        .object({ name: z.string().trim().min(1).max(80), role: RoleEnum, isActive: z.boolean(), password })
+        .partial()
+        .strict()
+        .safeParse(req.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const user = id ? await staff.update(id, body.data) : null;
+      if (!user) return reply.code(404).send({ ok: false, error: "Співробітника не знайдено" });
+      return { ok: true, user };
+    });
   }, { prefix: "/api/crm" });
+}
+
+function publicPrincipal(p: Principal) {
+  return { login: p.login, name: p.name, role: p.role, kind: p.kind };
 }

@@ -26,11 +26,18 @@ export type CatalogItem = {
   inStock: boolean;
   status: string;
   desc: string;
+  /** Закреслена ціна (акція), якщо є. */
+  oldPrice?: number | null;
+  /** Шлях/URL фото з сайту, напр. img/q40-ash-front.webp. */
+  imageUrl?: string | null;
 };
+
+/** Джерело каталогу з бази (таблиця Product). Порожній масив — у базі ще нічого немає. */
+export type CatalogDbSource = () => Promise<CatalogItem[]>;
 
 type RawProduct = {
   id?: unknown; name?: unknown; model?: unknown; volume?: unknown; color?: unknown; category?: unknown;
-  price?: unknown; inStock?: unknown; status?: unknown; desc?: unknown;
+  price?: unknown; inStock?: unknown; status?: unknown; desc?: unknown; compareAt?: unknown; img?: unknown;
 };
 
 export function parseCatalog(json: unknown): CatalogItem[] {
@@ -49,6 +56,8 @@ export function parseCatalog(json: unknown): CatalogItem[] {
       inStock: p.inStock === true,
       status: String(p.status ?? "active"),
       desc: String(p.desc ?? ""),
+      oldPrice: typeof p.compareAt === "number" && p.compareAt > 0 ? Math.round(p.compareAt) : null,
+      imageUrl: typeof p.img === "string" && p.img ? p.img : null,
     }))
     .sort((a, b) => a.sku.localeCompare(b.sku)); // стабільний порядок → стабільний кеш промпту
 }
@@ -58,10 +67,16 @@ const SERVER_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 export class Catalog {
   private items: CatalogItem[] = [];
   private loadedAt = 0;
+  private source: "db" | "site" | "file" | "none" = "none";
 
   constructor(
-    private readonly opts: { url?: string; path?: string; refreshMs?: number } = {},
+    private readonly opts: { url?: string; path?: string; refreshMs?: number; db?: CatalogDbSource } = {},
   ) {}
+
+  /** Звідки завантажено поточний каталог (показується в CRM → Налаштування). */
+  get loadedFrom(): "db" | "site" | "file" | "none" {
+    return this.source;
+  }
 
   /** Для тестів: каталог із готових даних. */
   static fromItems(items: CatalogItem[]): Catalog {
@@ -93,8 +108,33 @@ export class Catalog {
     return scored.slice(0, limit).map((x) => x.i);
   }
 
+  /**
+   * Каталог із сайту/файлу без бази — для першого заповнення таблиці Product
+   * та кнопки «Додати нові товари з сайту» в CRM.
+   */
+  async fetchExternal(): Promise<CatalogItem[]> {
+    const c = new Catalog({ url: this.opts.url, path: this.opts.path });
+    await c.load();
+    return [...c.all];
+  }
+
   /** Завантажує каталог; не кидає винятків — залишає попередній, якщо новий недоступний. */
   async load(): Promise<void> {
+    // 1. База (товари, якими керує власник у CRM → Товари) — головне джерело.
+    if (this.opts.db) {
+      try {
+        const fromDb = await this.opts.db();
+        if (fromDb.length) {
+          this.items = [...fromDb].sort((a, b) => a.sku.localeCompare(b.sku));
+          this.loadedAt = Date.now();
+          this.source = "db";
+          log.info({ source: "db", count: this.items.length }, "catalog.loaded");
+          return;
+        }
+      } catch (e) {
+        log.warn({ err: String(e) }, "catalog.db_failed");
+      }
+    }
     if (this.opts.url) {
       try {
         const ctrl = new AbortController();
@@ -104,6 +144,7 @@ export class Catalog {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         this.items = parseCatalog(await res.json());
         this.loadedAt = Date.now();
+        this.source = "site";
         log.info({ source: this.opts.url, count: this.items.length }, "catalog.loaded");
         return;
       } catch (e) {
@@ -120,6 +161,7 @@ export class Catalog {
       try {
         this.items = parseCatalog(JSON.parse(await readFile(p, "utf8")));
         this.loadedAt = Date.now();
+        this.source = "file";
         log.info({ source: p, count: this.items.length }, "catalog.loaded");
         return;
       } catch (e) {
