@@ -10,19 +10,32 @@
  *
  * colors: { колір_на_сайті: "артикул" } — кожен колір окремий товар у CRM.
  * sku: "артикул" — уся модель (усі кольори) = один товар у CRM (аксесуари, лімітовані кольори).
- * Товари, яких тут немає, не мають пари в CRM (див. UNMATCHED) — їх ціни беруться з index.html.
+ * Товари, яких тут немає, не мають пари в CRM (див. UNMATCHED) — сайт їх не показує.
  */
 (function () {
   "use strict";
 
   var MAP = {
     "stanley-quencher-40": {
-      colors: { cream: "q40-cream", rose: "q40-rose", black: "q40-black", purpleDust: "q40-purple" },
+      colors: {
+        cream: "q40-cream", rose: "q40-rose", black: "q40-black", purpleDust: "q40-purple",
+        ash: "q40-ash", daffodil: "q40-daffodil", frost: "q40-frost", peach: "q40-peach",
+        springGreen: "q40-spring", lilac: "q40-lilac", peri: "q40-peri",
+      },
     },
-    "stanley-quencher-40-lilac": { sku: "q40-lilac" },
-    "stanley-quencher-40-peri": { sku: "q40-peri" },
     "stanley-protour-30": {
-      colors: { cream: "pt30-cream", rose: "pt30-rose", frost: "pt30-frost", mocha: "pt30-mocha", orchid: "pt30-orchid" },
+      colors: {
+        cream: "pt30-cream", rose: "pt30-rose", frost: "pt30-frost", mocha: "pt30-mocha", orchid: "pt30-orchid",
+        blossom: "pt30-blossom", cashmere: "pt30-cashmere", chili: "pt30-chili", daffodil: "pt30-daffodil",
+        orange: "pt30-orange", peach: "pt30-peach", pine: "pt30-pine", seaGlass: "pt30-seaglass",
+        spiral: "pt30-spiral", springGreen: "pt30-spring",
+      },
+    },
+    "stanley-protour-20": {
+      colors: {
+        cream: "pt20-cream", daffodil: "pt20-daffodil", frost: "pt20-frost", juniper: "pt20-juniper",
+        orchid: "pt20-orchid", peach: "pt20-peach", pine: "pt20-pine", rose: "pt20-rose",
+      },
     },
     "stanley-lsf-holiday": {
       colors: { pink: "lsf-pink", chantilly: "lsf-chantilly", ice: "lsf-ice", blue: "lsf-blue" },
@@ -34,11 +47,20 @@
     "acc-lid-14": { sku: "acc-lid" },
   };
 
-  /* Без пари в catalog-data.json (для звіту / CRM): */
+  /* Старі id товарів сайту → нові (Lilac і Peri тепер кольори Quencher 40oz).
+     Потрібно для старих посилань і кошиків, збережених у браузерах. */
+  var ALIASES = {
+    "stanley-quencher-40-lilac": { id: "stanley-quencher-40", color: "lilac" },
+    "stanley-quencher-40-peri": { id: "stanley-quencher-40", color: "peri" },
+  };
+
+  /* Без пари в catalog-data.json — на сайті НЕ показуються (немає ціни з CRM).
+     Щоб повернути: заведіть товар у CRM / catalog-data.json і додайте артикул у MAP вище. */
   var UNMATCHED = {
     "stanley-quencher-30": ["cream", "rose", "white", "charcoal", "lavender"], // у CRM немає Quencher 30oz
     "stanley-quencher-40": ["white"],
     "acc-carrier-case": ["rose", "white", "birch", "black"],
+    "stanley-classic": ["charcoal", "navy", "forest", "steel"],
   };
 
   /* Артикули CRM без кольору на сайті → яка сторінка товару відкривається
@@ -46,6 +68,7 @@
   var FALLBACK_BY_PREFIX = [
     ["q40-", "stanley-quencher-40"],
     ["pt30-", "stanley-protour-30"],
+    ["pt20-", "stanley-protour-20"],
     ["lsf-", "stanley-lsf-holiday"],
   ];
 
@@ -78,5 +101,8 @@
     return null;
   }
 
-  window.STANLEY_CATALOG_MAP = { MAP: MAP, UNMATCHED: UNMATCHED, sku: sku, skusFor: skusFor, siteTarget: siteTarget };
+  /** Старий id товару сайту → { id, color } або null. */
+  function alias(siteId) { return ALIASES[siteId] || null; }
+
+  window.STANLEY_CATALOG_MAP = { MAP: MAP, ALIASES: ALIASES, UNMATCHED: UNMATCHED, sku: sku, skusFor: skusFor, siteTarget: siteTarget, alias: alias };
 })();

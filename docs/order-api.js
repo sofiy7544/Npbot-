@@ -1,16 +1,46 @@
 /* Stanley Hub ↔ сайт: відправка замовлення на сервер + вибір міста/відділення НП зі списку.
  *
  *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate }>
- *     Надсилає POST {STANLEY_API_BASE}/api/orders з тілом { order, np?, website? }
+ *     Надсилає POST {STANLEY_API_BASE}/api/orders з тілом { order, np?, website? };
+ *     order.utm / order.source / order.landing — джерело візиту (див. captureAttr).
  *     (формат — server/src/presentation/http/site-order.ts). Помилка → reject(Error)
  *     з повідомленням українською, яке можна показати покупцю.
  *
- * Автопідбір: поля #f-city / #f-locker у чекауті (index.html → viewCheckout)
+ * Автопідбір: поля #f-city / #f-locker у чекауті (app.js → viewCheckout)
  * отримують випадаючі списки GET /api/np/cities?q= і /api/np/warehouses?cityRef=&type=&q=.
  */
 (function () {
   "use strict";
   var BASE = String(window.STANLEY_API_BASE || "").replace(/\/+$/, "");
+
+  /* ── Звідки прийшов покупець: utm_* з першої сторінки візиту ───
+   * Посилання в Instagram / Telegram: https://stanleybrand.com.ua/?utm_source=instagram
+   * Сервер (site-order.ts → attribution) ставить джерело замовлення за utm_source,
+   * а без нього — за назвою реферера (order.source). Зберігаємо в sessionStorage,
+   * бо далі покупець ходить хеш-маршрутами й параметри зникають. */
+  var UTM_KEY = "ssm_attr";
+  function readAttr() {
+    try { return JSON.parse(sessionStorage.getItem(UTM_KEY) || "null"); } catch (e) { return null; }
+  }
+  (function captureAttr() {
+    if (readAttr()) return;
+    var q = location.search || "";
+    var h = location.hash || "", hi = h.indexOf("?");
+    if (hi > -1) q += (q ? "&" : "?") + h.slice(hi + 1);
+    var params; try { params = new URLSearchParams(q); } catch (e) { return; }
+    var utm = {};
+    ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "ttclid"].forEach(function (k) {
+      var v = params.get(k); if (v) utm[k] = String(v).slice(0, k.indexOf("clid") > -1 ? 120 : 300);
+    });
+    var ref = "", host = "";
+    try { host = document.referrer ? new URL(document.referrer).hostname : ""; } catch (e) {}
+    if (host && host !== location.hostname) ref = host.slice(0, 80);
+    var ua = navigator.userAgent || "";
+    if (!ref && /Instagram/i.test(ua)) ref = "Instagram";
+    else if (!ref && /FBAN|FBAV/i.test(ua)) ref = "Facebook";
+    var attr = { utm: utm, source: ref || null, landing: (location.pathname || "/").slice(0, 120) || "/" };
+    try { sessionStorage.setItem(UTM_KEY, JSON.stringify(attr)); } catch (e) {}
+  })();
 
   /* ── Вибір НП (заповнюється автопідбором нижче) ─────────── */
   var np = { cityName: "", cityRef: "", warehouseRef: "", warehouseNumber: "", warehouseText: "" };
@@ -31,7 +61,7 @@
     return (items || []).map(function (it) {
       var p = null;
       for (var i = 0; i < list.length; i++) if (list[i].id === it.id) { p = list[i]; break; }
-      var name = p ? ((p.shortName && p.shortName.uk) || (p.name && p.name.uk) || it.id) : it.id;
+      var name = p ? (typeof p.name === "string" ? p.name : ((p.shortName && p.shortName.uk) || (p.name && p.name.uk) || it.id)) : it.id;
       var colorName = it.color ? ((cols[it.color] && cols[it.color].name_uk) || it.color) : null;
       var sku = (map && map.sku(it.id, it.color)) || it.id;
       var out = {
@@ -41,7 +71,9 @@
         qty: it.qty,
         color: colorName,
         name: name,
-        price: p ? Number(p.price) : undefined,
+        // Ціна кольору з каталогу (app.js → window.sitePrice), інакше ціна товару.
+        price: typeof window.sitePrice === "function" && window.sitePrice(it.id, it.color) != null
+          ? Number(window.sitePrice(it.id, it.color)) : (p ? Number(p.price) : undefined),
       };
       if (p && p.volume && p.volume !== "—") out.volume = String(p.volume);
       return out;
@@ -52,6 +84,12 @@
     var o = {};
     for (var k in order) if (Object.prototype.hasOwnProperty.call(order, k)) o[k] = order[k];
     o.items = toServerItems(order.items);
+    var attr = readAttr();
+    if (attr) {
+      if (attr.utm && Object.keys(attr.utm).length && !o.utm) o.utm = attr.utm;
+      if (attr.source && !o.source) o.source = attr.source;
+      if (attr.landing && !o.landing) o.landing = attr.landing;
+    }
     var body = { order: o };
     var sh = order.shipping || {};
     if (np.cityRef && sh.city === np.cityName) {
