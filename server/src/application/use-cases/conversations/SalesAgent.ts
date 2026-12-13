@@ -533,8 +533,11 @@ export class SalesAgent {
   private async sendRequisites(ctx: ToolCtx, amount: number | null): Promise<string> {
     const req = await this.requisites();
     if (!req) {
-      await this.handoff(ctx, "requisites_missing", "Клієнт готовий оплатити, але «Реквізити ФОП» у CRM не заповнені. Надішліть реквізити вручну й заповніть їх у Налаштуваннях.", null);
-      return `Реквізитів у налаштуваннях немає — діалог передано менеджеру. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}»`;
+      // Лише позначка й сповіщення менеджеру — ІІ далі веде розмову (клієнт не має лишатися без відповіді).
+      if (ctx.conv.handoffReason !== HANDOFF_LABEL.requisites_missing) {
+        await this.handoff(ctx, "requisites_missing", "Клієнт готовий оплатити, але «Реквізити ФОП» у CRM не заповнені. Надішліть реквізити вручну й заповніть їх у Налаштуваннях.", null, { keepAi: true });
+      }
+      return `Реквізитів у налаштуваннях немає — менеджеру повідомлено. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}» і далі допомагай з іншими питаннями.`;
     }
     if (ctx.requisitesSent) return "Реквізити вже надіслано в цій відповіді — не повторюй.";
     const sum = amount && amount > 0 && amount <= 1_000_000 ? Math.round(amount) : null;
@@ -605,10 +608,10 @@ export class SalesAgent {
     ].join("\n");
   }
 
-  private async handoff(ctx: ToolCtx, reason: HandoffReason | string, summary: string, draft: string | null): Promise<void> {
-    ctx.handedOff = true;
+  private async handoff(ctx: ToolCtx, reason: HandoffReason | string, summary: string, draft: string | null, opts: { keepAi?: boolean } = {}): Promise<void> {
+    if (!opts.keepAi) ctx.handedOff = true;
     const label = HANDOFF_LABEL[reason as HandoffReason] ?? reason;
-    await this.d.conversations.markHandoff(ctx.conv.id, label, draft);
+    await this.d.conversations.markHandoff(ctx.conv.id, label, draft, opts);
     await this.alert(ctx.conv, `🙋 Потрібен менеджер (${label}).\n${summary}`);
     // Етап 10: адмінам в особисті (не в групи «Спостереження»).
     const who = ctx.conv.title ? esc(ctx.conv.title) : `діалог #${ctx.conv.id}`;

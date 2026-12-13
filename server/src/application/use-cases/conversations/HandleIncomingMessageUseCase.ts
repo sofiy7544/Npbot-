@@ -38,6 +38,9 @@ export type HandleIncomingResult =
   | { status: "manager"; conversationId: bigint }
   | { status: "ai"; conversationId: bigint; done: Promise<void> };
 
+/** Відповідь клієнту, коли діалог веде менеджер, а він ще не відповів. */
+export const HOLD_ACK = "Дякуємо за повідомлення! 🤍 Передали менеджеру — відповімо найближчим часом.";
+
 export class HandleIncomingMessageUseCase {
   private readonly running = new Map<string, { pending: boolean; done: Promise<void> }>();
 
@@ -80,6 +83,9 @@ export class HandleIncomingMessageUseCase {
     }
 
     if (!aiActive) {
+      // ІІ увімкнений, але діалог веде менеджер — клієнт не має лишатися в тиші: коротке «передали менеджеру»
+      // (не частіше ніж раз на 6 год і лише якщо нам ніхто не відповідав останні 30 хв).
+      if (this.agent() && aiOn && !conv.optOut) await this.holdAck(conv);
       // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити
       // (або про кожне — якщо так налаштовано в CRM).
       const every = (await this.d.notifyEveryMessage?.().catch(() => false)) ?? false;
@@ -91,6 +97,20 @@ export class HandleIncomingMessageUseCase {
     }
 
     return { status: "ai", conversationId: conv.id, done: this.schedule(conv) };
+  }
+
+  private async holdAck(conv: Conversation): Promise<void> {
+    try {
+      const hist = await this.d.conversations.history(conv.id, 30);
+      const now = Date.now();
+      const out = hist.filter((m) => m.direction === "OUT");
+      const lastOut = out.length ? out[out.length - 1]!.createdAt.getTime() : 0;
+      const lastAck = out.filter((m) => m.text === HOLD_ACK).pop()?.createdAt.getTime() ?? 0;
+      if (now - lastOut < 30 * 60_000 || now - lastAck < 6 * 3600_000) return;
+      await this.d.conversations.sendToCustomer(conv, "ai", HOLD_ACK);
+    } catch {
+      /* не критично */
+    }
   }
 
   /** Запускає агента для діалогу або ставить повторний запуск, якщо він уже працює. */

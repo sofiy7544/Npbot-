@@ -184,8 +184,14 @@ export class ConversationService {
   }
 
   /** «Потрібен менеджер»: ІІ вимикається, причина видна в CRM; чернетка для менеджера (не надсилається). */
-  async markHandoff(id: bigint, reason: string, draft: string | null): Promise<void> {
-    await this.prisma.conversation.update({ where: { id }, data: { aiEnabled: false, status: "OPEN", handoffReason: reason, handoffAt: new Date() } }).catch(() => {});
+  /**
+   * «Потрібен менеджер». keepAi — лише позначка для менеджера (напр. «реквізити не налаштовані»):
+   * ІІ далі відповідає клієнту, щоб той не лишився без відповіді.
+   */
+  async markHandoff(id: bigint, reason: string, draft: string | null, opts: { keepAi?: boolean } = {}): Promise<void> {
+    const data: Prisma.ConversationUpdateInput = { status: "OPEN", handoffReason: reason, handoffAt: new Date() };
+    if (!opts.keepAi) data.aiEnabled = false;
+    await this.prisma.conversation.update({ where: { id }, data }).catch(() => {});
     const replyTo = (await this.lastIncomingExternalId(id)) ?? "";
     await this.prisma.replyDraft
       .create({ data: { conversationId: id, replyToId: replyTo, text: draft?.trim() || "—", createdBy: "ai", handoff: reason, status: "PENDING" } })

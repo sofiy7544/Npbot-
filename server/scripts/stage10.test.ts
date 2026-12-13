@@ -321,6 +321,14 @@ async function main() {
     assert(!!o1 && Number(o1.total) === 4400 && Number(o1.shippingCost) === 0 && Number(o1.codFee) === 0 && o1.prepayRequired === 200 && !o1.isPaid, "замовлення: 4400 (ціна з каталогу), доставка не в сумі, передоплата 200", o1 && { total: o1.total, prepay: o1.prepayRequired });
     assert(c1.handoffReason !== null && sentTo(th).at(-1) !== undefined && admins.some((a) => /Реквізити ФОП/.test(a)), "реквізитів у CRM немає → менеджеру (бот реквізити не вигадує)", { reason: c1.handoffReason, last: sentTo(th).at(-1) });
     assert(!sentTo(th).some((t) => /UA\d{2}/.test(t)), "без реквізитів у CRM клієнт не отримує жодного IBAN");
+    assert(c1.aiEnabled === true, "«реквізити не налаштовані» — лише позначка менеджеру, ІІ далі відповідає клієнту", { aiEnabled: c1.aiEnabled });
+    {
+      const adminsN = admins.length;
+      const sNext = scripted([() => msg([text("Так, рожевий є 🤍 Ще щось підказати?")], "end_turn")]);
+      const r = await say(handler(sNext.llm), th, "А рожевий 40 oz ще є?");
+      assert(r.status === "ai" && sNext.calls.length === 1 && sentTo(th).at(-1) === "Так, рожевий є 🤍 Ще щось підказати?", "після замовлення без реквізитів клієнт і далі отримує відповідь ІІ", { status: r.status, last: sentTo(th).at(-1) });
+      assert(admins.length === adminsN, "повторного «потрібен менеджер» про реквізити немає");
+    }
 
     // Ті самі кроки, але реквізити задані в CRM.
     const th2 = thread();
@@ -360,6 +368,18 @@ async function main() {
     const cv = await conv(th);
     assert(calls.length === 0 && cv.handoffReason !== null && /оптові/.test(sentTo(th).at(-1) ?? ""), "опт ≥10 → менеджеру, ІІ не викликається", { reason: cv.handoffReason, last: sentTo(th).at(-1) });
     assert(admins.slice(before).some((a) => /Потрібен менеджер/.test(a) && /Чернетка/.test(a)), "адмінам — «потрібен менеджер» з чернеткою відповіді");
+    // Діалог веде менеджер, а він мовчить: клієнт отримує одне «передали менеджеру» (не частіше ніж раз на 6 год).
+    {
+      const { HOLD_ACK } = await import("../src/application/use-cases/conversations/HandleIncomingMessageUseCase.js");
+      const r0 = await say(handler(scripted([]).llm), th, "Ну що там?");
+      assert(r0.status === "manager" && !sentTo(th).includes(HOLD_ACK), "щойно відповіли (<30 хв) — без зайвого «передали менеджеру»");
+      await prisma.message.updateMany({ where: { conversationId: cv.id }, data: { createdAt: new Date(Date.now() - 3600_000) } });
+      await say(handler(scripted([]).llm), th, "Алло, є хто?");
+      assert(sentTo(th).at(-1) === HOLD_ACK, "менеджер мовчить годину — клієнту «передали менеджеру»", sentTo(th).at(-1));
+      await prisma.message.updateMany({ where: { conversationId: cv.id }, data: { createdAt: new Date(Date.now() - 3600_000) } });
+      await say(handler(scripted([]).llm), th, "???");
+      assert(sentTo(th).filter((t) => t === HOLD_ACK).length === 1, "і не частіше ніж раз на 6 год");
+    }
     const th3 = thread();
     await say(handler(scripted([]).llm), th3, "Можна зробити гравіювання імені?");
     assert((await conv(th3)).handoffReason !== null, "гравіювання → менеджеру");
