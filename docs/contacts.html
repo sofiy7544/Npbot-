@@ -3,38 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Контакти — переходимо…</title>
-<meta name="robots" content="noindex, follow">
-<link rel="canonical" href="https://stanleybrand.com.ua/#contact">
-<meta http-equiv="refresh" content="0; url=/#contact">
+<title>Контакти — StanSmay</title>
+<meta name="description" content="Контакти магазину StanSmay: Telegram, Instagram, Viber і телефон. Оригінальні термокухлі Stanley, відправка з Одеси Новою Поштою за 1–2 дні.">
+<link rel="canonical" href="https://stanleybrand.com.ua/contacts.html">
+<meta property="og:title" content="Контакти — StanSmay">
+<meta property="og:image" content="https://stanleybrand.com.ua/og-image.png">
 <script src="site-config.js"></script>
 <style>
   :root{--bg:#F5F0E8;--ink:#1F1F1F;--muted:#6B6359;--accent:#1C3A2E;--line:rgba(28,58,46,.14)}
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
-  .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px}
-  .card{max-width:520px;width:100%;text-align:center}
+  .wrap{max-width:560px;margin:0 auto;padding:32px 20px 48px}
   .logo{display:inline-flex;align-items:center;gap:10px;color:var(--accent);text-decoration:none;font-weight:700;margin-bottom:28px}
   .logo b{display:inline-grid;place-items:center;width:34px;height:34px;background:var(--accent);color:var(--bg);font:600 18px/1 "Playfair Display",Georgia,serif}
-  h1{font:600 clamp(26px,6vw,36px)/1.2 "Playfair Display",Georgia,serif;color:var(--accent);margin:0 0 12px;font-style:italic}
-  p{color:var(--muted);margin:0 0 24px}
-  .btn{display:inline-block;background:var(--accent);color:var(--bg);text-decoration:none;padding:14px 28px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:13px}
-  .links{margin-top:22px;font-size:14px}
-  .links a{color:var(--accent)}
+  h1{font:600 clamp(28px,7vw,38px)/1.2 "Playfair Display",Georgia,serif;color:var(--accent);margin:0 0 8px}
+  h2{font-size:18px;margin:28px 0 8px;color:var(--accent)}
+  p{color:var(--muted);margin:0 0 12px}
+  .list{list-style:none;margin:20px 0 0;padding:0;border-top:1px solid var(--line)}
+  .list a{display:flex;justify-content:space-between;align-items:center;min-height:56px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+  .list a span{color:var(--muted);font-weight:400}
+  .btn{display:inline-block;background:var(--accent);color:var(--bg);text-decoration:none;padding:14px 28px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin-top:24px}
+  ul.plain{color:var(--muted);padding-left:20px;margin:0}
 </style>
 </head>
 <body>
-<div class="wrap"><div class="card">
+<main class="wrap">
   <a class="logo" href="/"><b>S</b><span data-brand-name>StanSmay</span></a>
-  <h1>Сторінка переїхала</h1>
-  <p>Наші контакти — на сторінці «Контакти».</p>
-  <a class="btn" id="go" href="/#contact">Контакти</a>
-</div></div>
+  <h1>Контакти</h1>
+  <p>Пишіть — підкажемо колір, наявність і оформимо замовлення.</p>
+  <ul class="list">
+    <li><a id="tg" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram <span id="tgName">@StanSmayBot</span></a></li>
+    <li><a id="ig" href="https://www.instagram.com/krismasdeyson/" target="_blank" rel="noopener">Instagram <span id="igName">@krismasdeyson</span></a></li>
+    <li><a id="viber" href="viber://chat?number=%2B380671242864">Viber <span id="viberName">+380 67 124 28 64</span></a></li>
+    <li><a id="tel" href="tel:+380671242864">Телефон <span id="telName">+380 67 124 28 64</span></a></li>
+  </ul>
+  <h2>Доставка й оплата</h2>
+  <ul class="plain">
+    <li>Відправка з Одеси Новою Поштою за 1–2 дні.</li>
+    <li>Накладений платіж з передоплатою 200 грн на рахунок ФОП або повна оплата на рахунок ФОП.</li>
+    <li>Доставку оплачуєте Новій Пошті за її тарифами.</li>
+  </ul>
+  <h2>Опт і подарунки для компаній</h2>
+  <p>Напишіть у Telegram модель, кольори й кількість. <a href="b2b.html">Детальніше</a></p>
+  <a class="btn" href="/#shop">До каталогу</a>
+</main>
 <script>
 (function () {
-  var b = window.SITE_BRAND && window.SITE_BRAND.name;
-  if (b) document.querySelectorAll("[data-brand-name]").forEach(function (el) { el.textContent = b; });
-  location.replace("/#contact");
+  var B = window.SITE_BRAND || {};
+  if (B.name) document.querySelectorAll("[data-brand-name]").forEach(function (el) { el.textContent = B.name; });
+  function set(id, href, text) { var a = document.getElementById(id); if (a && href) a.href = href; var s = document.getElementById(id + "Name"); if (s && text) s.textContent = text; }
+  if (B.telegramBot) set("tg", "https://t.me/" + B.telegramBot, "@" + B.telegramBot);
+  if (B.instagram) set("ig", "https://www.instagram.com/" + B.instagram + "/", "@" + B.instagram);
+  if (B.viber) set("viber", "viber://chat?number=%2B" + B.viber, B.phone);
+  if (B.phone) set("tel", "tel:+" + B.phone.replace(/\D/g, ""), B.phone);
 })();
 </script>
 </body>

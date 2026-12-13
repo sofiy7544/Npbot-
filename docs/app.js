@@ -20,7 +20,7 @@ const SB = window.SITE_BRAND || {};
 const BRAND = {
   name: SB.name || "StanSmay",
   telegram: SB.telegramBot || "StanSmayBot",
-  instagram: SB.instagram || "stanley_brand_ua",
+  instagram: SB.instagram || "krismasdeyson",
   viber: SB.viber || "380671242864",
   phone: SB.phone || "+380 67 124 28 64",
 };
@@ -378,7 +378,7 @@ function cardHtml(p, c) {
   const tag = allOut ? '<span class="card__tag card__tag--oos">Немає в наявності</span>' : (p.badge ? '<span class="card__tag">' + esc(p.badge) + "</span>" : "");
   return '<article class="card" data-card="' + esc(p.id) + '">' +
     '<a class="card__media" href="' + productUrl(p.id, c) + '" tabindex="-1" aria-hidden="true">' +
-    '<img src="' + esc(imgFor(p, c)) + '" width="640" height="640" loading="lazy" decoding="async" alt="">' + tag + "</a>" +
+    '<img src="' + esc(imgFor(p, c)) + '" width="640" height="640" loading="lazy" decoding="async" alt="' + esc(p.name + (c ? " — " + colorLabel(c) : "")) + '">' + tag + "</a>" +
     '<div class="card__body">' +
     '<h3 class="card__title"><a href="' + productUrl(p.id, c) + '">' + esc(p.short) + "</a></h3>" +
     (meta ? '<p class="card__meta">' + esc(meta) + "</p>" : "") +
