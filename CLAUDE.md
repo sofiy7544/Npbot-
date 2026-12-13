@@ -68,6 +68,15 @@ private chats only), `conversations/FollowUpService` (one follow-up, 10–21 Kyi
 (text-only = THREADS only). NP: public lookups never use mock in production (keyless real NP, 503 on failure).
 Routes: `presentation/http/stage10-routes.ts`. Migration `9_stage10`. Test: `npm run test:stage10`.
 
+**Stage 11** (README «Етап 11»): iOS-style CRM shell — `public/crm/{index.html,app.css,app.js,i18n.js}` only, no
+migration. Phone (< 768 px): tab bar + «Ще» list, bottom sheets; desktop: sidebar + right panel (`#drawer`). Themes are
+`light`/`dark`/auto(null); legacy `stanley` maps to `dark` (localStorage and server prefs; the server still accepts it).
+Every new UI string needs a `P` entry `[uk, ru, en]` in `i18n.js` (`test:stage11` checks index.html + a phrase list).
+Ads: `AdsService` takes `demoAllowed` (false in production) and exposes `connected`; demo rows (`accountId "demo"`)
+are never snapshotted/counted, `dashboard.marketing.adsConnected` / `analytics.marketing.adsConnected` drive the
+«Реклама не підключена» card. `GET /orders?receipt=1` + `dashboard.attention.receipts` feed «Потрібна дія».
+Test: `npm run test:stage11` (optional Playwright part runs if `playwright` resolves).
+
 ---
 
 ## `server/` — the hub

@@ -4,155 +4,243 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <title>Stanley CRM</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="StanSmay CRM">
+  <title>StanSmay CRM</title>
   <link rel="stylesheet" href="/crm/app.css">
   <script src="/crm/i18n.js"></script>
 </head>
 <body>
+  <!-- Етап 11: лінійні іконки в стилі SF Symbols (навігація без емодзі) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-orders" viewBox="0 0 24 24"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9M7.8 5.3l8.4 4.5"/></symbol>
+      <symbol id="i-dialogs" viewBox="0 0 24 24"><path d="M12 4c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.1-2.9-.4L5 19.5l1.1-3.4C4.5 14.8 3.5 13 3.5 11c0-3.9 3.8-7 8.5-7z"/></symbol>
+      <symbol id="i-clients" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.3 3.3 0 0 1 0 6.6M17.5 14.8c2.2.6 3.6 2.4 4 5.2"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="7.8" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="16.2" cy="12" r=".9" fill="currentColor"/></symbol>
+      <symbol id="i-products" viewBox="0 0 24 24"><path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.6"/></symbol>
+      <symbol id="i-stock" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M4.5 9v10a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V9M10 13h4"/></symbol>
+      <symbol id="i-marketing" viewBox="0 0 24 24"><path d="M4 9.5v5h3l7 4.5v-14L7 9.5z"/><path d="M17.5 9a4 4 0 0 1 0 6M7 14.5l1.5 5h2.5l-1-5"/></symbol>
+      <symbol id="i-analytics" viewBox="0 0 24 24"><path d="M4 20h16M6.5 20v-6M11 20V8M15.5 20v-9M20 20V5"/></symbol>
+      <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="m3.5 17 5-4.5 4 3.5 3-2.5 5 4"/></symbol>
+      <symbol id="i-schema" viewBox="0 0 24 24"><circle cx="5.5" cy="6" r="2.2"/><circle cx="18.5" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M7.7 6h8.6M6.6 8l4.3 8M17.4 8l-4.3 8"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2.5 6.5h11v10h-11zM13.5 10h4l3 3.2v3.3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+      <symbol id="i-team" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M6 20c.5-3.4 2.9-5.2 6-5.2s5.5 1.8 6 5.2"/><circle cx="5" cy="9.5" r="2.2"/><circle cx="19" cy="9.5" r="2.2"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4M9 12h6M9 15.5h6"/></symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M10 3.5 11.6 8.4 16.5 10 11.6 11.6 10 16.5 8.4 11.6 3.5 10 8.4 8.4z"/><path d="M17.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+      <symbol id="i-threads" viewBox="0 0 24 24"><path d="M16.5 11.2c-.5-3-2.4-4.4-5-4.4-3 0-5 2.2-5 5.3 0 3.3 2.2 5.4 5.4 5.4 2.6 0 4.6-1.4 4.6-3.6 0-2.1-1.8-3.2-4.2-3.2-2 0-3.3.9-3.3 2.3 0 1.2 1 2 2.5 2 2.6 0 3.4-2.3 3.2-5.3"/><path d="M19.5 8.5c1.4 4.4.3 8.6-3.2 10.6"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5S9.7 5.9 12 3.5z"/></symbol>
+      <symbol id="i-appearance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></symbol>
+      <symbol id="i-ai" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9.5 12h.01M14.5 12h.01M9.5 15h5"/></symbol>
+      <symbol id="i-group" viewBox="0 0 24 24"><path d="M20.5 4 3.5 11l5.5 2 2 6 3-4 4.5 3.5z"/><path d="m9 13 8-6"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"/></symbol>
+      <symbol id="i-instagram" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".6" fill="currentColor"/></symbol>
+      <symbol id="i-facebook" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M13.5 20.5v-7h2.4l.4-2.6h-2.8V9.3c0-.8.3-1.3 1.4-1.3h1.5V5.7a17 17 0 0 0-2.2-.1c-2.2 0-3.4 1.3-3.4 3.6v1.7H8.4v2.6h2.4v7"/></symbol>
+      <symbol id="i-telegram" viewBox="0 0 24 24"><path d="M20.5 4 3.5 11l5.5 2 2 6 3-4 4.5 3.5z"/></symbol>
+      <symbol id="i-tiktok" viewBox="0 0 24 24"><path d="M14 3.5v11.3a3.7 3.7 0 1 1-3.2-3.7"/><path d="M14 3.5c.5 2.5 2.2 4 4.8 4.2"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+      <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+      <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5 11.5V20h14v-8.5M10 20v-5h4v5"/></symbol>
+      <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c.8-4 3.7-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/></symbol>
+      <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8 7.5h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01"/></symbol>
+    </defs>
+  </svg>
+
   <!-- Вхід -->
   <section id="login" class="login" hidden>
     <form id="loginForm" class="login__card" autocomplete="off">
-      <div class="brand brand--big">Stanley <span>CRM</span></div>
-      <p class="muted">Замовлення, діалоги, товари й налаштування магазину в одному місці.</p>
-      <label class="field">
-        <span>Логін <i class="muted">(власнику — залишити порожнім)</i></span>
-        <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40">
-      </label>
-      <label class="field">
-        <span>Пароль</span>
-        <input id="loginToken" type="password" required autocomplete="current-password">
-      </label>
-      <button class="btn btn--primary btn--block" type="submit">Увійти</button>
-      <p id="loginError" class="error" hidden></p>
-      <div class="prefs" style="justify-content:center;margin-top:14px">
-        <select data-pref="lang" aria-label="Мова"><option value="uk">Українська</option><option value="ru">Русский</option><option value="en">English</option></select>
-        <select data-pref="theme" aria-label="Тема"><option value="">Авто</option><option value="light">Світла</option><option value="dark">Темна</option><option value="stanley">Stanley</option></select>
+      <div class="login__logo" aria-hidden="true"><svg class="ico"><use href="#i-orders"/></svg></div>
+      <h1 class="login__title">StanSmay <span>CRM</span></h1>
+      <p class="muted login__sub">Замовлення, діалоги, товари й налаштування магазину в одному місці.</p>
+      <div class="list-inset login__fields">
+        <label class="cell cell--input">
+          <span class="cell__label">Логін</span>
+          <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="власнику — залишити порожнім" aria-label="Логін">
+        </label>
+        <label class="cell cell--input">
+          <span class="cell__label">Пароль</span>
+          <input id="loginToken" type="password" required autocomplete="current-password" aria-label="Пароль">
+        </label>
+      </div>
+      <button class="btn btn--primary btn--block btn--lg" type="submit">Увійти</button>
+      <p id="loginError" class="error" hidden role="alert"></p>
+      <div class="seg seg--center" data-pref-seg="lang" role="group" aria-label="Мова">
+        <button type="button" data-pref-val="uk">UA</button><button type="button" data-pref-val="ru">RU</button><button type="button" data-pref-val="en">EN</button>
       </div>
     </form>
   </section>
 
   <!-- Застосунок -->
   <div id="app" class="app" hidden>
-    <header class="top">
-      <div class="brand">Stanley <span>CRM</span></div>
-      <nav class="tabs" id="tabs">
-        <button class="tab is-active" data-tab="overview">Огляд</button>
-        <button class="tab" data-tab="orders">Замовлення <i id="ordersNew" class="count count--info" hidden></i></button>
-        <button class="tab" data-tab="dialogs">Діалоги <i id="dialogsUnread" class="count" hidden></i></button>
-        <button class="tab" data-tab="customers">Клієнти</button>
-        <button class="tab" data-tab="products">Товари</button>
-        <button class="tab" data-tab="marketing">Маркетинг</button>
-        <button class="tab" data-tab="analytics" data-owner>Аналітика</button>
-        <button class="tab" data-tab="schema">Схема</button>
-        <button class="tab" data-tab="settings" data-owner>Налаштування</button>
-      </nav>
-      <div class="prefs">
-        <select data-pref="lang" aria-label="Мова" title="Мова"><option value="uk">UA</option><option value="ru">RU</option><option value="en">EN</option></select>
-        <select data-pref="theme" aria-label="Тема" title="Тема"><option value="">Авто</option><option value="light">Світла</option><option value="dark">Темна</option><option value="stanley">Stanley</option></select>
+    <!-- Комп'ютер / планшет: бічна панель як у macOS / iPadOS -->
+    <nav class="sidebar" id="sidebar" aria-label="Розділи">
+      <div class="sidebar__brand">StanSmay <span>CRM</span></div>
+      <div class="sidebar__list" id="tabs">
+        <button class="tab" data-tab="overview"><svg class="ico"><use href="#i-overview"/></svg><span>Огляд</span></button>
+        <button class="tab" data-tab="orders"><svg class="ico"><use href="#i-orders"/></svg><span>Замовлення</span><i class="count count--info" data-badge="orders" hidden></i></button>
+        <button class="tab" data-tab="dialogs"><svg class="ico"><use href="#i-dialogs"/></svg><span>Діалоги</span><i class="count" data-badge="dialogs" hidden></i></button>
+        <button class="tab" data-tab="customers"><svg class="ico"><use href="#i-clients"/></svg><span>Клієнти</span></button>
+        <div class="sidebar__sep"></div>
+        <button class="tab" data-tab="products" data-sub="catalog"><svg class="ico"><use href="#i-products"/></svg><span>Товари</span></button>
+        <button class="tab" data-tab="products" data-sub="stock"><svg class="ico"><use href="#i-stock"/></svg><span>Склад</span></button>
+        <button class="tab" data-tab="marketing"><svg class="ico"><use href="#i-marketing"/></svg><span>Маркетинг</span></button>
+        <button class="tab" data-tab="analytics" data-owner><svg class="ico"><use href="#i-analytics"/></svg><span>Аналітика</span></button>
+        <button class="tab" data-tab="marketing" data-sub="media" data-owner><svg class="ico"><use href="#i-media"/></svg><span>Медіа</span></button>
+        <button class="tab" data-tab="schema"><svg class="ico"><use href="#i-schema"/></svg><span>Схема</span></button>
+        <button class="tab" data-tab="settings" data-owner><svg class="ico"><use href="#i-settings"/></svg><span>Налаштування</span></button>
       </div>
-      <span class="me" id="me"></span>
-      <button class="btn btn--ghost" id="logout" title="Вийти">Вийти</button>
-    </header>
+      <div class="sidebar__foot">
+        <button class="tab" data-account title="Мова й оформлення"><svg class="ico"><use href="#i-person"/></svg><span class="me" id="me"></span></button>
+        <button class="tab" id="logout" title="Вийти"><svg class="ico"><use href="#i-logout"/></svg><span>Вийти</span></button>
+      </div>
+    </nav>
 
-    <!-- Огляд -->
-    <main id="tab-overview" class="panel panel--plain"></main>
+    <!-- Компактна шапка: з'являється, коли великий заголовок прокручено -->
+    <header class="navbar" id="navbar" aria-hidden="true"><span class="navbar__title" id="navTitle"></span></header>
 
-    <!-- Замовлення -->
-    <main id="tab-orders" class="panel" hidden>
-      <div class="toolbar">
-        <div class="pills" id="statusPills"></div>
-        <div class="row-inline">
-          <input id="search" class="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН">
-          <select id="sourceFilter" class="inp inp--sm" aria-label="Джерело" title="Звідки замовлення">
-            <option value="">Усі джерела</option><option value="SITE">🌐 Сайт</option><option value="INSTAGRAM">📸 Instagram</option>
-            <option value="FACEBOOK">📘 Facebook</option><option value="THREADS">🧵 Threads</option><option value="TIKTOK">🎵 TikTok</option>
-            <option value="TELEGRAM">✈️ Telegram</option><option value="MANUAL">✍️ Вручну</option>
-          </select>
-          <button class="btn btn--sm" id="callbackFilter" aria-pressed="false" title="Лише заявки «Передзвонити»">📞 Передзвонити</button>
-          <button class="btn btn--sm" id="exportCsv" title="Завантажити поточний список у таблицю">⬇︎ CSV</button>
-          <button class="btn btn--primary btn--sm" id="newOrder" data-write>+ Замовлення</button>
+    <div class="main" id="main">
+      <!-- Огляд -->
+      <main id="tab-overview" class="screen" data-title="Огляд">
+        <header class="lt"><h1>Огляд</h1></header>
+        <div id="ovBody"></div>
+      </main>
+
+      <!-- Замовлення -->
+      <main id="tab-orders" class="screen" data-title="Замовлення" hidden>
+        <header class="lt"><h1>Замовлення</h1>
+          <button class="icon-btn icon-btn--tint" id="newOrder" data-write title="Нове замовлення" aria-label="Нове замовлення"><svg class="ico"><use href="#i-plus"/></svg></button>
+        </header>
+        <div class="searchbar"><svg class="ico"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН" aria-label="Пошук замовлень"></div>
+        <div class="toolbar">
+          <div class="seg seg--fill" id="statusPills" role="group" aria-label="Статус"></div>
+          <button class="icon-btn" id="ordersFilters" title="Фільтри" aria-label="Фільтри"><svg class="ico"><use href="#i-filter"/></svg><i class="dotmark" id="filtersMark" hidden></i></button>
         </div>
-      </div>
-      <div id="ordersList" class="list"></div>
-      <div class="pager" id="pager"></div>
-    </main>
+        <div class="chips" id="activeFilters"></div>
+        <div id="ordersList" class="list-inset list-inset--rows"></div>
+        <div class="pager" id="pager"></div>
+      </main>
 
-    <!-- Клієнти -->
-    <main id="tab-customers" class="panel" hidden>
-      <!-- Етап 10: аналітика клієнтів, сегменти, імпорт архіву, аудиторія Meta -->
-      <div id="clientsTop"></div>
-      <div class="toolbar">
-        <input id="customerSearch" class="search" type="search" placeholder="Пошук: телефон, ім'я, Instagram">
-        <div class="row-inline">
-          <select id="clSegment" class="inp inp--sm" aria-label="Сегмент"><option value="">Усі сегменти</option></select>
-          <select id="clLoss" class="inp inp--sm" aria-label="Причина"><option value="">Будь-яка причина</option></select>
-          <input id="clCity" class="inp inp--sm" placeholder="Місто" aria-label="Місто" style="max-width:130px">
-          <input id="clColor" class="inp inp--sm" placeholder="Колір" aria-label="Колір" style="max-width:110px">
-          <label class="switch"><input type="checkbox" id="clBuyers"> Лише покупці</label>
-          <button class="btn btn--sm" id="clImport" data-owner title="JSON-масив клієнтів (архів Instagram)">⬆︎ Імпорт архіву</button>
-          <input type="file" id="clImportFile" accept="application/json,.json" hidden>
-          <button class="btn btn--sm" id="clAudience" data-owner title="CSV для Meta Custom Audience">⬇︎ Аудиторія Meta</button>
+      <!-- Клієнти -->
+      <main id="tab-customers" class="screen" data-title="Клієнти" hidden>
+        <header class="lt"><h1>Клієнти</h1>
+          <button class="icon-btn" id="clFiltersBtn" title="Фільтри" aria-label="Фільтри клієнтів"><svg class="ico"><use href="#i-filter"/></svg><i class="dotmark" id="clFiltersMark" hidden></i></button>
+        </header>
+        <div class="searchbar"><svg class="ico"><use href="#i-search"/></svg><input id="customerSearch" type="search" placeholder="Пошук: телефон, ім'я, Instagram" aria-label="Пошук клієнтів"></div>
+        <div class="chips" id="clChips" role="group" aria-label="Сегменти"></div>
+        <!-- Етап 10: аналітика клієнтів, сегменти, імпорт архіву, аудиторія Meta (фільтри — в аркуші «Фільтри») -->
+        <div id="clientsTop"></div>
+        <div hidden id="clHiddenFilters">
+          <select id="clSegment" aria-label="Сегмент"><option value="">Усі сегменти</option></select>
+          <select id="clLoss" aria-label="Причина"><option value="">Будь-яка причина</option></select>
+          <input id="clCity" aria-label="Місто">
+          <input id="clColor" aria-label="Колір">
+          <input type="checkbox" id="clBuyers" aria-label="Лише покупці">
+          <input type="file" id="clImportFile" accept="application/json,.json">
         </div>
-      </div>
-      <div id="customersList" class="list"></div>
-      <div class="pager" id="clPager"></div>
-    </main>
+        <div id="customersList" class="list-inset list-inset--rows"></div>
+        <div class="pager" id="clPager"></div>
+      </main>
 
-    <!-- Товари -->
-    <main id="tab-products" class="panel" hidden>
-      <div class="pills" id="prodSub" style="margin-bottom:10px"></div>
-      <div id="prodCatalog">
-      <div class="toolbar">
-        <div class="pills" id="productPills"></div>
-        <div class="row-inline">
-          <input id="productSearch" class="search" type="search" placeholder="Пошук: назва, колір, артикул">
-          <button class="btn btn--sm" id="importSite" data-write data-owner title="Додати товари, які є на сайті, але ще не в CRM">⟳ Нові з сайту</button>
-          <button class="btn btn--primary btn--sm" id="newProduct" data-write data-owner>+ Товар</button>
+      <!-- Товари -->
+      <main id="tab-products" class="screen" data-title="Товари" hidden>
+        <header class="lt"><h1 id="prodTitle">Товари</h1>
+          <button class="icon-btn icon-btn--tint" id="newProduct" data-write data-owner title="Новий товар" aria-label="Новий товар"><svg class="ico"><use href="#i-plus"/></svg></button>
+        </header>
+        <div class="seg seg--fill seg--scroll" id="prodSub" role="group" aria-label="Розділ"></div>
+        <div id="prodCatalog">
+          <div class="searchbar"><svg class="ico"><use href="#i-search"/></svg><input id="productSearch" type="search" placeholder="Пошук: назва, колір, артикул" aria-label="Пошук товарів"></div>
+          <div class="toolbar">
+            <div class="seg seg--fill" id="productPills" role="group" aria-label="Фільтр"></div>
+          </div>
+          <p class="group__f" id="productsNote"></p>
+          <div id="productsList" class="list-inset list-inset--rows"></div>
+          <div class="row-inline row-inline--center" data-write data-owner><button class="btn btn--sm btn--ghost" id="importSite" title="Додати товари, які є на сайті, але ще не в CRM">⟳ Нові з сайту</button></div>
         </div>
-      </div>
-      <p class="sub" id="productsNote"></p>
-      <div id="productsList" class="list"></div>
-      </div>
-      <!-- Етап 9: склад та інвентаризація -->
-      <div id="prodWarehouse" hidden></div>
-    </main>
+        <!-- Етап 9: склад та інвентаризація -->
+        <div id="prodWarehouse" hidden></div>
+      </main>
 
-    <!-- Етап 9: аналітика (лише власник) -->
-    <main id="tab-analytics" class="panel panel--plain" hidden></main>
+      <!-- Етап 9: аналітика (лише власник) -->
+      <main id="tab-analytics" class="screen" data-title="Аналітика" hidden>
+        <header class="lt"><h1>Аналітика</h1></header>
+        <div id="anBody"></div>
+      </main>
 
-    <!-- Маркетинг: реклама, сторінки, автопілот -->
-    <main id="tab-marketing" class="panel panel--plain" hidden>
-      <div class="pills" id="mkSub" style="margin-bottom:12px"></div>
-      <div id="mkBody"></div>
-    </main>
+      <!-- Маркетинг: реклама, сторінки, автопілот, Threads, медіатека -->
+      <main id="tab-marketing" class="screen" data-title="Маркетинг" hidden>
+        <header class="lt"><h1 id="mkTitle">Маркетинг</h1></header>
+        <div class="seg seg--fill seg--scroll" id="mkSub" role="group" aria-label="Розділ маркетингу"></div>
+        <div id="mkBody"></div>
+      </main>
 
-    <!-- Схема: що з чим з'єднано, у реальному часі -->
-    <main id="tab-schema" class="panel panel--plain" hidden></main>
+      <!-- Схема: що з чим з'єднано, у реальному часі -->
+      <main id="tab-schema" class="screen" data-title="Схема" hidden>
+        <header class="lt"><h1>Схема</h1></header>
+        <div id="schemaRoot"></div>
+      </main>
 
-    <!-- Налаштування (лише власник) -->
-    <main id="tab-settings" class="panel panel--plain" hidden></main>
+      <!-- Налаштування (лише власник): згрупований список як у iOS -->
+      <main id="tab-settings" class="screen" data-title="Налаштування" hidden>
+        <header class="lt lt--stack"><button class="back" data-set-back hidden><svg class="ico"><use href="#i-back"/></svg><span>Налаштування</span></button><h1 id="setTitle">Налаштування</h1></header>
+        <div id="setBody"></div>
+      </main>
 
-    <!-- Діалоги: Instagram, Facebook, Telegram -->
-    <main id="tab-dialogs" class="panel" hidden>
-      <div class="toolbar">
-        <div class="pills" id="dialogPills"></div>
-        <input id="dialogSearch" class="search" type="search" placeholder="Пошук: ім'я, текст повідомлення">
-      </div>
-      <p id="aiNotice" class="notice" hidden></p>
-      <div class="dialogs" id="dialogs">
-        <div id="dialogList" class="dialogs__list"></div>
-        <section id="dialogView" class="dialogs__view">
-          <div class="empty"><div class="empty__icon">💬</div><p>Оберіть діалог зліва.</p></div>
-        </section>
-      </div>
-    </main>
+      <!-- «Ще» (телефон): решта розділів згрупованим списком -->
+      <main id="tab-more" class="screen" data-title="Ще" hidden>
+        <header class="lt"><h1>Ще</h1></header>
+        <div id="moreBody"></div>
+      </main>
+
+      <!-- Діалоги: Instagram, Facebook, Telegram — як iMessage -->
+      <main id="tab-dialogs" class="screen screen--dialogs" data-title="Діалоги" hidden>
+        <header class="lt"><h1>Діалоги</h1></header>
+        <div class="dialogs" id="dialogs">
+          <div class="dialogs__side">
+            <div class="searchbar"><svg class="ico"><use href="#i-search"/></svg><input id="dialogSearch" type="search" placeholder="Пошук: ім'я, текст повідомлення" aria-label="Пошук діалогів"></div>
+            <div class="seg seg--fill" id="dialogPills" role="group" aria-label="Статус діалогів"></div>
+            <p id="aiNotice" class="notice" hidden></p>
+            <div id="dialogList" class="dialogs__list"></div>
+          </div>
+          <section id="dialogView" class="dialogs__view">
+            <div class="empty"><div class="empty__icon"><svg class="ico ico--xl"><use href="#i-dialogs"/></svg></div><p>Оберіть діалог зліва.</p></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <!-- Телефон: нижня панель вкладок -->
+    <nav class="tabbar" id="tabbar" aria-label="Вкладки">
+      <button class="tabbar__item" data-tab="overview"><svg class="ico"><use href="#i-overview"/></svg><span>Огляд</span></button>
+      <button class="tabbar__item" data-tab="orders"><svg class="ico"><use href="#i-orders"/></svg><span>Замовлення</span><i class="count count--info" id="ordersNew" data-badge="orders" hidden></i></button>
+      <button class="tabbar__item" data-tab="dialogs"><svg class="ico"><use href="#i-dialogs"/></svg><span>Діалоги</span><i class="count" id="dialogsUnread" data-badge="dialogs" hidden></i></button>
+      <button class="tabbar__item" data-tab="customers"><svg class="ico"><use href="#i-clients"/></svg><span>Клієнти</span></button>
+      <button class="tabbar__item" data-tab="more"><svg class="ico"><use href="#i-more"/></svg><span>Ще</span></button>
+    </nav>
   </div>
 
-  <!-- Картка замовлення -->
+  <!-- Аркуш: на телефоні — знизу, на комп'ютері — бічна панель справа (замовлення, клієнт, товар, фільтри) -->
   <div id="drawerBackdrop" class="backdrop" hidden></div>
-  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog"></aside>
+  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog" aria-label="Деталі" tabindex="-1"></aside>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
   <script src="/crm/schema.js"></script>
   <script src="/crm/app.js"></script>

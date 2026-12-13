@@ -51,6 +51,34 @@
   }
   function badge(st) { return '<span class="badge s-' + esc(st) + '">' + esc(STATUS_ONE[st] || st) + "</span>"; }
 
+  // ── Етап 11: iOS-примітиви (іконки, рядки списків, аватари) ─────────
+  function icon(id, cls) { return '<svg class="ico' + (cls ? " " + cls : "") + '" aria-hidden="true"><use href="#i-' + id + '"/></svg>'; }
+  var CHEV = icon("chevron", "chev");
+  var SRC_ICO = { SITE: "globe", TELEGRAM: "telegram", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "threads", TIKTOK: "tiktok", MANUAL: "pencil" };
+  function srcIcon(s) { return '<span class="srow__src" title="' + esc(SOURCE[s] || s) + '">' + icon(SRC_ICO[s] || "globe") + "</span>"; }
+  function initials(name) {
+    var p = String(name || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
+    return ((p[0] || "?").charAt(0) + (p[1] ? p[1].charAt(0) : "")).toUpperCase();
+  }
+  /** Рядок згрупованого списку. o = { icon, tone, title, sub, value, chev, attrs, tag, cls } */
+  function cell(o) {
+    var tag = o.tag || "button";
+    return "<" + tag + ' class="cell' + (o.icon ? " cell--icon" : "") + (o.cls ? " " + o.cls : "") + '"' + (tag === "button" ? ' type="button"' : "") + (o.attrs || "") + ">" +
+      (o.icon ? '<span class="cell__icon' + (o.tone ? " cell__icon--" + o.tone : "") + '">' + icon(o.icon) + "</span>" : "") +
+      '<span class="cell__body"><span class="cell__title">' + (o.html ? o.title : esc(o.title)) + "</span>" + (o.sub ? '<span class="cell__sub">' + (o.subHtml ? o.sub : esc(o.sub)) + "</span>" : "") + "</span>" +
+      (o.value != null && o.value !== "" ? '<span class="cell__value">' + o.value + "</span>" : "") +
+      (o.chev === false ? "" : CHEV) + "</" + tag + ">";
+  }
+  function group(header, inner, footer) {
+    return '<section class="group">' + (header ? '<h2 class="group__h">' + esc(header) + "</h2>" : "") +
+      '<div class="list-inset">' + inner + "</div>" + (footer ? '<p class="group__f">' + footer + "</p>" : "") + "</section>";
+  }
+  function stepper(name, value, attrs) {
+    return '<span class="stepper"><button type="button" data-step="-1" aria-label="Менше">−</button>' +
+      '<input type="number" inputmode="numeric" name="' + name + '" value="' + esc(value == null ? "" : value) + '"' + (attrs || "") + ">" +
+      '<button type="button" data-step="1" aria-label="Більше">+</button></span>';
+  }
+
   var toastTimer;
   function toast(msg, isError) {
     var t = $("#toast");
@@ -106,26 +134,64 @@
     }).then(function () { btn.disabled = false; });
   });
   // Етап 9: «Вийти» завершує сесію й на сервері (власник може бачити й завершувати сесії менеджерів).
-  $("#logout").addEventListener("click", function () {
+  function doLogout() {
     var tk = token();
     if (tk) fetch("/api/crm/logout", { method: "POST", headers: { Authorization: "Bearer " + tk } }).catch(function () {});
     logout();
-  });
+  }
+  $("#logout").addEventListener("click", doLogout);
 
-  // ── Tabs ───────────────────────────────────────────────────
-  $("#tabs").addEventListener("click", function (e) {
-    var b = e.target.closest(".tab");
-    if (!b) return;
-    showTab(b.dataset.tab);
-  });
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "schema", "settings"];
+  // ── Навігація (етап 11): нижня панель вкладок на телефоні, бічна панель на комп'ютері ──
+  function onNav(e) {
+    var b = e.target.closest("[data-tab]");
+    if (b) { go(b.dataset.tab, b.dataset.sub); return; }
+    if (e.target.closest("[data-account]")) openAccount();
+  }
+  $("#sidebar").addEventListener("click", onNav);
+  $("#tabbar").addEventListener("click", onNav);
+  /** Перехід у розділ; sub — підрозділ («Склад» у Товарах, «Медіа» в Маркетингу). */
+  function go(tab, sub) {
+    if (tab === "products" && sub) { wh.view = sub === "stock" ? "stock" : sub === "catalog" ? "catalog" : sub; }
+    if (tab === "marketing" && sub) mk.sub = sub;
+    if (tab === "settings" && sub !== undefined) setv.section = sub || "";
+    if (tab === state.tab && tab === "dialogs" && dlg.currentId) closeDialogView();
+    showTab(tab);
+  }
+  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "schema", "settings", "more"];
+  var MAIN_TABS = ["overview", "orders", "dialogs", "customers"];
+  function navKey() {
+    if (state.tab === "products") return "products:" + (wh.view === "stock" ? "stock" : "catalog");
+    if (state.tab === "marketing") return mk.sub === "media" ? "marketing:media" : "marketing";
+    return state.tab;
+  }
+  function markNav() {
+    var key = navKey();
+    document.querySelectorAll("#sidebar .tab[data-tab]").forEach(function (x) {
+      var k = x.dataset.tab + (x.dataset.sub && x.dataset.sub !== "catalog" ? ":" + x.dataset.sub : x.dataset.tab === "products" ? ":catalog" : "");
+      var on = k === key;
+      x.classList.toggle("is-active", on);
+      if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
+    });
+    var phoneKey = MAIN_TABS.indexOf(state.tab) >= 0 ? state.tab : "more";
+    document.querySelectorAll("#tabbar [data-tab]").forEach(function (x) {
+      var on = x.dataset.tab === phoneKey;
+      x.classList.toggle("is-active", on);
+      if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
+    });
+  }
+  function setNavTitle() {
+    var el = $("#tab-" + state.tab);
+    var h = el && el.querySelector(".lt h1");
+    $("#navTitle").textContent = h ? h.textContent : "";
+  }
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
     if ((name === "settings" || name === "analytics") && !isOwner()) name = "overview";
     if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
-    document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("is-active", x.dataset.tab === name); });
+    document.body.classList.toggle("has-chat", name === "dialogs" && !!dlg.currentId);
     TABS.forEach(function (t) { $("#tab-" + t).hidden = t !== name; });
+    markNav();
     try { localStorage.setItem("stanley_crm_tab", name); } catch (e) { /* private mode */ }
     if (name === "overview") loadOverview();
     if (name === "orders") refreshLists();
@@ -133,45 +199,159 @@
     if (name === "dialogs") loadDialogs();
     if (name === "products") loadProducts();
     if (name === "marketing") loadMarketing();
-    if (name === "settings") loadSettings();
+    if (name === "settings") { applySetSection(); loadSettings(); }
     if (name === "analytics") loadAnalytics();
-    if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#tab-schema"), CRM, isOwner());
+    if (name === "more") renderMore();
+    if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#schemaRoot"), CRM, isOwner());
+    setNavTitle();
     window.scrollTo(0, 0);
+    onScroll();
+  }
+  // Великий заголовок згортається в компактну шапку під час прокрутки (як в iOS).
+  function onScroll() { document.body.classList.toggle("is-scrolled", window.scrollY > 44); }
+  window.addEventListener("scroll", onScroll, { passive: true });
+
+  // «Ще» (телефон): решта розділів згрупованим списком + мова, оформлення, вихід.
+  function renderMore() {
+    var u = state.user || {};
+    $("#moreBody").innerHTML =
+      group("", cell({ icon: "person", tone: "grey", title: u.kind === "owner" ? "Власник" : (u.name || ""), sub: u.kind === "owner" ? "StanSmay CRM" : ROLE[u.role] || u.role, chev: false, cls: "cell--static", tag: "div" })) +
+      group("Магазин",
+        cell({ icon: "products", title: "Товари", attrs: ' data-tab="products" data-sub="catalog"' }) +
+        cell({ icon: "stock", tone: "orange", title: "Склад", attrs: ' data-tab="products" data-sub="stock"' }) +
+        cell({ icon: "calc", tone: "teal", title: "Інвентаризація", attrs: ' data-tab="products" data-sub="inventory"' }) +
+        cell({ icon: "bell", tone: "indigo", title: "Лист очікування", attrs: ' data-tab="products" data-sub="waitlist"' })) +
+      group("Маркетинг і дані",
+        cell({ icon: "marketing", tone: "pink", title: "Маркетинг", attrs: ' data-tab="marketing" data-sub="' + (isOwner() ? "ads" : "autopilot") + '"' }) +
+        (isOwner() ? cell({ icon: "analytics", tone: "blue", title: "Аналітика", attrs: ' data-tab="analytics"' }) : "") +
+        (isOwner() ? cell({ icon: "media", tone: "teal", title: "Медіа", attrs: ' data-tab="marketing" data-sub="media"' }) : "") +
+        cell({ icon: "schema", tone: "indigo", title: "Схема", attrs: ' data-tab="schema"' })) +
+      (isOwner() ? group("", cell({ icon: "settings", tone: "grey", title: "Налаштування", attrs: ' data-tab="settings" data-sub=""' })) : "") +
+      prefsGroup() +
+      group("", '<button type="button" class="cell cell--center cell--danger" data-logout>Вийти</button>');
+    syncPrefSegs();
+  }
+  $("#moreBody").addEventListener("click", function (e) {
+    if (e.target.closest("[data-logout]")) { doLogout(); return; }
+    var b = e.target.closest("[data-tab]");
+    if (b) go(b.dataset.tab, b.dataset.sub);
+  });
+  /** Мова й оформлення — сегментовані перемикачі (у «Ще», у «Налаштуваннях», в аркуші облікового запису). */
+  function prefsGroup() {
+    return group("Мова",
+      '<div class="cell cell--static"><span class="cell__icon cell__icon--blue">' + icon("globe") + '</span><span class="cell__body"><span class="cell__title">Мова</span></span>' +
+      '<div class="seg" data-pref-seg="lang" role="group" aria-label="Мова"><button type="button" data-pref-val="uk">UA</button><button type="button" data-pref-val="ru">RU</button><button type="button" data-pref-val="en">EN</button></div></div>') +
+      group("Оформлення",
+      '<div class="cell cell--static"><span class="cell__icon cell__icon--grey">' + icon("appearance") + '</span><span class="cell__body"><span class="cell__title">Тема</span></span>' +
+      '<div class="seg" data-pref-seg="theme" role="group" aria-label="Тема"><button type="button" data-pref-val="">Авто</button><button type="button" data-pref-val="light">Світла</button><button type="button" data-pref-val="dark">Темна</button></div></div>',
+      "«Авто» — як у системі телефону чи комп'ютера.");
+  }
+  function openAccount() {
+    var u = state.user || {};
+    openPanel(head(u.kind === "owner" ? "Власник" : u.name || "") + prefsGroup() +
+      group("", '<button type="button" class="cell cell--center cell--danger" data-logout>Вийти</button>'));
+    syncPrefSegs();
   }
   function isOwner() { return !!state.user && state.user.role === "OWNER"; }
   function canWrite() { return !!state.user && state.user.role !== "VIEWER"; }
 
   // ── Stats + status pills ───────────────────────────────────
+  function setBadge(kind, n) {
+    document.querySelectorAll('[data-badge="' + kind + '"]').forEach(function (el) {
+      el.textContent = n > 99 ? "99+" : String(n || 0);
+      el.hidden = !n;
+    });
+  }
+  // Етап 11: сегментований перемикач «Нові · В роботі · Відправлені · Усі»; решта статусів — у «Фільтрах».
+  var SEG_STATUS = [["NEW", "Нові"], ["CONFIRMED", "В роботі"], ["SHIPPED", "Відправлені"], ["", "Усі"]];
+  function renderStatusSeg() {
+    var c = (state.stats && state.stats.byStatus) || {};
+    $("#statusPills").innerHTML = SEG_STATUS.map(function (p) {
+      var on = state.status === p[0];
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-status="' + p[0] + '">' + esc(p[1]) +
+        (p[0] && c[p[0]] ? "<i>" + c[p[0]] + "</i>" : "") + "</button>";
+    }).join("");
+    renderActiveFilters();
+  }
   function loadStats() {
     return api("/stats").then(function (s) {
       state.stats = s;
       var c = s.byStatus || {};
-      var all = Object.keys(c).reduce(function (a, k) { return a + c[k]; }, 0);
-      var n = $("#ordersNew");
-      n.textContent = String(c.NEW || 0);
-      n.hidden = !c.NEW;
-      var pills = [["", "Усі", all]].concat(Object.keys(STATUS).map(function (k) { return [k, STATUS[k], c[k] || 0]; }));
-      $("#statusPills").innerHTML = pills.map(function (p) {
-        return '<button class="pill' + (state.status === p[0] ? " is-active" : "") + '" data-status="' + p[0] + '">' +
-          esc(p[1]) + "<i>" + p[2] + "</i></button>";
-      }).join("");
+      setBadge("orders", c.NEW || 0);
+      renderStatusSeg();
     });
   }
   function stat(v, label) { return '<div class="stat"><b>' + esc(v) + "</b><span>" + esc(label) + "</span></div>"; }
   $("#statusPills").addEventListener("click", function (e) {
-    var b = e.target.closest(".pill");
+    var b = e.target.closest("[data-status]");
     if (!b) return;
     state.status = b.dataset.status;
     state.page = 1;
-    document.querySelectorAll("#statusPills .pill").forEach(function (x) { x.classList.toggle("is-active", x === b); });
+    renderStatusSeg();
     loadOrders();
   });
-  $("#sourceFilter").addEventListener("change", function (e) { state.source = e.target.value; state.page = 1; loadOrders(); });
-  $("#callbackFilter").addEventListener("click", function (e) {
-    state.callback = !state.callback;
-    e.currentTarget.setAttribute("aria-pressed", String(state.callback));
-    e.currentTarget.classList.toggle("is-active", state.callback);
+  /** Активні фільтри — чипи з ✕ над списком. */
+  function renderActiveFilters() {
+    var chips = [];
+    if (state.status && !SEG_STATUS.some(function (p) { return p[0] === state.status; })) chips.push(["status", STATUS[state.status] || state.status]);
+    if (state.source) chips.push(["source", SOURCE[state.source] || state.source]);
+    if (state.callback) chips.push(["callback", "📞 Передзвонити"]);
+    if (state.receipt) chips.push(["receipt", "🧾 Чек отримано — перевірити"]);
+    $("#activeFilters").innerHTML = chips.map(function (c) {
+      return '<button type="button" class="chip is-active" data-clear="' + c[0] + '">' + esc(c[1]) + " " + icon("close") + "</button>";
+    }).join("");
+    $("#filtersMark").hidden = !chips.length;
+  }
+  $("#activeFilters").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-clear]");
+    if (!b) return;
+    var k = b.dataset.clear;
+    if (k === "status") state.status = "";
+    else state[k] = k === "source" ? "" : false;
     state.page = 1;
+    renderStatusSeg();
+    loadOrders();
+  });
+  // Аркуш «Фільтри»: усі статуси, джерело, «Передзвонити», чеки, вивантаження CSV.
+  $("#ordersFilters").addEventListener("click", openOrderFilters);
+  function openOrderFilters() {
+    var c = (state.stats && state.stats.byStatus) || {};
+    var all = Object.keys(c).reduce(function (a, k) { return a + c[k]; }, 0);
+    var check = function (on) { return on ? icon("check", "chev") : ""; };
+    var stRows = [["", "Усі", all]].concat(Object.keys(STATUS).map(function (k) { return [k, STATUS[k], c[k] || 0]; })).map(function (p) {
+      return cell({ title: p[1], value: '<span class="cell__count">' + p[2] + "</span>" + check(state.status === p[0]), chev: false, attrs: ' data-f-status="' + p[0] + '"' });
+    }).join("");
+    var srcRows = [["", "Усі джерела"]].concat(Object.keys(SOURCE).map(function (k) { return [k, SOURCE[k]]; })).map(function (p) {
+      return cell({ icon: p[0] ? SRC_ICO[p[0]] : "globe", tone: "grey", title: p[0] ? p[1].charAt(0).toUpperCase() + p[1].slice(1) : p[1], value: check((state.source || "") === p[0]), chev: false, attrs: ' data-f-source="' + p[0] + '"' });
+    }).join("");
+    openPanel(head("Фільтри") +
+      group("Статус", stRows) +
+      group("Звідки", srcRows) +
+      group("Показати лише",
+        '<label class="cell cell--static switch"><input type="checkbox" data-f-flag="callback"' + (state.callback ? " checked" : "") + '> <span>📞 Заявки «Передзвонити»</span></label>' +
+        '<label class="cell cell--static switch"><input type="checkbox" data-f-flag="receipt"' + (state.receipt ? " checked" : "") + '> <span>🧾 Чек отримано — перевірити</span></label>') +
+      group("", cell({ icon: "doc", tone: "grey", title: "⬇︎ CSV", sub: "Завантажити поточний список у таблицю", attrs: " data-f-csv" })) +
+      '<div class="sheet__foot sheet__foot--any"><button type="button" class="btn btn--primary btn--lg" data-close>Готово</button></div>');
+  }
+  $("#drawer").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-f-status],[data-f-source],[data-f-csv]");
+    if (!b) return;
+    if (b.hasAttribute("data-f-csv")) { exportCsv(); return; }
+    if (b.dataset.fStatus !== undefined) state.status = b.dataset.fStatus;
+    if (b.dataset.fSource !== undefined) state.source = b.dataset.fSource;
+    state.page = 1;
+    renderStatusSeg();
+    loadOrders();
+    var keep = $("#drawer").scrollTop;
+    openOrderFilters();
+    $("#drawer").scrollTop = keep;
+  });
+  $("#drawer").addEventListener("change", function (e) {
+    var f = e.target.dataset.fFlag;
+    if (!f) return;
+    state[f] = e.target.checked;
+    state.page = 1;
+    renderStatusSeg();
     loadOrders();
   });
   var searchTimer;
@@ -187,44 +367,124 @@
     if (state.q) qs.set("q", state.q);
     if (state.source) qs.set("source", state.source);
     if (state.callback) qs.set("callback", "1");
+    if (state.receipt) qs.set("receipt", "1");
     return api("/orders?" + qs).then(renderOrders).catch(function (e) { toast(e.message, true); });
+  }
+  /** Наступна дія із замовленням: Підтвердити → Створити ТТН → (статус НП) Позначити відправленим. */
+  function nextAction(o) {
+    var ship = liveShipment(o) || (o.shipments && o.shipments.filter(function (s) { return s.status !== "CANCELLED"; })[0]) || null;
+    var closed = ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].indexOf(o.status) >= 0;
+    var needAddress = o.callback && !o.cityName && !o.cityRef;
+    if (o.status === "NEW") return { act: "confirm", label: "Підтвердити", icon: "check", tone: "ok" };
+    if (!ship && !closed && !needAddress) return { act: "ttn", label: "Створити ТТН", icon: "truck", tone: "ship" };
+    if (ship && o.status === "CONFIRMED") return { act: "shipped", label: "Позначити відправленим", icon: "orders", tone: "ok" };
+    return null;
+  }
+  function canCancel(o) {
+    var ship = liveShipment(o);
+    return ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].indexOf(o.status) < 0 && !ship;
+  }
+  function orderRow(o) {
+    var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
+    var na = nextAction(o);
+    var place = o.callback && !o.cityName ? "уточнить менеджер" : o.cityName;
+    return '<div class="srow" data-id="' + esc(o.id) + '">' +
+      (na ? '<div class="srow__acts srow__acts--lead" data-write><button type="button" class="srow__act srow__act--' + na.tone + '" data-qa="' + na.act + '" tabindex="-1">' + icon(na.icon) + esc(na.label) + "</button></div>" : "") +
+      (canCancel(o) ? '<div class="srow__acts srow__acts--trail" data-write><button type="button" class="srow__act srow__act--bad" data-qa="cancel" tabindex="-1">' + icon("close") + "Скасувати</button></div>" : "") +
+      '<div class="srow__content"><button type="button" class="srow__open" data-open>' + srcIcon(o.source) +
+        '<span class="srow__main"><span class="srow__top"><span class="srow__title">' + esc(o.number) + " · " + esc((o.firstName + " " + o.lastName).trim()) + "</span>" +
+          '<span class="srow__time" title="' + esc(dt(o.createdAt)) + '">' + esc(shortTime(o.createdAt)) + "</span></span>" +
+        '<span class="srow__line"><span class="srow__sum">' + uah(o.total) + "</span>" + badge(o.status) +
+          (o.callback ? '<span class="tag tag--warn" title="Передзвонити, уточнити доставку">📞 передзвонити</span>' : "") + payTag(o) +
+          (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</span>" +
+        '<span class="srow__line"><span>' + esc(place || "—") + " · " + qty + " шт" + (o.utm && o.utm.campaign ? " · " + esc(o.utm.campaign) : "") + "</span></span></span>" +
+        CHEV + "</button>" +
+        (na ? '<button type="button" class="srow__qa btn btn--sm" data-write data-qa="' + na.act + '">' + esc(na.label) + "</button>" : "") +
+        "</div></div>";
   }
   function renderOrders(d) {
     state.lastOrders = d.items;
     if (!d.items.length) {
-      $("#ordersList").innerHTML = '<div class="empty"><div class="empty__icon">📭</div><p>Замовлень не знайдено.</p></div>';
-      $("#pager").innerHTML = "";
+      $("#ordersList").innerHTML = "";
+      $("#pager").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("orders", "ico--xl") + "</div><p>Замовлень не знайдено.</p></div>";
       return;
     }
-    $("#ordersList").innerHTML =
-      '<table class="table"><thead><tr><th>№</th><th>Дата</th><th>Клієнт</th><th>Доставка</th><th>Сума</th><th>Статус</th><th>ТТН</th></tr></thead><tbody>' +
-      d.items.map(function (o) {
-        var ship = o.shipments && o.shipments[0];
-        var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
-        return '<tr class="row" data-id="' + esc(o.id) + '">' +
-          '<td data-l="№"><b>' + esc(o.number) + '</b><div class="sub">' + esc(SOURCE[o.source] || o.source) +
-            (o.utm && o.utm.campaign ? " · " + esc(o.utm.campaign) : "") + "</div>" +
-            (o.callback ? '<span class="tag tag--warn" title="Передзвонити, уточнити доставку">📞 передзвонити</span>' : "") + "</td>" +
-          '<td data-l="Дата" class="num">' + esc(dt(o.createdAt)) + "</td>" +
-          '<td data-l="Клієнт">' + esc(o.lastName + " " + o.firstName) + '<div class="sub num">' + esc(o.phone) + "</div></td>" +
-          '<td data-l="Доставка">' + (o.callback && !o.cityName ? '<span class="sub">уточнить менеджер</span>' : esc(o.cityName) + '<div class="sub">' + esc(DELIVERY[o.deliveryType] || "") + "</div>") + "</td>" +
-          '<td data-l="Сума" class="num"><b>' + uah(o.total) + '</b><div class="sub">' + qty + " шт · " + esc(PAYMENT[o.paymentType] || "") +
-            (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</div>" + payTag(o) + "</td>" +
-          '<td data-l="Статус">' + badge(o.status) + "</td>" +
-          '<td data-l="ТТН">' + (ship ? '<span class="mono">' + esc(ship.ttn) + '</span><div class="sub">' + esc(SHIP_STATUS[ship.status] || ship.status) + "</div>" : '<span class="sub">—</span>') + "</td>" +
-          "</tr>";
-      }).join("") + "</tbody></table>";
+    $("#ordersList").innerHTML = d.items.map(orderRow).join("");
     var pages = Math.ceil(d.total / d.pageSize);
     $("#pager").innerHTML = pages > 1
-      ? '<button class="btn btn--sm" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? " disabled" : "") + '>←</button>' +
+      ? '<button class="btn btn--sm" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? " disabled" : "") + ' aria-label="Попередня сторінка">←</button>' +
         '<span class="sub">' + d.page + " / " + pages + "</span>" +
-        '<button class="btn btn--sm" data-page="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ">→</button>"
+        '<button class="btn btn--sm" data-page="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ' aria-label="Наступна сторінка">→</button>'
       : "";
   }
+  /** Швидка дія з рядка (жест або кнопка на комп'ютері). */
+  function quickAction(id, act, btn) {
+    var o = (state.lastOrders || []).find(function (x) { return String(x.id) === String(id); });
+    if (!o) return;
+    if (act === "cancel" && !confirm("Скасувати замовлення " + o.number + "?")) { closeSwipes(); return; }
+    if (btn) btn.disabled = true;
+    var req = act === "ttn" ? api("/orders/" + id + "/ttn", { method: "POST" })
+      : api("/orders/" + id, { method: "PATCH", body: { status: act === "confirm" ? "CONFIRMED" : act === "shipped" ? "SHIPPED" : "CANCELLED" } });
+    req.then(function (d) {
+      toast(act === "ttn" ? "ТТН " + d.ttn + " створено" : act === "confirm" ? "Підтверджено" : act === "shipped" ? "Позначено відправленим" : "Скасовано");
+      refreshLists();
+    }).catch(function (ex) { toast(ex.message, true); if (btn) btn.disabled = false; closeSwipes(); });
+  }
   $("#ordersList").addEventListener("click", function (e) {
-    var tr = e.target.closest("tr.row");
-    if (tr) openOrder(tr.dataset.id);
+    var row = e.target.closest(".srow");
+    if (!row) return;
+    if (swipe.moved) { swipe.moved = false; return; }
+    var qa = e.target.closest("[data-qa]");
+    if (qa) { e.stopPropagation(); quickAction(row.dataset.id, qa.dataset.qa, qa); return; }
+    if (row.classList.contains("is-open-lead") || row.classList.contains("is-open-trail")) { closeSwipes(); return; }
+    openOrder(row.dataset.id);
   });
+  // Жести: зсув праворуч — наступна дія (Підтвердити / ТТН), ліворуч — «Скасувати». Без жесту — ті самі дії в картці.
+  var swipe = { row: null, x0: 0, y0: 0, dx: 0, active: false, moved: false };
+  function closeSwipes(except) {
+    document.querySelectorAll(".srow.is-open-lead, .srow.is-open-trail").forEach(function (r) {
+      if (r !== except) r.classList.remove("is-open-lead", "is-open-trail");
+    });
+  }
+  $("#ordersList").addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "mouse" || !canWrite()) return;
+    var row = e.target.closest(".srow");
+    if (!row) return;
+    swipe = { row: row, x0: e.clientX, y0: e.clientY, dx: 0, active: false, moved: false };
+  });
+  $("#ordersList").addEventListener("pointermove", function (e) {
+    var s = swipe;
+    if (!s.row) return;
+    var dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+    if (!s.active) {
+      if (Math.abs(dy) > 10) { s.row = null; return; }
+      if (Math.abs(dx) < 10) return;
+      s.active = true;
+      closeSwipes(s.row);
+      s.row.classList.add("is-dragging");
+    }
+    var hasLead = !!s.row.querySelector(".srow__acts--lead"), hasTrail = !!s.row.querySelector(".srow__acts--trail");
+    var base = s.row.classList.contains("is-open-lead") ? 88 : s.row.classList.contains("is-open-trail") ? -88 : 0;
+    var x = Math.max(hasTrail ? -120 : 0, Math.min(hasLead ? 120 : 0, base + dx));
+    s.dx = x;
+    s.row.querySelector(".srow__content").style.transform = "translateX(" + x + "px)";
+  });
+  function endSwipe() {
+    var s = swipe;
+    if (!s.row) return;
+    var content = s.row.querySelector(".srow__content");
+    s.row.classList.remove("is-dragging");
+    content.style.transform = "";
+    if (s.active) {
+      s.moved = true;
+      s.row.classList.toggle("is-open-lead", s.dx > 44);
+      s.row.classList.toggle("is-open-trail", s.dx < -44);
+      setTimeout(function () { swipe.moved = false; }, 350);
+    }
+    swipe.row = null;
+  }
+  $("#ordersList").addEventListener("pointerup", endSwipe);
+  $("#ordersList").addEventListener("pointercancel", endSwipe);
   $("#pager").addEventListener("click", function (e) {
     var b = e.target.closest("[data-page]");
     if (!b || b.disabled) return;
@@ -245,14 +505,45 @@
     if (location.hash !== "#order-" + id) history.replaceState(null, "", "#order-" + id);
     return api("/orders/" + id).then(function (d) { renderDrawer(d.order); }).catch(function (e) { toast(e.message, true); });
   }
+  var lastFocus = null;
+  function showDrawer() {
+    var dr = $("#drawer");
+    if (dr.hidden) lastFocus = document.activeElement;
+    dr.hidden = false;
+    $("#drawerBackdrop").hidden = false;
+    document.documentElement.style.overflow = "hidden";
+    setTimeout(function () { if (!dr.hidden && !dr.contains(document.activeElement)) dr.focus({ preventScroll: true }); }, 30);
+  }
   function closeDrawer() {
     $("#drawer").hidden = true;
     $("#drawerBackdrop").hidden = true;
+    document.documentElement.style.overflow = "";
     state.current = null;
     if (location.hash.indexOf("#order-") === 0) history.replaceState(null, "", location.pathname);
+    if (lastFocus && lastFocus.focus && document.contains(lastFocus)) { try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* */ } }
+    lastFocus = null;
   }
   $("#drawerBackdrop").addEventListener("click", closeDrawer);
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDrawer(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
+  // Аркуш на телефоні: потягнути вниз за шапку — закрити.
+  (function () {
+    var y0 = null, dy = 0, dr = $("#drawer");
+    dr.addEventListener("touchstart", function (e) {
+      if (window.innerWidth >= 768 || dr.scrollTop > 0 || !e.target.closest(".drawer__head")) { y0 = null; return; }
+      y0 = e.touches[0].clientY; dy = 0;
+    }, { passive: true });
+    dr.addEventListener("touchmove", function (e) {
+      if (y0 == null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      dr.style.transform = "translateY(" + dy + "px)";
+    }, { passive: true });
+    dr.addEventListener("touchend", function () {
+      if (y0 == null) return;
+      dr.style.transform = "";
+      if (dy > 110) closeDrawer();
+      y0 = null;
+    });
+  })();
 
   function utmLine(o) {
     var u = o.utm || {};
@@ -269,25 +560,37 @@
   function liveShipment(o) {
     return (o.shipments || []).filter(function (s) { return s.status !== "CANCELLED"; })[0] || null;
   }
+  function kvRow(label, valueHtml) {
+    return '<div class="cell cell--static"><span class="cell__body"><span class="cell__sub">' + esc(label) + '</span><span class="cell__title cell__sub--wrap" style="white-space:normal">' + valueHtml + "</span></span></div>";
+  }
 
+  // Картка замовлення: на телефоні — аркуш знизу, на комп'ютері — панель справа. Головна дія закріплена внизу.
   function renderDrawer(o) {
     state.current = o;
     var ship = liveShipment(o);
     var closed = ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].indexOf(o.status) >= 0;
     var warnings = (o.events || []).filter(function (e) { return e.type === "warning"; });
-
-    var actions = [];
-    if (o.status === "NEW") actions.push('<button class="btn btn--primary" data-act="confirm">✅ Підтвердити</button>');
     var needAddress = o.callback && !o.cityName && !o.cityRef;
-    if (!ship && !closed && !needAddress) actions.push('<button class="btn' + (o.status === "CONFIRMED" ? " btn--primary" : "") + '" data-act="ttn">📦 Створити ТТН</button>');
-    if (ship) actions.push('<button class="btn" data-act="refresh">🔄 Оновити статус</button>');
-    actions.push('<button class="btn" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
-    if (!closed && !ship) actions.push('<button class="btn btn--danger" data-act="cancel">Скасувати</button>');
-    if (o.status === "CANCELLED") actions.push('<button class="btn" data-act="reopen">Відновити</button>');
+    var na = nextAction(o);
+
+    // Кроки: Підтвердити → ТТН → Відправлено
+    var stepIdx = o.status === "NEW" ? 0 : !ship && o.status === "CONFIRMED" ? 1 : o.status === "CONFIRMED" ? 2 : 3;
+    var steps = closed && o.status !== "DELIVERED" ? "" : '<div class="steps" aria-hidden="true">' + ["Підтвердити", "ТТН", "Відправлено"].map(function (l, i) {
+      return '<span class="' + (i < stepIdx ? "is-done" : i === stepIdx ? "is-now" : "") + '">' + esc(l) + "</span>";
+    }).join("") + "</div>";
+
+    // Другорядні дії (без головної — вона внизу)
+    var actions = [];
+    if (ship) actions.push('<button class="btn btn--sm" data-act="refresh">🔄 Оновити статус</button>');
+    if (o.status === "CONFIRMED" && !ship && !needAddress) actions.push('<button class="btn btn--sm" data-act="shipped">Позначити відправленим</button>');
+    actions.push('<button class="btn btn--sm" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
+    if (!closed && !ship) actions.push('<button class="btn btn--sm btn--danger" data-act="cancel">Скасувати</button>');
+    if (o.status === "CANCELLED") actions.push('<button class="btn btn--sm" data-act="reopen">Відновити</button>');
 
     var items = o.items.map(function (it) {
-      return "<tr><td>" + esc(it.name) + (it.color ? ' <span class="tag">' + esc(it.color) + "</span>" : "") +
-        '</td><td class="num">× ' + it.qty + '</td><td class="num">' + uah(it.unitPrice * it.qty) + "</td></tr>";
+      return '<div class="cell cell--static"><span class="cell__body"><span class="cell__title" style="white-space:normal">' + esc(it.name) + "</span>" +
+        '<span class="cell__sub">' + (it.color ? esc(it.color) + " · " : "") + "× " + it.qty + "</span></span>" +
+        '<span class="cell__value"><b>' + uah(it.unitPrice * it.qty) + "</b></span></div>";
     }).join("");
 
     var place = o.deliveryType === "NP_COURIER"
@@ -295,70 +598,73 @@
       : o.warehouseText ? esc(o.warehouseText) : o.warehouseNumber ? "№" + esc(o.warehouseNumber) : "";
 
     var shipments = (o.shipments || []).map(function (s) {
-      return '<div class="row-inline"><span class="mono">' + esc(s.ttn) + "</span>" +
+      return '<span class="mono">' + esc(s.ttn) + "</span> " +
         '<span class="tag">' + esc(SHIP_STATUS[s.status] || s.status) + "</span>" +
-        (s.codAmount ? '<span class="tag">наложка ' + uah(s.codAmount) + "</span>" : "") +
-        (s.costOnSite ? '<span class="sub">доставка ~' + uah(s.costOnSite) + "</span>" : "") + "</div>";
-    }).join("") || '<span class="sub">ТТН ще немає</span>';
+        (s.codAmount ? ' <span class="tag">наложка ' + uah(s.codAmount) + "</span>" : "") +
+        (s.costOnSite ? ' <span class="sub">доставка ~' + uah(s.costOnSite) + "</span>" : "");
+    }).join("<br>") || '<span class="sub">ТТН ще немає</span>';
 
     var timeline = (o.events || []).map(function (e) {
       return '<li><b>' + esc(EVENT[e.type] || e.type) + "</b> " + eventText(e) +
         '<div class="sub">' + esc(dt(e.createdAt)) + " · " + esc(e.actorName || e.actor || "") + "</div></li>";
     }).join("");
 
+    var pay = payTag(o);
+    var totals = '<div class="cell cell--static"><span class="cell__body"><span class="cell__title">' + (o.prepayRequired > 0 ? "До сплати" : "Разом") + "</span>" +
+      '<span class="cell__sub">' + esc(PAYMENT[o.paymentType] || o.paymentType) + (o.paymentMethod ? " (" + esc(o.paymentMethod) + ")" : "") + "</span></span>" +
+      '<span class="cell__value"><b>' + uah(o.total) + "</b></span></div>" +
+      (o.discount ? kvRow("Знижка", "−" + uah(o.discount)) : "") +
+      (o.shippingCost ? kvRow("Доставка", uah(o.shippingCost)) : "") +
+      (o.codFee ? kvRow("Комісія наложки", uah(o.codFee)) : "");
+
     $("#drawer").innerHTML =
       '<div class="drawer__head"><h2>' + esc(o.number) + "</h2>" + badge(o.status) +
-      '<button class="btn btn--ghost" data-act="close" title="Закрити">✕</button></div>' +
-      '<div class="sub">' + esc(dt(o.createdAt)) + " · джерело: " + esc(SOURCE[o.source] || o.source) + "</div>" +
-      utmLine(o) +
+      '<button class="btn btn--ghost" data-act="close" title="Закрити" aria-label="Закрити">' + icon("close", "ico--sm") + "</button></div>" +
+      '<div class="sheet__meta"><div class="sub">' + esc(dt(o.createdAt)) + " · джерело: " + esc(SOURCE[o.source] || o.source) + "</div>" + utmLine(o) + "</div>" +
+      steps +
       (o.callback ? '<div class="box box--warn"><b>📞 Передзвонити, уточнити доставку.</b> <span class="sub">Клієнт залишив лише ім\'я й телефон.' +
         (needAddress ? " Заповніть місто й відділення нижче («Виправити доставку»), тоді з'явиться «Створити ТТН»." : "") + "</span></div>" : "") +
-      (warnings.length ? '<div class="box">' + warnings.map(function (w) {
+      (warnings.length ? '<div class="box box--warn">' + warnings.map(function (w) {
         return '<div><span class="tag tag--warn">⚠</span> ' + esc(WARN[w.payload.kind] || w.payload.kind) +
           (w.payload.kind === "total_mismatch" ? " (сайт: " + uah(w.payload.declared) + ", сервер: " + uah(w.payload.computed) + ")" : "") +
           (w.payload.kind === "unknown_product" && w.payload.skus ? ": " + esc(w.payload.skus.join(", ")) : "") + "</div>";
       }).join("") + "</div>" : "") +
       '<div class="actions">' + actions.join("") + "</div>" +
 
-      '<div class="box"><h3>Товари</h3><table class="table items"><tbody>' + items + "</tbody></table>" +
-      '<div class="totals">' +
-        (o.discount ? "<span>Знижка −" + uah(o.discount) + "</span>" : "") +
-        (o.shippingCost ? "<span>Доставка " + uah(o.shippingCost) + "</span>" : "") +
-        (o.codFee ? "<span>Комісія наложки " + uah(o.codFee) + "</span>" : "") +
-        "<b>" + (o.prepayRequired > 0 ? "До сплати " : "Разом ") + uah(o.total) + "</b>" +
-        '<span class="sub">' + esc(PAYMENT[o.paymentType] || o.paymentType) + (o.paymentMethod ? " (" + esc(o.paymentMethod) + ")" : "") +
-        (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</span>" +
-        (o.prepayRequired > 0 ? '<span class="sub">Передоплата ' + uah(o.prepayRequired) + " на рахунок ФОП · на пошті " + uah(Math.max(0, o.total - Math.max(o.prepaidAmount || 0, 0))) + " + комісія НП 20 грн + 2% · доставка за тарифами НП</span>" : "") +
-      "</div>" + (payTag(o) ? '<div style="margin-top:6px">' + payTag(o) +
-        (o.receiptAt ? ' <button class="btn btn--sm" data-act="receipt" data-write>✓ Чек перевірено</button> <span class="sub">Чек не підтверджує оплату автоматично — перевірте надходження на рахунок ФОП.</span>' : "") + "</div>" : "") +
-      '<div class="row-inline" style="margin-top:10px"><label class="sub" for="prepaid">Передоплата, ₴</label>' +
-        '<input id="prepaid" class="inp" style="max-width:120px" type="number" min="0" value="' + esc(o.prepaidAmount || 0) + '">' +
-        '<button class="btn btn--sm" data-act="prepaid">Зберегти</button></div></div>' +
+      group("Товари", items + totals) +
 
-      '<div class="box"><h3>Клієнт</h3><dl class="kv">' +
-        "<dt>Отримувач</dt><dd>" + esc(o.lastName + " " + o.firstName) + "</dd>" +
-        '<dt>Телефон</dt><dd><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + "</a></dd>" +
-        (o.email ? '<dt>Email</dt><dd>' + esc(o.email) + "</dd>" : "") +
-        (o.customer ? "<dt>Історія</dt><dd>" + esc(o.customer.totalOrders) + " замовл. · отримано на " + uah(o.customer.totalSpent) + "</dd>" : "") +
-        (o.comment ? "<dt>Коментар</dt><dd>" + esc(o.comment) + "</dd>" : "") +
-      "</dl></div>" +
+      // Етап 10: стан оплати — «Очікує передоплату 200 грн», «🧾 Чек отримано — перевірити».
+      group("Оплата",
+        (pay ? '<div class="cell cell--static"><span class="cell__body"><span class="cell__title" style="white-space:normal">' + pay + "</span>" +
+          (o.receiptAt ? '<span class="cell__sub cell__sub--wrap">Чек не підтверджує оплату автоматично — перевірте надходження на рахунок ФОП.</span>' : "") + "</span>" +
+          (o.receiptAt ? '<button class="btn btn--sm" data-act="receipt" data-write>✓ Чек перевірено</button>' : "") + "</div>" : "") +
+        (o.isPaid ? kvRow("Статус", '<span class="tag tag--ok">оплачено</span>') : "") +
+        (o.prepayRequired > 0 ? kvRow("Передоплата", uah(o.prepayRequired) + " на рахунок ФОП · на пошті " + uah(Math.max(0, o.total - Math.max(o.prepaidAmount || 0, 0))) + " + комісія НП 20 грн + 2% · доставка за тарифами НП") : "") +
+        '<label class="cell cell--input"><span class="cell__label">Передоплата, ₴</span><input id="prepaid" type="number" inputmode="numeric" min="0" value="' + esc(o.prepaidAmount || 0) + '">' +
+          '<button class="btn btn--sm" data-act="prepaid">Зберегти</button></label>') +
 
-      '<div class="box"><h3>Доставка</h3><dl class="kv">' +
-        "<dt>Спосіб</dt><dd>" + (needAddress ? "уточнити в розмові" : esc(DELIVERY[o.deliveryType] || o.deliveryType)) + "</dd>" +
-        "<dt>Місто</dt><dd>" + esc(o.cityName) + (o.cityRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "") + "</dd>" +
-        "<dt>Куди</dt><dd>" + (place || "—") + (o.warehouseRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "") + "</dd>" +
-        "<dt>Посилка</dt><dd>" + shipments + "</dd>" +
-      "</dl>" +
-      (ship ? "" : '<details style="margin-top:8px"' + (needAddress ? " open" : "") + '><summary class="sub">Виправити доставку / отримувача</summary>' + editForm(o) + "</details>") +
-      "</div>" +
+      group("Доставка",
+        kvRow("Спосіб", needAddress ? "уточнити в розмові" : esc(DELIVERY[o.deliveryType] || o.deliveryType)) +
+        kvRow("Місто", esc(o.cityName || "—") + (o.cityRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "")) +
+        kvRow("Куди", (place || "—") + (o.warehouseRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "")) +
+        kvRow("Посилка", shipments) +
+        (ship ? "" : '<details class="cell cell--stack"' + (needAddress ? " open" : "") + '><summary class="sub">Виправити доставку / отримувача</summary>' + editForm(o) + "</details>")) +
 
-      '<div class="box"><h3>Нотатка менеджера</h3><textarea id="note" class="inp" placeholder="Домовленості з клієнтом, нагадування…">' +
-        esc(o.managerNote || "") + '</textarea><div style="margin-top:6px"><button class="btn btn--sm" data-act="note">Зберегти нотатку</button></div></div>' +
+      group("Клієнт",
+        kvRow("Отримувач", esc(o.lastName + " " + o.firstName)) +
+        '<a class="cell" href="tel:' + esc(o.phone) + '"><span class="cell__icon">' + icon("phone") + '</span><span class="cell__body"><span class="cell__sub">Телефон</span><span class="cell__title">' + esc(o.phone) + "</span></span>" + CHEV + "</a>" +
+        (o.email ? kvRow("Email", esc(o.email)) : "") +
+        (o.customer ? kvRow("Історія", esc(o.customer.totalOrders) + " замовл. · отримано на " + uah(o.customer.totalSpent)) : "") +
+        (o.comment ? kvRow("Коментар", esc(o.comment)) : "")) +
 
-      '<div class="box"><h3>Історія</h3><ul class="timeline">' + timeline + "</ul></div>";
+      group("Нотатка менеджера", '<div class="cell cell--stack"><textarea id="note" class="inp" placeholder="Домовленості з клієнтом, нагадування…">' +
+        esc(o.managerNote || "") + '</textarea><div><button class="btn btn--sm" data-act="note">Зберегти нотатку</button></div></div>') +
 
-    $("#drawer").hidden = false;
-    $("#drawerBackdrop").hidden = false;
+      group("Історія", '<div class="cell cell--stack"><ul class="timeline">' + timeline + "</ul></div>") +
+
+      (na ? '<div class="sheet__foot" data-write><button class="btn btn--primary btn--lg" data-act="' + na.act + '">' + icon(na.icon) + " " + esc(na.label) + "</button></div>" : "");
+
+    showDrawer();
   }
 
   function editForm(o) {
@@ -408,6 +714,7 @@
     var act = b.dataset.act;
     if (act === "close") return closeDrawer();
     if (act === "confirm") return patch({ status: "CONFIRMED" }, "Підтверджено");
+    if (act === "shipped") return patch({ status: "SHIPPED" }, "Позначено відправленим");
     if (act === "cancel") { if (confirm("Скасувати замовлення " + o.number + "?")) patch({ status: "CANCELLED" }, "Скасовано"); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");
@@ -446,8 +753,8 @@
     patch(body, "Дані збережено");
   });
 
-  // ── Customers (етап 10: база клієнтів, сегменти, імпорт архіву, аудиторія Meta) ──
-  var cl = { page: 1, analytics: null };
+  // ── Клієнти (етап 10 + 11): пошук, сегменти чипами, фільтри в аркуші, догрузка списку ──
+  var cl = { page: 1, analytics: null, total: 0, shown: 0, pageSize: 50, loading: false, more: false };
   var SEG_ICON = { "подарунок": "🎁", "для себе": "☕", "чоловік-дарувальник": "🤵", "повторний": "🔁", "опт": "📦" };
   function clFilter() {
     var q = [];
@@ -461,75 +768,137 @@
     q.push("page=" + cl.page);
     return "?" + q.join("&");
   }
+  function clActiveCount() {
+    return ["#clLoss", "#clCity", "#clColor"].filter(function (s) { return $(s).value.trim(); }).length;
+  }
+  function renderClChips() {
+    var a = cl.analytics;
+    var seg = $("#clSegment").value, buyers = $("#clBuyers").checked;
+    var chip = function (on, attrs, label) { return '<button type="button" class="chip' + (on ? " is-active" : "") + '" aria-pressed="' + on + '"' + attrs + ">" + label + "</button>"; };
+    $("#clChips").innerHTML =
+      chip(!seg && !buyers, ' data-cl-seg=""', "Усі") +
+      chip(buyers, " data-cl-buyers", "Покупці" + (a ? " <b>" + num(a.buyers) + "</b>" : "")) +
+      (a ? a.segments.map(function (x) {
+        return chip(seg === x.key, ' data-cl-seg="' + esc(x.key) + '"', esc((SEG_ICON[x.key] ? SEG_ICON[x.key] + " " : "") + (x.label || x.key)) + " <b>" + num(x.count) + "</b>");
+      }).join("") : "");
+    $("#clFiltersMark").hidden = !clActiveCount();
+  }
   function loadClientsAnalytics() {
     return api("/clients/analytics").then(function (a) {
       cl.analytics = a;
       var segSel = $("#clSegment"), lossSel = $("#clLoss"), sv = segSel.value, lv = lossSel.value;
-      segSel.innerHTML = '<option value="">Усі сегменти</option>' + a.segments.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.key) + " (" + num(x.count) + ")</option>"; }).join("");
-      lossSel.innerHTML = '<option value="">Будь-яка причина</option>' + a.loss.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.label) + " (" + num(x.count) + ")</option>"; }).join("");
+      segSel.innerHTML = '<option value="">Усі сегменти</option>' + a.segments.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.key) + "</option>"; }).join("");
+      lossSel.innerHTML = '<option value="">Будь-яка причина</option>' + a.loss.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.label) + "</option>"; }).join("");
       segSel.value = sv; lossSel.value = lv;
-      var chips = function (arr, attr) {
-        return arr.length ? arr.map(function (x) { return '<button class="pill" ' + attr + '="' + esc(x.key) + '">' + esc((SEG_ICON[x.key] ? SEG_ICON[x.key] + " " : "") + (x.label || x.key)) + " <b>" + num(x.count) + "</b></button>"; }).join("") : '<span class="sub">—</span>';
-      };
-      $("#clientsTop").innerHTML = '<section class="box"><h3>Клієнти</h3>' +
-        '<p class="sub">Усього <b>' + num(a.total) + "</b> · покупців <b>" + num(a.buyers) + "</b> · з архіву Instagram <b>" + num(a.imported) + "</b>" +
-        (a.optOut ? " · написали «стоп» <b>" + num(a.optOut) + "</b>" : "") + "</p>" +
-        '<div class="sub">Сегменти</div><div class="pills">' + chips(a.segments, "data-cl-seg") + "</div>" +
-        '<div class="sub">Міста</div><div class="pills">' + chips(a.cities, "data-cl-city") + "</div>" +
-        '<div class="sub">Кольори</div><div class="pills">' + chips(a.colors, "data-cl-color") + "</div>" +
-        '<div class="sub">Чому не купили</div><div class="pills">' + chips(a.loss, "data-cl-loss") + "</div>" +
-        "</section>";
+      $("#clientsTop").innerHTML = '<p class="group__f">Усього <b>' + num(a.total) + "</b> · покупців <b>" + num(a.buyers) + "</b> · з архіву Instagram <b>" + num(a.imported) + "</b>" +
+        (a.optOut ? " · написали «стоп» <b>" + num(a.optOut) + "</b>" : "") + "</p>";
+      renderClChips();
     }).catch(function () { $("#clientsTop").innerHTML = ""; });
   }
-  function loadCustomers(keepPage) {
-    if (!keepPage) cl.page = 1;
+  function clientRow(c) {
+    var name = c.fullName || c.igName || c.phone || "—";
+    var ig = c.igLogin ? "@" + c.igLogin : c.igName && c.fullName ? c.igName : c.loginHint || "";
+    var sub = [ig, c.cityName, c.orders ? c.orders + " замовл." : c.archiveOrders ? "архів " + c.archiveOrders : ""].filter(Boolean).join(" · ");
+    var tags = (c.segments || []).slice(0, 2).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ") +
+      (c.lossLabel ? ' <span class="tag tag--warn">' + esc(c.lossLabel) + "</span>" : "") + (c.optOut ? ' <span class="tag">стоп</span>' : "");
+    return '<button type="button" class="cell cell--ava" data-customer="' + esc(c.id) + '"><span class="ava" aria-hidden="true">' + esc(initials(name)) + "</span>" +
+      '<span class="cell__body"><span class="cell__title">' + esc(name) + "</span>" +
+      '<span class="cell__sub">' + esc(sub || c.phone || "") + "</span>" + (tags ? '<span class="cell__tags">' + tags + "</span>" : "") + "</span>" +
+      '<span class="cell__value sub">' + esc(shortTime(c.lastContactAt || c.lastOrderAt || c.firstSeenAt)) + "</span>" + CHEV + "</button>";
+  }
+  /** mode = "more" — догрузити наступну сторінку в кінець списку (≈580 клієнтів не рендеримо разом). */
+  function loadCustomers(mode) {
+    var more = mode === "more";
+    if (cl.loading && more) return;
+    if (!more) cl.page = 1;
     if (!cl.analytics) loadClientsAnalytics();
+    renderClChips();
+    cl.loading = true;
+    var reqPage = cl.page;
     api("/clients" + clFilter()).then(function (d) {
-      if (!d.items.length) {
-        $("#customersList").innerHTML = '<div class="empty"><p>Клієнтів поки немає.</p></div>';
-        $("#clPager").innerHTML = "";
+      if (reqPage !== cl.page) return;
+      cl.total = d.total; cl.pageSize = d.pageSize || 50;
+      var html = d.items.map(clientRow).join("");
+      if (more) $("#customersList").insertAdjacentHTML("beforeend", html);
+      else $("#customersList").innerHTML = html;
+      cl.shown = (more ? cl.shown : 0) + d.items.length;
+      cl.more = cl.shown < d.total;
+      if (!d.total) {
+        $("#clPager").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("clients", "ico--xl") + "</div><p>Клієнтів не знайдено.</p></div>";
         return;
       }
-      $("#customersList").innerHTML =
-        '<table class="table"><thead><tr><th>Клієнт</th><th>Телефон</th><th>Місто</th><th>Замовлень</th><th>Сегменти</th><th>Останній контакт</th></tr></thead><tbody>' +
-        d.items.map(function (c) {
-          var ig = c.igLogin ? "@" + c.igLogin : c.igName || c.loginHint || "";
-          return '<tr class="row" data-customer="' + esc(c.id) + '"><td data-l="Клієнт">' + esc(c.fullName || c.igName || "—") + (ig ? '<div class="sub">' + esc(ig) + "</div>" : "") +
-            (c.optOut ? ' <span class="tag">стоп</span>' : "") + '</td><td data-l="Телефон" class="num">' + esc(c.phone || "—") + (c.phones && c.phones.length ? '<div class="sub">+' + c.phones.length + "</div>" : "") +
-            '</td><td data-l="Місто">' + esc(c.cityName || "—") + '</td><td data-l="Замовлень" class="num">' + esc(c.orders) + (c.archiveOrders ? '<div class="sub">архів ' + esc(c.archiveOrders) + "</div>" : "") +
-            '</td><td data-l="Сегменти">' + (c.segments || []).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ") +
-            (c.lossLabel ? ' <span class="tag tag--warn">' + esc(c.lossLabel) + "</span>" : "") +
-            (c.favColors && c.favColors.length ? '<div class="sub">' + esc(c.favColors.join(", ")) + "</div>" : "") +
-            '</td><td data-l="Останній контакт" class="num">' + esc(dt(c.lastContactAt || c.lastOrderAt || c.firstSeenAt)) + "</td></tr>";
-        }).join("") + "</tbody></table>";
-      var pages = Math.ceil(d.total / d.pageSize);
-      $("#clPager").innerHTML = pages > 1
-        ? '<button class="btn btn--sm" data-clpage="' + (d.page - 1) + '"' + (d.page <= 1 ? " disabled" : "") + '>←</button><span class="sub">' + d.page + " / " + pages + " · " + num(d.total) + "</span>" +
-          '<button class="btn btn--sm" data-clpage="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ">→</button>"
-        : '<span class="sub">' + num(d.total) + "</span>";
-    }).catch(function (e) { toast(e.message, true); });
+      $("#clPager").innerHTML = '<span class="sub">' + num(cl.shown) + " з " + num(d.total) + "</span>" +
+        (cl.more ? '<button type="button" class="btn btn--sm" data-clmore>Показати ще</button>' : "");
+    }).catch(function (e) { toast(e.message, true); }).then(function () { cl.loading = false; });
+  }
+  function clMore() { if (cl.more && !cl.loading) { cl.page += 1; loadCustomers("more"); } }
+  // Автодогрузка, коли низ списку з'являється на екрані.
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (en) {
+      if (en[0].isIntersecting && !$("#tab-customers").hidden && cl.shown) clMore();
+    }, { rootMargin: "400px 0px" }).observe($("#clPager"));
   }
   var custTimer;
   ["#customerSearch", "#clCity", "#clColor"].forEach(function (sel) {
     $(sel).addEventListener("input", function () { clearTimeout(custTimer); custTimer = setTimeout(function () { loadCustomers(); }, 300); });
   });
   ["#clSegment", "#clLoss", "#clBuyers"].forEach(function (sel) { $(sel).addEventListener("change", function () { loadCustomers(); }); });
-  $("#clPager").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-clpage]");
-    if (!b || b.disabled) return;
-    cl.page = Number(b.dataset.clpage);
-    loadCustomers(true);
-  });
-  $("#clientsTop").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-cl-seg],[data-cl-city],[data-cl-color],[data-cl-loss]");
+  $("#clPager").addEventListener("click", function (e) { if (e.target.closest("[data-clmore]")) clMore(); });
+  $("#clChips").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-cl-seg],[data-cl-buyers]");
     if (!b) return;
-    if (b.dataset.clSeg !== undefined) $("#clSegment").value = b.dataset.clSeg;
-    if (b.dataset.clCity !== undefined) $("#clCity").value = b.dataset.clCity;
-    if (b.dataset.clColor !== undefined) $("#clColor").value = b.dataset.clColor;
-    if (b.dataset.clLoss !== undefined) $("#clLoss").value = b.dataset.clLoss;
+    if (b.hasAttribute("data-cl-buyers")) $("#clBuyers").checked = !$("#clBuyers").checked;
+    else { $("#clSegment").value = b.dataset.clSeg; if (!b.dataset.clSeg) $("#clBuyers").checked = false; }
     loadCustomers();
   });
-  $("#clImport").addEventListener("click", function () { $("#clImportFile").click(); });
+  // Аркуш «Фільтри»: причина «не купив», місто, колір + імпорт архіву й аудиторія Meta (власник).
+  $("#clFiltersBtn").addEventListener("click", openClientFilters);
+  function openClientFilters() {
+    var a = cl.analytics || { loss: [], cities: [], colors: [] };
+    var check = function (on) { return on ? icon("check", "chev") : ""; };
+    var lv = $("#clLoss").value;
+    var quick = function (arr, attr, cur) {
+      return arr.length ? '<div class="cell cell--stack cell--static"><div class="chips">' + arr.slice(0, 12).map(function (x) {
+        var on = cur && cur.toLowerCase() === String(x.key).toLowerCase();
+        return '<button type="button" class="chip' + (on ? " is-active" : "") + '" ' + attr + '="' + esc(x.key) + '">' + esc(x.label || x.key) + " <b>" + num(x.count) + "</b></button>";
+      }).join("") + "</div></div>" : "";
+    };
+    openPanel(head("Фільтри") +
+      group("Чому не купили",
+        cell({ title: "Будь-яка причина", value: check(!lv), chev: false, attrs: ' data-clf-loss=""' }) +
+        a.loss.map(function (x) { return cell({ title: x.label, value: '<span class="cell__count">' + num(x.count) + "</span>" + check(lv === x.key), chev: false, attrs: ' data-clf-loss="' + esc(x.key) + '"' }); }).join("")) +
+      group("Місто",
+        '<label class="cell cell--input"><span class="cell__label">Місто</span><input data-clf-input="clCity" value="' + esc($("#clCity").value) + '" placeholder="Київ"></label>' +
+        quick(a.cities || [], "data-clf-city", $("#clCity").value)) +
+      group("Колір",
+        '<label class="cell cell--input"><span class="cell__label">Колір</span><input data-clf-input="clColor" value="' + esc($("#clColor").value) + '" placeholder="рожевий"></label>' +
+        quick(a.colors || [], "data-clf-color", $("#clColor").value)) +
+      (isOwner() ? group("Дані",
+        cell({ icon: "doc", tone: "blue", title: "⬆︎ Імпорт архіву", sub: "JSON-масив клієнтів (архів Instagram)", attrs: " data-clf-import" }) +
+        cell({ icon: "group", tone: "indigo", title: "⬇︎ Аудиторія Meta", sub: "CSV для Meta Custom Audience", attrs: " data-clf-audience" })) : "") +
+      '<div class="sheet__foot sheet__foot--any"><button type="button" class="btn btn--ghost" data-clf-reset>Скинути</button><button type="button" class="btn btn--primary btn--lg" data-close>Готово</button></div>');
+  }
+  $("#drawer").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-clf-loss],[data-clf-city],[data-clf-color],[data-clf-reset],[data-clf-import],[data-clf-audience]");
+    if (!b) return;
+    if (b.hasAttribute("data-clf-import")) { $("#clImportFile").click(); return; }
+    if (b.hasAttribute("data-clf-audience")) { clAudience(); return; }
+    if (b.hasAttribute("data-clf-reset")) { $("#clLoss").value = ""; $("#clCity").value = ""; $("#clColor").value = ""; }
+    if (b.dataset.clfLoss !== undefined) $("#clLoss").value = b.dataset.clfLoss;
+    if (b.dataset.clfCity !== undefined) $("#clCity").value = $("#clCity").value === b.dataset.clfCity ? "" : b.dataset.clfCity;
+    if (b.dataset.clfColor !== undefined) $("#clColor").value = $("#clColor").value === b.dataset.clfColor ? "" : b.dataset.clfColor;
+    loadCustomers();
+    var keep = $("#drawer").scrollTop;
+    openClientFilters();
+    $("#drawer").scrollTop = keep;
+  });
+  $("#drawer").addEventListener("input", function (e) {
+    var k = e.target.dataset && e.target.dataset.clfInput;
+    if (!k) return;
+    $("#" + k).value = e.target.value;
+    clearTimeout(custTimer);
+    custTimer = setTimeout(function () { loadCustomers(); }, 350);
+  });
   $("#clImportFile").addEventListener("change", function (e) {
     var file = e.target.files && e.target.files[0];
     e.target.value = "";
@@ -551,7 +920,7 @@
     };
     rd.readAsText(file);
   });
-  $("#clAudience").addEventListener("click", function () {
+  function clAudience() {
     var all = confirm("Вивантажити лише ПОКУПЦІВ? (OK — лише покупці, Скасувати — вибір далі)") ? false : null;
     if (all === null) {
       if (!confirm("Вивантажити ВСІХ клієнтів з телефоном (не лише покупців)?")) return;
@@ -571,9 +940,9 @@
           toast("Вивантажено: " + rows);
         });
       }).catch(function (ex) { toast(ex.message, true); });
-  });
+  }
 
-  // ── Dialogs (Instagram / Facebook / Telegram) ──────────────
+  // ── Dialogs (Instagram / Facebook / Telegram / Threads) — вигляд iMessage ──────────
   var CHANNEL = {
     INSTAGRAM: ["📸", "Instagram"], FACEBOOK: ["💙", "Facebook"], TELEGRAM: ["✈️", "Telegram"],
     THREADS: ["🧵", "Threads"], SITE: ["🌐", "Сайт"],
@@ -583,6 +952,18 @@
 
   function chan(c) { var x = CHANNEL[c] || ["💬", c]; return '<span class="chan" title="' + esc(x[1]) + '">' + x[0] + "</span>"; }
   function who(c) { return c.title || (CHANNEL[c.channel] ? CHANNEL[c.channel][1] : "") + " · " + String(c.externalThreadId).slice(-6); }
+  function ava(c, cls) {
+    var x = CHANNEL[c.channel] || ["💬", c.channel];
+    return '<span class="ava' + (cls ? " " + cls : "") + '" aria-hidden="true">' + esc(initials(c.title || x[1])) +
+      '<span class="ava__ch" title="' + esc(x[1]) + '">' + icon(SRC_ICO[c.channel] || "dialogs") + "</span></span>";
+  }
+  /** Сьогодні — час, раніше — дата (як у «Повідомленнях»). */
+  function shortTime(s) {
+    if (!s) return "";
+    var d = new Date(s), now = new Date();
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(loc(), { day: "2-digit", month: "2-digit" });
+  }
   function author(m, c) {
     if (m.direction === "IN") return esc(c.title || "Клієнт");
     if (m.author === "ai") return "🤖 ІІ-асистент";
@@ -595,11 +976,12 @@
   function renderDialogPills() {
     var pills = [["", "Усі"]].concat(Object.keys(CONV_STATUS).map(function (k) { return [k, CONV_STATUS[k]]; }));
     $("#dialogPills").innerHTML = pills.map(function (p) {
-      return '<button class="pill' + (dlg.status === p[0] ? " is-active" : "") + '" data-status="' + p[0] + '">' + esc(p[1]) + "</button>";
+      var on = dlg.status === p[0];
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-status="' + p[0] + '">' + esc(p[1]) + "</button>";
     }).join("");
   }
   $("#dialogPills").addEventListener("click", function (e) {
-    var b = e.target.closest(".pill");
+    var b = e.target.closest("[data-status]");
     if (!b) return;
     dlg.status = b.dataset.status;
     renderDialogPills();
@@ -611,11 +993,7 @@
     dlgSearchTimer = setTimeout(function () { dlg.q = e.target.value.trim(); loadDialogs(); }, 300);
   });
 
-  function setUnread(n) {
-    var el = $("#dialogsUnread");
-    el.textContent = n > 99 ? "99+" : String(n);
-    el.hidden = !n;
-  }
+  function setUnread(n) { setBadge("dialogs", n); }
 
   function loadDialogs() {
     renderDialogPills();
@@ -636,26 +1014,27 @@
 
   function renderDialogList() {
     if (!dlg.list.length) {
-      $("#dialogList").innerHTML = '<div class="empty"><p>Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.</p></div>';
+      $("#dialogList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("dialogs", "ico--xl") + "</div><p>Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.</p></div>";
       return;
     }
     $("#dialogList").innerHTML = dlg.list.map(function (c) {
       var last = c.lastMessage;
       var lastText = last ? (last.direction === "OUT" ? (last.author === "ai" ? "🤖 " : last.author === "ai:auto" ? "🤖 ШІ (авто): " : "Ви: ") : "") + last.text : "";
-      return '<button class="dlg' + (String(c.id) === String(dlg.currentId) ? " is-active" : "") + (c.unreadCount ? " is-unread" : "") +
-        '" data-id="' + esc(c.id) + '">' +
-        '<div class="dlg__top">' + chan(c.channel) + '<b class="dlg__name">' + esc(who(c)) + "</b>" +
-        '<span class="sub">' + esc(dt(c.lastMessageAt)) + "</span></div>" +
-        '<div class="dlg__last">' + esc(lastText.slice(0, 140)) + "</div>" +
-        '<div class="dlg__tags">' +
-        (c.unreadCount ? '<span class="count">' + c.unreadCount + "</span>" : "") +
-        (c.handoffs || c.handoffReason ? '<span class="tag tag--bad" title="' + esc(c.handoffReason || "") + '">потрібен менеджер</span>' : "") +
+      var tags = (c.handoffs || c.handoffReason ? '<span class="tag tag--bad" title="' + esc(c.handoffReason || "") + '">потрібен менеджер</span>' : "") +
         (c.receiptAt ? '<span class="tag tag--warn">🧾 чек отримано — перевірити</span>' : "") +
         (c.optOut ? '<span class="tag" title="Клієнт написав «стоп» — без нагадувань">стоп</span>' : "") +
-        (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : '<span class="tag">менеджер</span>') +
+        (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : "") +
         (c.status === "CLOSED" ? '<span class="tag">закритий</span>' : "") +
-        (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "") +
-        "</div></button>";
+        (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "");
+      return '<button type="button" class="dlg' + (String(c.id) === String(dlg.currentId) ? " is-active" : "") + (c.unreadCount ? " is-unread" : "") +
+        '" data-id="' + esc(c.id) + '"' + (String(c.id) === String(dlg.currentId) ? ' aria-current="true"' : "") + ">" +
+        (c.unreadCount ? '<span class="dlg__dot" aria-label="Непрочитані: ' + c.unreadCount + '"></span>' : "") +
+        ava(c) +
+        '<span class="dlg__body"><span class="dlg__top"><b class="dlg__name">' + esc(who(c)) + "</b>" +
+        '<span class="dlg__time">' + esc(shortTime(c.lastMessageAt)) + "</span>" + CHEV + "</span>" +
+        '<span class="dlg__last">' + esc(lastText.slice(0, 140)) + "</span>" +
+        (tags ? '<span class="dlg__tags">' + tags + "</span>" : "") +
+        "</span></button>";
     }).join("");
   }
   $("#dialogList").addEventListener("click", function (e) {
@@ -663,10 +1042,23 @@
     if (b) openDialog(b.dataset.id);
   });
 
+  function setChatOpen(on) {
+    $("#dialogs").classList.toggle("has-view", on);
+    $("#tab-dialogs").classList.toggle("has-view", on);
+    document.body.classList.toggle("has-chat", on && state.tab === "dialogs");
+  }
+  function closeDialogView() {
+    setChatOpen(false);
+    dlg.currentId = null;
+    dlg.current = null;
+    if (location.hash.indexOf("#dialog-") === 0) history.replaceState(null, "", location.pathname);
+    $("#dialogView").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("dialogs", "ico--xl") + "</div><p>Оберіть діалог зліва.</p></div>";
+    renderDialogList();
+  }
   function openDialog(id) {
     dlg.currentId = id;
     if (location.hash !== "#dialog-" + id) history.replaceState(null, "", "#dialog-" + id);
-    $("#dialogs").classList.add("has-view");
+    setChatOpen(true);
     return api("/conversations/" + id).then(function (d) {
       dlg.current = d.conversation;
       renderDialog(d.conversation, d.aiConfigured);
@@ -678,10 +1070,14 @@
 
   function renderMessages(c) {
     if (!c.messages.length) return '<p class="muted">Повідомлень немає.</p>';
+    var prevKey = "";
     return c.messages.map(function (m) {
       var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" || m.author === "ai:auto" ? "msg msg--ai" : "msg msg--out";
       var undelivered = m.direction === "OUT" && m.meta && m.meta.live === false;
-      return '<div class="' + cls + '"><div class="msg__meta">' + author(m, c) + " · " + esc(dt(m.createdAt)) +
+      var key = m.direction + "|" + (m.author || "");
+      var cont = key === prevKey;
+      prevKey = key;
+      return '<div class="' + cls + (cont ? " msg--cont" : "") + '"><div class="msg__meta">' + author(m, c) + " · " + esc(dt(m.createdAt)) +
         (undelivered ? ' · <span title="Канал не налаштований — повідомлення збережене лише в CRM">не відправлено</span>' : "") +
         '</div><div class="msg__text">' + esc(m.text) + "</div></div>";
     }).join("");
@@ -690,7 +1086,7 @@
   function renderDialog(c, aiConfigured) {
     var orders = (c.orders || []).map(function (o) {
       return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
-    }).join("<br>");
+    }).join(" ");
     var isThreads = c.channel === "THREADS";
     var warn = "";
     if (!c.windowOpen) warn = '<p class="notice">Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
@@ -698,27 +1094,31 @@
 
     $("#dialogView").innerHTML =
       '<div class="dv__head">' +
-      '<button class="btn btn--ghost btn--sm dv__back" data-act="back">← Діалоги</button>' +
-      '<h2 class="dv__title">' + chan(c.channel) + " " + esc(who(c)) + "</h2>" +
-      (isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
-      '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
-      '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
-      '<button class="btn btn--sm" data-act="order" data-write>🧾 Оформити замовлення</button>' +
-      (c.status === "CLOSED"
-        ? '<button class="btn btn--sm" data-act="reopen" data-write>Відкрити</button>'
-        : '<button class="btn btn--sm" data-act="close" data-write>Закрити</button>') +
+        '<button type="button" class="btn btn--ghost dv__back" data-act="back" aria-label="Назад до діалогів">' + icon("back") + "<span>Діалоги</span></button>" +
+        '<h2 class="dv__title">' + ava(c, "ava--sm") + "<span>" + esc(who(c)) + "</span></h2>" +
+        '<div class="dv__tools">' +
+        (isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
+          '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
+          '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
+        '<button type="button" class="btn btn--sm" data-act="order" data-write>' + icon("receipt") + " Оформити замовлення</button>" +
+        (c.status === "CLOSED"
+          ? '<button type="button" class="btn btn--sm" data-act="reopen" data-write>Відкрити</button>'
+          : '<button type="button" class="btn btn--sm" data-act="close" data-write>Закрити</button>') +
+        "</div>" +
       "</div>" +
       (orders ? '<div class="dv__orders"><span class="sub">Замовлення:</span> ' + orders + "</div>" : "") +
       flagsBox(c) +
       '<div class="dv__msgs" id="dvMsgs">' + renderMessages(c) + "</div>" +
+      '<div class="dv__composeWrap">' +
       (isThreads ? '<div id="dvDrafts"></div>' : '<div id="dvHandoff"></div>') +
       warn +
       '<form class="dv__compose" id="dvCompose">' +
-      '<textarea id="dvText" class="inp" rows="2" maxlength="4000" placeholder="Відповідь клієнту… (Ctrl+Enter — надіслати)"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
-      '<button class="btn btn--primary" type="submit"' + (c.windowOpen ? "" : " disabled") + ">Надіслати</button>" +
+      '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="Повідомлення" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
+      '<button class="btn btn--primary send" type="submit" aria-label="Надіслати" title="Надіслати"' + (c.windowOpen ? "" : " disabled") + ">" + icon("send") + "</button>" +
       "</form>" +
       (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
-        : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>');
+        : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>') +
+      "</div>";
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
     if (isThreads) loadDrafts(c.id);
@@ -727,24 +1127,26 @@
   // Етап 10: «потрібен менеджер» (причина + чернетка ІІ) і «чек отримано — перевірити».
   function flagsBox(c) {
     var out = "";
-    if (c.handoffReason) out += '<div class="box box--warn"><span class="tag tag--bad">потрібен менеджер</span> <b>' + esc(c.handoffReason) + "</b>" +
+    if (c.handoffReason) out += '<div class="box box--warn dv__flag"><span class="tag tag--bad">потрібен менеджер</span> <b>' + esc(c.handoffReason) + "</b>" +
       (c.handoffAt ? ' <span class="sub">' + esc(dt(c.handoffAt)) + "</span>" : "") +
       ' <button class="btn btn--sm" data-flag="handoff" data-write>✓ Вирішено</button></div>';
-    if (c.receiptAt) out += '<div class="box box--warn">🧾 <b>Чек отримано — перевірити</b> <span class="sub">' + esc(dt(c.receiptAt)) +
+    if (c.receiptAt) out += '<div class="box box--warn dv__flag">🧾 <b>Чек отримано — перевірити</b> <span class="sub">' + esc(dt(c.receiptAt)) +
       " · оплату автоматично не підтверджуємо: перевірте надходження й позначте в замовленні</span>" +
       ' <button class="btn btn--sm" data-flag="receipt" data-write>✓ Чек перевірено</button></div>';
-    if (c.funnelStage) out += '<p class="sub">Воронка: ' + esc({ asked: "питав", form: "запитали дані", total: "назвали суму", requisites: "надіслали реквізити", ordered: "замовлення" }[c.funnelStage] || c.funnelStage) +
+    if (c.funnelStage) out += '<p class="sub dv__funnel">Воронка: ' + esc({ asked: "питав", form: "запитали дані", total: "назвали суму", requisites: "надіслали реквізити", ordered: "замовлення" }[c.funnelStage] || c.funnelStage) +
       (c.followUpAt ? " · нагадування надіслано " + esc(dt(c.followUpAt)) : "") + (c.optOut ? " · клієнт написав «стоп»" : "") + "</p>";
     return out;
   }
+  // Чернетка ІІ — пропозиція над полем вводу: «Надіслати» або «Змінити» (вставити в поле).
   function loadHandoff(id) {
     return api("/conversations/" + id + "/handoff").then(function (d) {
       var el = $("#dvHandoff");
       if (!el || !dlg.current || String(dlg.current.id) !== String(id)) return;
       el.innerHTML = (d.drafts || []).map(function (x) {
-        return '<div class="th-draft th-draft--handoff" data-hdraft="' + esc(x.id) + '"><span class="sub">💡 Чернетка ІІ для менеджера — сама не надсилається</span>' +
-          '<textarea class="inp" rows="3" maxlength="4000" readonly>' + esc(x.text) + "</textarea>" +
-          '<div class="row-inline" data-write><button class="btn btn--sm" data-hdraft-use>Вставити у відповідь</button></div></div>';
+        return '<div class="suggest suggest--handoff" data-hdraft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Чернетка ІІ · потрібен менеджер</div>" +
+          '<p class="suggest__text">' + esc(x.text) + "</p>" +
+          '<div class="row-inline" data-write><button type="button" class="btn btn--sm btn--ghost" data-hdraft-use>Змінити</button>' +
+          '<button type="button" class="btn btn--sm btn--primary" data-hdraft-send>Надіслати</button></div></div>';
       }).join("");
     }).catch(function () {});
   }
@@ -759,21 +1161,31 @@
           : x.auto
             ? '<span class="tag tag--ok">ШІ (авто)</span> <span class="sub">надішлеться автоматично за хвилину-дві (ліміти: 100/добу, ≥ 60 с). Можна змінити або відхилити.</span>'
             : '<span class="sub">💡 Чернетка ІІ — надішлеться лише після вашого підтвердження</span>';
-        return '<div class="th-draft' + (x.handoff ? " th-draft--handoff" : "") + '" data-draft="' + esc(x.id) + '">' + head +
+        return '<div class="suggest' + (x.handoff ? " suggest--handoff" : "") + '" data-draft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Пропозиція ІІ</div>" + head +
           (x.error ? ' <span class="cp__err">' + esc(x.error) + "</span>" : "") +
-          '<textarea class="inp" rows="2" maxlength="500" data-draft-text>' + esc(x.text) + "</textarea>" +
-          '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-draft-act="approve">Надіслати</button>' +
-          '<button class="btn btn--sm btn--ghost" data-draft-act="reject">Відхилити</button></div></div>';
+          '<textarea class="inp" rows="2" maxlength="500" data-draft-text aria-label="Текст чернетки">' + esc(x.text) + "</textarea>" +
+          '<div class="row-inline" data-write><button type="button" class="btn btn--sm btn--ghost" data-draft-act="reject">Відхилити</button>' +
+          '<button type="button" class="btn btn--sm btn--primary" data-draft-act="approve">Надіслати</button></div></div>';
       }).join("") +
-        '<div class="row-inline" data-write><button class="btn btn--sm" data-draft-act="new">💡 Запропонувати відповідь</button></div>';
+        '<div class="row-inline dv__suggestNew" data-write><button type="button" class="btn btn--sm" data-draft-act="new">' + icon("sparkles") + " Запропонувати відповідь</button></div>";
     }).catch(function () {});
+  }
+  function sendMessage(text, btn) {
+    if (!dlg.current || !text) return Promise.resolve();
+    if (btn) btn.disabled = true;
+    var id = dlg.current.id;
+    return api("/conversations/" + id + "/messages", { method: "POST", body: { text: text } }).then(function () {
+      return openDialog(id).then(loadDialogs).then(function () { return true; });
+    }).catch(function (ex) { toast(ex.message, true); return false; }).then(function (ok) { if (btn) btn.disabled = false; return ok; });
   }
 
   $("#dialogView").addEventListener("click", function (e) {
     var a = e.target.closest("[data-order]");
     if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
     var hu = e.target.closest("[data-hdraft-use]");
-    if (hu) { $("#dvText").value = hu.closest("[data-hdraft]").querySelector("textarea").value; $("#dvText").focus(); return; }
+    if (hu) { var tx = $("#dvText"); tx.value = hu.closest("[data-hdraft]").querySelector(".suggest__text").textContent; autoGrow(tx); tx.focus(); return; }
+    var hs = e.target.closest("[data-hdraft-send]");
+    if (hs) { sendMessage(hs.closest("[data-hdraft]").querySelector(".suggest__text").textContent.trim(), hs).then(function (ok) { if (ok) toast("Надіслано"); }); return; }
     var fl = e.target.closest("[data-flag]");
     if (fl && dlg.current) {
       var fid = dlg.current.id, body = {};
@@ -800,14 +1212,9 @@
     var b = e.target.closest("[data-act]");
     if (!b || !dlg.current) return;
     var id = dlg.current.id;
-    if (b.dataset.act === "back") {
-      $("#dialogs").classList.remove("has-view");
-      dlg.currentId = null;
-      history.replaceState(null, "", location.pathname);
-      renderDialogList();
-    } else if (b.dataset.act === "order") {
-      openNewOrder({ conversation: dlg.current });
-    } else if (b.dataset.act === "close" || b.dataset.act === "reopen") {
+    if (b.dataset.act === "back") closeDialogView();
+    else if (b.dataset.act === "order") openNewOrder({ conversation: dlg.current });
+    else if (b.dataset.act === "close" || b.dataset.act === "reopen") {
       patchDialog(id, { status: b.dataset.act === "close" ? "CLOSED" : "OPEN" }, b.dataset.act === "close" ? "Діалог закрито" : "Діалог відкрито");
     }
   });
@@ -822,18 +1229,15 @@
       return openDialog(id).then(loadDialogs);
     }).catch(function (e) { toast(e.message, true); });
   }
+  function autoGrow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; }
+  $("#dialogView").addEventListener("input", function (e) { if (e.target.id === "dvText") autoGrow(e.target); });
   $("#dialogView").addEventListener("submit", function (e) {
     if (e.target.id !== "dvCompose" || !dlg.current) return;
     e.preventDefault();
     var t = $("#dvText");
     var text = t.value.trim();
     if (!text) return;
-    var btn = e.target.querySelector("button");
-    btn.disabled = true;
-    api("/conversations/" + dlg.current.id + "/messages", { method: "POST", body: { text: text } }).then(function () {
-      t.value = "";
-      return openDialog(dlg.current.id).then(loadDialogs);
-    }).catch(function (ex) { toast(ex.message, true); }).then(function () { btn.disabled = false; });
+    sendMessage(text, e.target.querySelector("button")).then(function (ok) { var x = $("#dvText"); if (ok && x) { x.value = ""; autoGrow(x); } });
   });
   $("#dialogView").addEventListener("keydown", function (e) {
     if (e.target.id === "dvText" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -863,33 +1267,53 @@
   // ── Drawer helpers (non-order drawers) ─────────────────────
   function openPanel(html) {
     state.current = null;
+    if (location.hash.indexOf("#order-") === 0) history.replaceState(null, "", location.pathname);
     $("#drawer").innerHTML = html;
-    $("#drawer").hidden = false;
-    $("#drawerBackdrop").hidden = false;
     $("#drawer").scrollTop = 0;
+    showDrawer();
   }
   function head(title, extra) {
     return '<div class="drawer__head"><h2>' + esc(title) + "</h2>" + (extra || "") +
-      '<button class="btn btn--ghost" data-close title="Закрити">✕</button></div>';
+      '<button class="btn btn--ghost" data-close title="Закрити" aria-label="Закрити">' + icon("close", "ico--sm") + "</button></div>";
   }
   $("#drawer").addEventListener("click", function (e) {
-    if (e.target.closest("[data-close]")) closeDrawer();
+    if (e.target.closest("[data-close]")) { closeDrawer(); return; }
+    if (e.target.closest("[data-logout]")) { closeDrawer(); doLogout(); }
   });
   function onOff(v) { return v ? '<span class="tag tag--ok">так</span>' : '<span class="tag">ні</span>'; }
 
-  // ── Огляд ──────────────────────────────────────────────────
+  // ── Огляд (етап 11): «Потрібна дія» рядками з лічильниками, KPI плитками 2×2 ──
   var SOURCE_ICON = { SITE: "🌐", TELEGRAM: "✈️", INSTAGRAM: "📸", FACEBOOK: "💙", THREADS: "🧵", TIKTOK: "🎵", MANUAL: "✍️" };
+  var ov = { period: "today", data: null };
+  var OV_PERIOD = [["today", "Сьогодні"], ["week", "7 днів"], ["month", "30 днів"]];
   function loadOverview() {
-    return api("/dashboard").then(renderOverview).catch(function (e) { toast(e.message, true); });
+    return api("/dashboard").then(function (d) { ov.data = d; renderOverview(d); }).catch(function (e) { toast(e.message, true); });
   }
-  function kpi(value, label, sub) {
-    return '<div class="stat"><b>' + esc(value) + "</b><span>" + esc(label) + "</span>" + (sub ? '<div class="sub">' + esc(sub) + "</div>" : "") + "</div>";
+  function kpi(value, label, sub, attrs, cls) {
+    var tag = attrs ? "button" : "div";
+    return "<" + tag + ' class="stat' + (attrs ? " stat--link" : "") + (cls ? " " + cls : "") + '"' + (attrs ? ' type="button"' + attrs : "") + "><b>" + esc(value) + "</b><span>" + esc(label) + "</span>" +
+      (sub ? '<div class="sub">' + esc(sub) + "</div>" : "") + "</" + tag + ">";
   }
-  function attn(n, label, go, tone) {
-    return '<button class="attn' + (n ? " attn--" + tone : "") + '" data-go="' + esc(go) + '"><b>' + n + "</b><span>" + esc(label) + "</span></button>";
+  function attnRow(n, label, go, ic, tone, hot) {
+    return cell({ icon: ic, tone: tone, title: label, cls: "cell--wrap", value: '<span class="cell__count' + (n ? " " + (hot || "is-hot") : "") + '">' + n + "</span>", attrs: ' data-go="' + esc(go) + '"' });
+  }
+  /** Плитка реклами: без підключеного акаунта — «Реклама не підключена» (жодних демо-цифр). */
+  function adsTile(d, range) {
+    var m = d.marketing;
+    if (!isOwner()) {
+      var o = d.outcomes30d;
+      return kpi(o.buyoutRate == null ? "—" : o.buyoutRate + "%", "Викуп (30 дн.)", o.delivered + " отримано");
+    }
+    if (!m || !m.adsConnected) return kpi("Реклама не підключена", "Реклама / ROAS", "Підключити →", ' data-go="settings:integrations"', "stat--off");
+    var a = m.adsToday;
+    if (!a) return kpi("—", "Реклама сьогодні", "ROAS —", ' data-go="marketing:ads"');
+    var roas = a.spend > 0 ? d.today.sum / a.spend : null;
+    return kpi(money(a.spend, a.currency), "Реклама сьогодні", "ROAS " + (roas == null ? "—" : num(roas, 2)) + (range !== "today" ? " · за сьогодні" : ""), ' data-go="marketing:ads"');
   }
   function renderOverview(d) {
     var a = d.attention;
+    var r = d[ov.period] || d.today;
+    var avg = r.orders ? Math.round(r.sum / r.orders) : 0;
     var max = Math.max.apply(null, d.series14d.map(function (x) { return x.sum; }).concat([1]));
     var bars = d.series14d.map(function (x) {
       var h = Math.round((x.sum / max) * 100);
@@ -903,47 +1327,49 @@
         '<i><u style="width:' + Math.round((x.orders / srcTotal) * 100) + '%"></u></i><b>' + x.orders + '</b><span class="sub num">' + uah(x.sum) + "</span></div>";
     }).join("") || '<p class="sub">Замовлень за 30 днів ще немає.</p>';
     var top = d.topProducts30d.map(function (x, i) {
-      return "<tr><td>" + (i + 1) + "</td><td>" + esc(x.name) + '</td><td class="num">' + x.qty + ' шт</td><td class="num">' + uah(x.sum) + "</td></tr>";
+      return cell({ title: (i + 1) + ". " + x.name, sub: x.qty + " шт", value: uah(x.sum), chev: false, tag: "div", cls: "cell--static" });
     }).join("");
     var recent = d.recentOrders.map(function (o) {
-      return '<button class="li" data-order="' + esc(o.id) + '"><b>' + esc(o.number) + "</b> " + badge(o.status) +
-        '<span class="li__main">' + esc(o.lastName + " " + o.firstName) + '</span><span class="num">' + uah(o.total) + '</span><span class="sub">' + esc(dt(o.createdAt)) + "</span></button>";
-    }).join("") || '<p class="sub">Поки порожньо.</p>';
+      return cell({ title: o.number + " · " + (o.lastName + " " + o.firstName).trim(), html: false, sub: dt(o.createdAt), value: badge(o.status) + " <b>" + uah(o.total) + "</b>", attrs: ' data-order="' + esc(o.id) + '"' });
+    }).join("");
     var dialogs = d.recentDialogs.map(function (c) {
-      return '<button class="li" data-dialog="' + esc(c.id) + '">' + chan(c.channel) + '<span class="li__main">' + esc(who(c)) +
-        '</span><span class="count">' + c.unreadCount + '</span><span class="sub">' + esc(dt(c.lastMessageAt)) + "</span></button>";
-    }).join("") || '<p class="sub">Усі повідомлення прочитані 👌</p>';
+      return cell({ title: who(c), sub: dt(c.lastMessageAt), value: '<span class="cell__count is-hot">' + c.unreadCount + "</span>", attrs: ' data-dialog="' + esc(c.id) + '"' });
+    }).join("");
     var o = d.outcomes30d;
 
-    $("#tab-overview").innerHTML =
-      '<h2 class="h">Потрібна дія</h2>' +
-      '<div class="attns">' +
-        attn(a.newOrders, "нових замовлень — підтвердити", "orders:NEW", "blue") +
-        attn(a.confirmedNoTtn, "підтверджені без ТТН — відправити", "orders:CONFIRMED", "violet") +
-        attn(a.atBranch, "посилок чекають у відділенні — нагадати клієнту", "orders:SHIPPED", "amber") +
-        attn(a.unreadDialogs, "діалогів з непрочитаними", "dialogs", "red") +
-        (a.callbacks ? attn(a.callbacks, "заявок «Передзвонити» — уточнити доставку", "orders:NEW:callback", "amber") : "") +
+    $("#ovBody").innerHTML =
+      group("Потрібна дія",
+        attnRow(a.newOrders, "Нові замовлення", "orders:NEW", "orders", "blue") +
+        attnRow(a.confirmedNoTtn, "Без ТТН", "orders:CONFIRMED", "truck", "indigo") +
+        attnRow(a.atBranch, "Чекають у відділенні", "orders:SHIPPED", "store", "orange", "is-warn") +
+        attnRow(a.unreadDialogs, "Непрочитані діалоги", "dialogs", "dialogs", "", "is-hot") +
+        attnRow(a.receipts || 0, "Чек отримано — перевірити", "orders::receipt", "receipt", "teal", "is-warn") +
+        attnRow(a.callbacks || 0, "Передзвонити", "orders:NEW:callback", "phone", "", "is-warn")) +
+      '<div class="toolbar"><div class="seg seg--fill" role="group" aria-label="Період" id="ovPeriod">' + OV_PERIOD.map(function (p) {
+        var on = ov.period === p[0];
+        return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-period="' + p[0] + '">' + esc(p[1]) + "</button>";
+      }).join("") + "</div></div>" +
+      '<div class="stats">' +
+        kpi(String(r.orders), "Замовлення", ov.period === "today" ? "7 днів: " + d.week.orders : "", ' data-go="orders:"') +
+        kpi(uah(r.sum), "Виручка", "без скасованих") +
+        kpi(uah(ov.period === "month" ? d.avgCheck30d : avg), "Середній чек", o.buyoutRate == null ? "" : "викуп " + o.buyoutRate + "%") +
+        adsTile(d, ov.period) +
       "</div>" +
       marketingRow(d.marketing) +
       siteRow(d.site) +
-      '<h2 class="h">Продажі</h2>' +
-      '<div class="stats">' +
-        kpi(uah(d.today.sum), "сьогодні", d.today.orders + " замовл.") +
-        kpi(uah(d.week.sum), "за 7 днів", d.week.orders + " замовл.") +
-        kpi(uah(d.month.sum), "за 30 днів", d.month.orders + " замовл.") +
-        kpi(uah(d.avgCheck30d), "середній чек (30 дн.)") +
-        kpi(o.buyoutRate == null ? "—" : o.buyoutRate + "%", "викуп (30 дн.)", o.delivered + " отримано · " + (o.refused + o.returned) + " відмов/повернень") +
-      "</div>" +
       '<div class="grid-2">' +
         '<section class="box"><h3>Замовлення за 14 днів</h3><div class="bars">' + bars + "</div>" +
           '<p class="sub">Висота — сума замовлень за день (без скасованих), число — кількість.</p></section>' +
         '<section class="box"><h3>Звідки замовлення (30 дн.)</h3>' + sources +
           '<button class="btn btn--sm" data-go="marketing:sources" style="margin-top:8px">Джерела й кампанії →</button></section>' +
-        '<section class="box"><h3>Останні замовлення</h3><div class="lis">' + recent + "</div></section>" +
-        '<section class="box"><h3>Непрочитані діалоги</h3><div class="lis">' + dialogs + "</div></section>" +
-        '<section class="box"><h3>Топ товарів (30 дн.)</h3>' + (top ? '<table class="table items"><tbody>' + top + "</tbody></table>" : '<p class="sub">Ще немає продажів.</p>') + "</section>" +
-        '<section class="box"><h3>Товари</h3><p>' + d.products.active + " у продажу · " + d.products.outOfStock + " немає в наявності · " + d.products.hidden + ' приховано</p>' +
-          '<button class="btn btn--sm" data-go="products">Керувати товарами →</button></section>' +
+      "</div>" +
+      '<div class="grid-2">' +
+        group("Останні замовлення", recent || '<div class="cell cell--static"><span class="sub">Поки порожньо.</span></div>') +
+        group("Непрочитані діалоги", dialogs || '<div class="cell cell--static"><span class="sub">Усі повідомлення прочитані 👌</span></div>') +
+        group("Топ товарів (30 дн.)", top || '<div class="cell cell--static"><span class="sub">Ще немає продажів.</span></div>') +
+        group("Товари", cell({ icon: "products", title: "У продажу", value: '<span class="cell__count">' + d.products.active + "</span>", attrs: ' data-go="products"' }) +
+          cell({ icon: "stock", tone: "orange", title: "Немає в наявності", value: '<span class="cell__count">' + d.products.outOfStock + "</span>", attrs: ' data-go="products"' }) +
+          cell({ icon: "close", tone: "grey", title: "Приховані", value: '<span class="cell__count">' + d.products.hidden + "</span>", attrs: ' data-go="products"' })) +
       "</div>";
   }
   function siteRow(x) {
@@ -954,29 +1380,29 @@
   }
   function marketingRow(m) {
     if (!m) return "";
-    var a = m.adsToday, c = m.content || { scheduled: 0, awaiting: 0, publishedToday: 0, failed: 0 };
-    return '<h2 class="h">Маркетинг</h2><div class="attns mk-row">' +
-      (isOwner() ? '<button class="attn" data-go="marketing:ads"><b>' + (a ? money(a.spend, a.currency) : "—") + "</b><span>реклама сьогодні" + (m.adsDemo ? " (демо)" : "") + "</span></button>" : "") +
-      attn(c.awaiting, "чекають підтвердження публікації", "marketing:autopilot", "blue") +
-      '<button class="attn" data-go="marketing:autopilot"><b>' + c.scheduled + "</b><span>заплановано публікацій</span></button>" +
-      attn(c.failed, "публікацій з помилкою", "marketing:autopilot", "red") +
-      "</div>";
+    var c = m.content || { scheduled: 0, awaiting: 0, publishedToday: 0, failed: 0 };
+    return group("Маркетинг",
+      attnRow(c.awaiting, "Чекають підтвердження публікації", "marketing:autopilot", "sparkles", "pink") +
+      attnRow(c.scheduled, "Заплановано публікацій", "marketing:autopilot", "marketing", "teal", "is-none") +
+      attnRow(c.failed, "Публікацій з помилкою", "marketing:autopilot", "close", "red"));
+  }
+  /** Перехід «розділ:параметр[:прапорець]» з Огляду й інших екранів. */
+  function goTo(spec) {
+    var parts = spec.split(":");
+    if (parts[0] === "orders") {
+      state.status = parts[1] || "";
+      state.callback = parts[2] === "callback";
+      state.receipt = parts[2] === "receipt";
+      state.source = "";
+      state.page = 1;
+    }
+    go(parts[0], parts[1]);
   }
   $("#tab-overview").addEventListener("click", function (e) {
+    var p = e.target.closest("[data-period]");
+    if (p) { ov.period = p.dataset.period; if (ov.data) renderOverview(ov.data); return; }
     var g = e.target.closest("[data-go]");
-    if (g) {
-      var parts = g.dataset.go.split(":");
-      if (parts[0] === "orders") {
-        state.status = parts[1] || "";
-        state.callback = parts[2] === "callback";
-        state.page = 1;
-        var cb = $("#callbackFilter");
-        if (cb) { cb.classList.toggle("is-active", state.callback); cb.setAttribute("aria-pressed", String(state.callback)); }
-      }
-      if (parts[0] === "marketing" && parts[1]) mk.sub = parts[1];
-      showTab(parts[0]);
-      return;
-    }
+    if (g) { goTo(g.dataset.go); return; }
     var o = e.target.closest("[data-order]");
     if (o) { openOrder(o.dataset.order); return; }
     var dl = e.target.closest("[data-dialog]");
@@ -984,12 +1410,13 @@
   });
 
   // ── CSV ────────────────────────────────────────────────────
-  $("#exportCsv").addEventListener("click", function () {
+  function exportCsv() {
     var qs = new URLSearchParams({ page: "1", pageSize: "200" });
     if (state.status) qs.set("status", state.status);
     if (state.q) qs.set("q", state.q);
     if (state.source) qs.set("source", state.source);
     if (state.callback) qs.set("callback", "1");
+    if (state.receipt) qs.set("receipt", "1");
     api("/orders?" + qs).then(function (d) {
       var rows = [["Номер", "Дата", "Джерело", "Кампанія", "Передзвонити", "Статус", "Прізвище", "Ім'я", "Телефон", "Місто", "Доставка", "Відділення/адреса", "Товари", "Сума", "Оплата", "Оплачено", "ТТН"]];
       d.items.forEach(function (o) {
@@ -1010,7 +1437,7 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
       toast("Завантажено " + d.items.length + " замовл." + (d.total > d.items.length ? " (перші 200 з " + d.total + ")" : ""));
     }).catch(function (e) { toast(e.message, true); });
-  });
+  }
 
   // ── Клієнт ─────────────────────────────────────────────────
   $("#customersList").addEventListener("click", function (e) {
@@ -1020,53 +1447,64 @@
   function openCustomer(id) {
     api("/customers/" + id).then(function (d) {
       var c = d.customer;
+      var name = c.fullName || c.igName || c.phone || "Клієнт";
       var orders = c.orders.map(function (o) {
-        return '<button class="li" data-order="' + esc(o.id) + '"><b>' + esc(o.number) + "</b> " + badge(o.status) +
-          '<span class="li__main sub">' + esc(SOURCE[o.source] || o.source) + '</span><span class="num">' + uah(o.total) + '</span><span class="sub">' + esc(dt(o.createdAt)) + "</span></button>";
-      }).join("") || '<p class="sub">Замовлень немає.</p>';
-      var convs = c.conversations.map(function (x) {
-        return '<button class="li" data-dialog="' + esc(x.id) + '">' + chan(x.channel) + '<span class="li__main">' + esc(x.title || "діалог") + '</span><span class="sub">' + esc(dt(x.lastMessageAt)) + "</span></button>";
+        return cell({ title: o.number + " · " + uah(o.total), sub: (SOURCE[o.source] || o.source) + " · " + dt(o.createdAt), value: badge(o.status), attrs: ' data-order="' + esc(o.id) + '"' });
       }).join("");
-      openPanel(head(c.fullName || c.phone || "Клієнт") +
-        '<div class="box"><dl class="kv">' +
-          '<dt>Телефон</dt><dd>' + (c.phone ? '<a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "—") + "</dd>" +
-          (c.email ? "<dt>Email</dt><dd>" + esc(c.email) + "</dd>" : "") +
-          (c.phones && c.phones.length ? "<dt>Інші телефони</dt><dd>" + c.phones.map(function (p) { return '<a href="tel:' + esc(p) + '">' + esc(p) + "</a>"; }).join(", ") + "</dd>" : "") +
-          (c.igName || c.igLogin || c.loginHint ? "<dt>Instagram</dt><dd>" + esc(c.igName || "") + (c.igLogin ? ' <a href="https://instagram.com/' + esc(c.igLogin) + '" target="_blank" rel="noopener">@' + esc(c.igLogin) + "</a>" : "") + (c.loginHint ? ' <span class="sub">(' + esc(c.loginHint) + ")</span>" : "") + "</dd>" : "") +
-          "<dt>Місто</dt><dd>" + esc(c.cityName || "—") + (c.npBranch ? '<div class="sub">' + esc(c.npBranch) + "</div>" : "") + "</dd>" +
-          "<dt>Замовлень</dt><dd>" + esc(c.totalOrders) + (c.archiveOrders ? " + " + esc(c.archiveOrders) + " з архіву" : "") + "</dd>" +
-          "<dt>Отримано на</dt><dd>" + uah(c.totalSpent) + "</dd>" +
-          "<dt>Перший контакт</dt><dd>" + esc(dt(c.firstContactAt || c.firstSeenAt)) + "</dd>" +
-          (c.lastContactAt ? "<dt>Останній контакт</dt><dd>" + esc(dt(c.lastContactAt)) + "</dd>" : "") +
-          (c.source ? "<dt>Джерело</dt><dd>" + esc(c.source) + "</dd>" : "") +
-          "<dt>Сегменти</dt><dd>" + ((c.segments || []).map(function (sg) { return '<span class="tag">' + esc(sg) + "</span>"; }).join(" ") || "—") + (c.lossReason ? ' <span class="tag tag--warn">не купив: ' + esc(c.lossReason) + "</span>" : "") + "</dd>" +
-          (c.favColors && c.favColors.length ? "<dt>Кольори</dt><dd>" + esc(c.favColors.join(", ")) + "</dd>" : "") +
-        "</dl>" +
-        '<form id="clForm" data-id="' + esc(c.id) + '" data-write><label class="field">Теги (через кому)<input class="inp" name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="подарунок, опт, рожевий"></label>' +
-          '<label class="switch"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + "> Не писати клієнту (без нагадувань, без аудиторії Meta)</label>" +
-          '<button class="btn btn--sm" type="submit">Зберегти</button></form></div>' +
-        '<div class="box"><h3>Замовлення</h3><div class="lis">' + orders + "</div></div>" +
-        (convs ? '<div class="box"><h3>Діалоги</h3><div class="lis">' + convs + "</div></div>" : ""));
+      var convs = c.conversations.map(function (x) {
+        var ch = CHANNEL[x.channel] || ["💬", x.channel];
+        return cell({ icon: SRC_ICO[x.channel] || "dialogs", tone: "blue", title: x.title || ch[1], sub: dt(x.lastMessageAt), attrs: ' data-dialog="' + esc(x.id) + '"' });
+      }).join("");
+      var phoneCell = function (p, label) {
+        return '<a class="cell cell--icon" href="tel:' + esc(p) + '"><span class="cell__icon cell__icon--ok">' + icon("phone") + '</span><span class="cell__body"><span class="cell__sub">' + esc(label) + '</span><span class="cell__title">' + esc(p) + "</span></span>" + CHEV + "</a>";
+      };
+      var segs = (c.segments || []).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ");
+      openPanel(head(name) +
+        '<div class="sheet__hero"><span class="ava ava--lg" aria-hidden="true">' + esc(initials(name)) + "</span>" +
+          '<div class="sub">' + esc(c.cityName || "") + (c.npBranch ? " · " + esc(c.npBranch) : "") + "</div></div>" +
+        group("Контакти",
+          (c.phone ? phoneCell(c.phone, "Телефон") : kvRow("Телефон", "—")) +
+          (c.phones || []).map(function (p) { return phoneCell(p, "Інший телефон"); }).join("") +
+          (c.email ? kvRow("Email", esc(c.email)) : "") +
+          (c.igLogin ? '<a class="cell cell--icon" href="https://instagram.com/' + esc(c.igLogin) + '" target="_blank" rel="noopener"><span class="cell__icon cell__icon--pink">' + icon("instagram") + '</span><span class="cell__body"><span class="cell__sub">Instagram</span><span class="cell__title">@' + esc(c.igLogin) + "</span></span>" + CHEV + "</a>"
+            : c.igName || c.loginHint ? kvRow("Instagram", esc(c.igName || "") + (c.loginHint ? ' <span class="sub">(' + esc(c.loginHint) + ")</span>" : "")) : "")) +
+        group("Покупки",
+          kvRow("Замовлень", esc(c.totalOrders) + (c.archiveOrders ? " + " + esc(c.archiveOrders) + " з архіву" : "")) +
+          kvRow("Отримано на", uah(c.totalSpent)) +
+          kvRow("Перший контакт", esc(dt(c.firstContactAt || c.firstSeenAt))) +
+          (c.lastContactAt ? kvRow("Останній контакт", esc(dt(c.lastContactAt))) : "") +
+          (c.source ? kvRow("Джерело", esc(c.source)) : "") +
+          kvRow("Сегменти", (segs || "—") + (c.lossReason ? ' <span class="tag tag--warn">не купив: ' + esc(c.lossReason) + "</span>" : "")) +
+          (c.favColors && c.favColors.length ? kvRow("Кольори", esc(c.favColors.join(", "))) : "")) +
+        '<form id="clForm" data-id="' + esc(c.id) + '" data-write>' +
+          group("Теги",
+            '<label class="cell cell--input"><span class="cell__label">Теги</span><input name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="подарунок, опт, рожевий"></label>' +
+            '<label class="cell cell--static switch"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + '><span class="cell__body"><span class="cell__title">Не писати клієнту</span><span class="cell__sub cell__sub--wrap">Без нагадувань і без аудиторії Meta</span></span></label>',
+            "Теги — через кому.") +
+          '<div class="row-inline"><button class="btn btn--primary btn--block" type="submit">Зберегти</button></div></form>' +
+        group("Замовлення", orders || '<div class="cell cell--static"><span class="sub">Замовлень немає.</span></div>') +
+        (convs ? group("Діалоги", convs) : ""));
     }).catch(function (e) { toast(e.message, true); });
   }
   $("#drawer").addEventListener("click", function (e) {
     if (state.current) return; // картка замовлення має свій обробник
-    var o = e.target.closest(".li[data-order]");
+    var o = e.target.closest("[data-order]");
     if (o) { openOrder(o.dataset.order); return; }
-    var d = e.target.closest(".li[data-dialog]");
+    var d = e.target.closest("[data-dialog]");
     if (d) { closeDrawer(); showTab("dialogs"); openDialog(d.dataset.dialog); }
   });
 
-  // ── Товари ─────────────────────────────────────────────────
+  // ── Товари (етап 11): рядки з мініатюрами, картка-аркуш з крокомірами й перемикачами ──
   var prod = { filter: "all", q: "", list: [], imageBase: "" };
-  var PROD_FILTER = { all: "Усі", active: "У продажу", out: "Немає в наявності", hidden: "Приховані" };
+  var PROD_FILTER = { all: "Усі", active: "У продажу", out: "Немає", hidden: "Приховані" };
   function loadProducts() {
     renderProdSub();
     if (wh.view === "stock") return loadStock();
     if (wh.view === "inventory") return loadInventory();
     if (wh.view === "waitlist") return loadWaitlist();
     $("#productPills").innerHTML = Object.keys(PROD_FILTER).map(function (k) {
-      return '<button class="pill' + (prod.filter === k ? " is-active" : "") + '" data-filter="' + k + '">' + esc(PROD_FILTER[k]) + "</button>";
+      var on = prod.filter === k;
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-filter="' + k + '">' + esc(PROD_FILTER[k]) + "</button>";
     }).join("");
     var qs = new URLSearchParams({ filter: prod.filter });
     if (prod.q) qs.set("q", prod.q);
@@ -1079,32 +1517,27 @@
       renderProducts();
     }).catch(function (e) { toast(e.message, true); });
   }
-  function img(p) {
-    if (!p.imageUrl) return '<span class="thumb thumb--empty"></span>';
+  function img(p, cls) {
+    if (!p.imageUrl) return '<span class="thumb thumb--empty' + (cls ? " " + cls : "") + '">' + icon("products") + "</span>";
     var src = /^https?:/.test(p.imageUrl) ? p.imageUrl : prod.imageBase + p.imageUrl.replace(/^\//, "");
-    return '<img class="thumb" loading="lazy" alt="" src="' + esc(src) + '">';
+    return '<img class="thumb' + (cls ? " " + cls : "") + '" loading="lazy" alt="" src="' + esc(src) + '">';
+  }
+  function stockLabel(p) {
+    if (!p.inStock) return '<span class="tag tag--warn">немає</span>';
+    if (p.stockQty == null) return '<span class="tag tag--ok">є</span>';
+    return '<span class="tag ' + (p.stockQty > 0 ? "tag--ok" : "tag--warn") + '">' + num(p.stockQty) + " шт</span>";
   }
   function renderProducts() {
     if (!prod.list.length) {
-      $("#productsList").innerHTML = '<div class="empty"><div class="empty__icon">📦</div><p>Товарів не знайдено.</p></div>';
+      $("#productsList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("products", "ico--xl") + "</div><p>Товарів не знайдено.</p></div>";
       return;
     }
-    var ro = !canWrite() ? " disabled" : "";
-    var own = isOwner() ? "" : " disabled"; // етап 9: ціни й видимість — лише власник
-    $("#productsList").innerHTML =
-      '<table class="table"><thead><tr><th></th><th>Товар</th><th>Ціна, ₴</th><th>Стара ціна</th><th>Залишок</th><th>В наявності</th><th>Показувати</th></tr></thead><tbody>' +
-      prod.list.map(function (p) {
-        return '<tr class="row' + (p.isActive ? "" : " is-off") + '" data-product="' + esc(p.id) + '">' +
-          "<td>" + img(p) + "</td>" +
-          '<td data-l="Товар"><b>' + esc(p.name) + '</b><div class="sub">' + esc(p.sku) + (p.category ? " · " + esc(p.category) : "") + "</div></td>" +
-          '<td data-l="Ціна"><input class="inp inp--num" type="number" min="1" data-f="price" value="' + esc(p.price) + '"' + ro + own + "></td>" +
-          '<td data-l="Стара ціна"><input class="inp inp--num" type="number" min="1" data-f="oldPrice" placeholder="—" value="' + esc(p.oldPrice || "") + '"' + ro + own + ">" +
-            (p.oldPrice ? '<label class="sub" title="Закреслену ціну видно на сайті, в боті й на картках лише після підтвердження власником"><input type="checkbox" class="chk" data-f="oldPriceVerified"' + (p.oldPriceVerified ? " checked" : "") + ro + own + "> підтверджена</label>" : "") + "</td>" +
-          '<td data-l="Залишок"><input class="inp inp--num" type="number" min="0" data-f="stockQty" placeholder="не веду" value="' + esc(p.stockQty == null ? "" : p.stockQty) + '"' + ro + "></td>" +
-          '<td data-l="В наявності"><input type="checkbox" class="chk" data-f="inStock"' + (p.inStock ? " checked" : "") + ro + "></td>" +
-          '<td data-l="Показувати"><input type="checkbox" class="chk" data-f="isActive"' + (p.isActive ? " checked" : "") + ro + own + "></td>" +
-          "</tr>";
-      }).join("") + "</tbody></table>";
+    $("#productsList").innerHTML = prod.list.map(function (p) {
+      return '<button type="button" class="cell cell--thumb' + (p.isActive ? "" : " is-off") + '" data-product="' + esc(p.id) + '">' + img(p) +
+        '<span class="cell__body"><span class="cell__title">' + esc(p.name) + "</span>" +
+        '<span class="cell__sub"><b>' + uah(p.price) + "</b>" + (p.oldPrice ? ' <s class="sub">' + uah(p.oldPrice) + "</s>" : "") + " · " + esc(p.sku) + "</span></span>" +
+        '<span class="cell__value">' + stockLabel(p) + (p.isActive ? "" : ' <span class="tag">приховано</span>') + "</span>" + CHEV + "</button>";
+    }).join("");
   }
   $("#productPills").addEventListener("click", function (e) {
     var b = e.target.closest("[data-filter]");
@@ -1117,35 +1550,7 @@
     clearTimeout(prodTimer);
     prodTimer = setTimeout(function () { prod.q = e.target.value.trim(); loadProducts(); }, 300);
   });
-  $("#productsList").addEventListener("change", function (e) {
-    var f = e.target.dataset.f;
-    var tr = e.target.closest("[data-product]");
-    if (!f || !tr) return;
-    var v;
-    if (e.target.type === "checkbox") v = e.target.checked;
-    else {
-      var raw = e.target.value.trim();
-      v = raw === "" ? null : Math.round(Number(raw));
-      if (f === "price" && !v) { toast("Ціна обов'язкова", true); loadProducts(); return; }
-    }
-    var body = {};
-    body[f] = v;
-    if (f === "stockQty") {
-      // Етап 9: кожна зміна залишку — у журнал складу з причиною.
-      var why = prompt("Причина зміни залишку (для журналу складу):", "Перерахунок");
-      if (why === null) { loadProducts(); return; }
-      body.stockReason = why.trim().length >= 3 ? why.trim() : "Зміна залишку в «Товарах»";
-    }
-    api("/products/" + tr.dataset.product, { method: "PATCH", body: body }).then(function (d) {
-      var i = prod.list.findIndex(function (x) { return String(x.id) === String(d.product.id); });
-      if (i >= 0) prod.list[i] = d.product;
-      tr.classList.toggle("is-off", !d.product.isActive);
-      if (f === "oldPrice") renderProducts(); // з'являється / зникає галочка «підтверджена»
-      toast("Збережено: " + d.product.name);
-    }).catch(function (ex) { toast(ex.message, true); loadProducts(); });
-  });
   $("#productsList").addEventListener("click", function (e) {
-    if (e.target.closest("input")) return;
     var tr = e.target.closest("[data-product]");
     if (!tr) return;
     var p = prod.list.find(function (x) { return String(x.id) === tr.dataset.product; });
@@ -1153,41 +1558,71 @@
   });
   $("#newProduct").addEventListener("click", function () { openProduct(null); });
   $("#importSite").addEventListener("click", function (e) {
-    var b = e.target;
+    var b = e.target.closest("button");
     b.disabled = true;
     api("/products/import-site", { method: "POST" }).then(function (d) {
       toast(d.added ? "Додано нових товарів: " + d.added : "Нових товарів на сайті немає");
       loadProducts();
     }).catch(function (ex) { toast(ex.message, true); }).then(function () { b.disabled = false; });
   });
+  // Крокомір «− 3 +»: працює в будь-якому аркуші.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest(".stepper [data-step]");
+    if (!b) return;
+    var inp = b.parentNode.querySelector("input");
+    if (!inp || inp.disabled) return;
+    var min = inp.min === "" ? -Infinity : Number(inp.min);
+    var v = inp.value === "" ? 0 : Number(inp.value) || 0;
+    inp.value = String(Math.max(min, v + Number(b.dataset.step)));
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  function swCell(name, title, sub, on, extra) {
+    return '<label class="cell cell--static switch"><input type="checkbox" name="' + name + '"' + (on ? " checked" : "") + (extra || "") + '><span class="cell__body"><span class="cell__title">' + esc(title) + "</span>" +
+      (sub ? '<span class="cell__sub cell__sub--wrap">' + esc(sub) + "</span>" : "") + "</span></label>";
+  }
+  function inCell(name, label, value, type, extra) {
+    return '<label class="cell cell--input"><span class="cell__label">' + esc(label) + '</span><input name="' + name + '" type="' + (type || "text") + '" value="' + esc(value == null ? "" : value) + '"' + (extra || "") + "></label>";
+  }
   function openProduct(p) {
     var isNew = !p;
     p = p || { sku: "", name: "", model: "", volume: "", color: "", category: "Термокухлі", price: "", oldPrice: "", inStock: true, stockQty: "", isActive: true, imageUrl: "", desc: "" };
-    function inp(name, label, type, extra) {
-      var v = p[name] == null ? "" : p[name];
-      return '<label class="field">' + esc(label) + '<input class="inp" name="' + name + '" type="' + (type || "text") + '" value="' + esc(v) + '"' + (extra || "") + "></label>";
-    }
     openPanel(head(isNew ? "Новий товар" : p.name) +
-      '<form id="productForm" class="box grid2" data-id="' + esc(p.id || "") + '">' +
-        inp("sku", "Артикул (як на сайті)", "text", isNew ? " required" : " disabled") +
-        inp("category", "Категорія") +
-        '<label class="field full">Назва<input class="inp" name="name" required value="' + esc(p.name) + '"></label>' +
-        inp("model", "Модель") + inp("volume", "Об'єм") + inp("color", "Колір") +
-        inp("price", "Ціна, ₴", "number", ' min="1" required') +
-        inp("oldPrice", "Стара (закреслена) ціна, ₴", "number", ' min="1"') +
-        '<label class="switch" title="Без цієї галочки закреслена ціна ніде не показується (сайт, бот, картки автопілота)"><input type="checkbox" name="oldPriceVerified"' + (p.oldPriceVerified ? " checked" : "") + "> Стара ціна підтверджена (показувати закресленою)</label>" +
-        inp("stockQty", "Залишок, шт (порожньо — не веду облік)", "number", ' min="0"') +
-        '<label class="field full">Фото (URL або шлях на сайті, напр. img/q40-ash-front.webp)<input class="inp" name="imageUrl" value="' + esc(p.imageUrl || "") + '"></label>' +
-        '<label class="field full">Опис для ІІ-асистента<textarea class="inp" name="desc" rows="4">' + esc(p.desc || "") + "</textarea></label>" +
-        '<label class="switch"><input type="checkbox" name="inStock"' + (p.inStock ? " checked" : "") + "> В наявності</label>" +
-        '<label class="switch"><input type="checkbox" name="isActive"' + (p.isActive ? " checked" : "") + "> Показувати (ІІ пропонує, можна додати в замовлення)</label>" +
-        '<div class="full" data-write><button class="btn btn--primary" type="submit">' + (isNew ? "Додати товар" : "Зберегти") + "</button></div>" +
-        (isOwner() ? "" : '<p class="sub full">Менеджер змінює лише залишок і «В наявності». Ціни, назви й видимість — власник.</p>') +
+      '<form id="productForm" data-id="' + esc(p.id || "") + '" data-stock="' + esc(p.stockQty == null ? "" : p.stockQty) + '">' +
+        (isNew ? "" : '<div class="sheet__hero">' + img(p, "thumb--lg") + '<div><div class="cell__title">' + uah(p.price) + '</div><div class="sub mono">' + esc(p.sku) + "</div></div></div>") +
+        group("Склад",
+          '<div class="cell cell--static"><span class="cell__body"><span class="cell__title">Залишок, шт</span><span class="cell__sub">Порожньо — облік не ведеться</span></span>' +
+            stepper("stockQty", p.stockQty, ' min="0" placeholder="—" aria-label="Залишок, шт"') + "</div>" +
+          '<label class="cell cell--input" id="pfReason" hidden><span class="cell__label">Причина</span><input name="stockReason" maxlength="300" placeholder="Напр.: прихід, перерахунок, брак"></label>' +
+          swCell("inStock", "В наявності", "", p.inStock),
+          "Кожна зміна залишку пишеться в журнал складу з причиною.") +
+        group("Показ",
+          swCell("isActive", "Показувати", "ІІ пропонує, можна додати в замовлення", p.isActive) +
+          swCell("oldPriceVerified", "Стара ціна перевірена", "Без цього закреслена ціна ніде не показується (сайт, бот, картки автопілота)", p.oldPriceVerified)) +
+        group("Ціна",
+          inCell("price", "Ціна, ₴", p.price, "number", ' min="1" required inputmode="numeric"') +
+          inCell("oldPrice", "Стара, ₴", p.oldPrice, "number", ' min="1" inputmode="numeric" placeholder="—"')) +
+        group("Опис",
+          inCell("sku", "Артикул", p.sku, "text", isNew ? " required" : " disabled") +
+          inCell("name", "Назва", p.name, "text", " required") +
+          inCell("category", "Категорія", p.category) +
+          inCell("model", "Модель", p.model) + inCell("volume", "Об'єм", p.volume) + inCell("color", "Колір", p.color) +
+          inCell("imageUrl", "Фото", p.imageUrl, "text", ' placeholder="img/q40-ash-front.webp"') +
+          '<label class="cell cell--stack cell--static"><span class="cell__sub">Опис для ІІ-асистента</span><textarea class="inp" name="desc" rows="4">' + esc(p.desc || "") + "</textarea></label>",
+          isOwner() ? "" : "Менеджер змінює лише залишок і «В наявності». Ціни, назви й видимість — власник.") +
+        '<div class="sheet__foot" data-write><button class="btn btn--primary btn--lg" type="submit">' + (isNew ? "Додати товар" : "Зберегти") + "</button></div>" +
       "</form>");
-    if (!isOwner()) $("#productForm").querySelectorAll("input,textarea").forEach(function (el) {
-      if (el.name !== "stockQty" && el.name !== "inStock") el.disabled = true;
+    if (!isOwner()) $("#productForm").querySelectorAll("input,textarea,.stepper button").forEach(function (el) {
+      if (el.name !== "stockQty" && el.name !== "inStock" && el.name !== "stockReason" && !el.closest(".stepper")) el.disabled = true;
     });
+    if (!canWrite()) $("#productForm").querySelectorAll("input,textarea,button").forEach(function (el) { el.disabled = true; });
   }
+  $("#drawer").addEventListener("input", function (e) {
+    var f = e.target.form;
+    if (!f || f.id !== "productForm" || e.target.name !== "stockQty" || !f.dataset.id) return;
+    var r = $("#pfReason");
+    if (r) r.hidden = e.target.value === f.dataset.stock;
+  });
   $("#drawer").addEventListener("submit", function (e) {
     if (e.target.id !== "clForm") return;
     e.preventDefault();
@@ -1195,7 +1630,7 @@
     api("/clients/" + e.target.dataset.id, { method: "PATCH", body: {
       tags: String(f.get("tags") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean),
       optOut: f.get("optOut") === "on",
-    } }).then(function () { toast("Клієнта збережено"); cl.analytics = null; loadCustomers(true); openCustomer(e.target.dataset.id); }).catch(function (ex) { toast(ex.message, true); });
+    } }).then(function () { toast("Клієнта збережено"); cl.analytics = null; loadCustomers(); openCustomer(e.target.dataset.id); }).catch(function (ex) { toast(ex.message, true); });
   });
   $("#drawer").addEventListener("submit", function (e) {
     if (e.target.id !== "productForm") return;
@@ -1220,8 +1655,10 @@
     };
     if (!id) body.sku = String(f.get("sku") || "").trim();
     // Етап 9: менеджер змінює лише склад.
-    if (id && !isOwner()) body = { stockQty: body.stockQty, inStock: body.inStock, stockReason: "Зміна в картці товару" };
-    else if (id) body.stockReason = "Зміна в картці товару";
+    var why = String(f.get("stockReason") || "").trim();
+    var reason = why.length >= 3 ? why : "Зміна в картці товару";
+    if (id && !isOwner()) body = { stockQty: body.stockQty, inStock: body.inStock, stockReason: reason };
+    else if (id) body.stockReason = reason;
     api(id ? "/products/" + id : "/products", { method: id ? "PATCH" : "POST", body: body }).then(function () {
       toast(id ? "Товар збережено" : "Товар додано");
       closeDrawer();
@@ -1417,7 +1854,43 @@
     }).catch(function (ex) { toast(ex.message, true); btn.disabled = false; });
   });
 
-  // ── Налаштування (власник) ─────────────────────────────────
+  // ── Налаштування (власник) — згруповано, як «Параметри» в iOS ─────────
+  var setv = { section: "" };
+  var SET_SEC = {
+    team: ["Команда", "team", "blue"], integrations: ["Інтеграції", "link", "ok"], ai: ["ІІ-асистент", "ai", "indigo"],
+    groups: ["Telegram-групи", "telegram", "blue"], requisites: ["Реквізити ФОП", "doc", "orange"],
+  };
+  function setCell(k) {
+    var x = SET_SEC[k];
+    return cell({ icon: x[1], tone: x[2], title: x[0], attrs: ' data-set-open="' + k + '"' });
+  }
+  function settingsRoot() {
+    return '<div data-set-root>' +
+      group("", setCell("team")) +
+      group("Підключення", setCell("integrations") + setCell("ai") + setCell("groups")) +
+      group("Продажі й контент", setCell("requisites") +
+        cell({ icon: "sparkles", tone: "pink", title: "Автопілот", attrs: ' data-go="marketing:autopilot"' }) +
+        cell({ icon: "threads", tone: "grey", title: "Threads", attrs: ' data-go="marketing:threads"' })) +
+      prefsGroup() + "</div>";
+  }
+  /** Показати корінь або один розділ (без перезавантаження даних). */
+  function applySetSection() {
+    var sec = SET_SEC[setv.section] ? setv.section : "";
+    var root = document.querySelector("#setBody [data-set-root]");
+    if (root) root.hidden = !!sec;
+    document.querySelectorAll("#setBody [data-set-sec]").forEach(function (el) { el.hidden = el.dataset.setSec !== sec; });
+    $("[data-set-back]").hidden = !sec;
+    $("#setTitle").textContent = sec ? SET_SEC[sec][0] : "Налаштування";
+    if (state.tab === "settings") setNavTitle();
+    syncPrefSegs();
+  }
+  $("#tab-settings").addEventListener("click", function (e) {
+    var o = e.target.closest("[data-set-open]");
+    if (o) { setv.section = o.dataset.setOpen; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
+    if (e.target.closest("[data-set-back]")) { setv.section = ""; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
+    var g = e.target.closest("[data-go]");
+    if (g) goTo(g.dataset.go);
+  });
   function chip(ok, text) { return '<span class="tag ' + (ok ? "tag--ok" : "tag--warn") + '">' + (ok ? "✓ " : "! ") + esc(text) + "</span>"; }
   function loadSettings() {
     return Promise.all([api("/settings"), api("/telegram-chats"), api("/staff")]).then(function (r) {
@@ -1467,34 +1940,34 @@
           '<button class="btn btn--sm btn--ghost" data-sf-active="' + (u.isActive ? "0" : "1") + '">' + (u.isActive ? "Вимкнути" : "Увімкнути") + "</button></td></tr>";
     }).join("");
 
-    $("#tab-settings").innerHTML =
-      '<h2 class="h">' + esc(t("ig.h")) + '</h2><p class="sub">' + esc(t("ig.sub")) + '</p><div id="igWrap"><p class="sub">' + esc(t("common.loading")) + "</p></div>" +
+    $("#setBody").innerHTML = settingsRoot() +
+      '<section data-set-sec="integrations" hidden><p class="group__f">' + esc(t("ig.sub")) + '</p><div id="igWrap"><p class="sub">' + esc(t("common.loading")) + "</p></div></section>" +
 
-      '<h2 class="h">ІІ-асистент</h2><form class="box" id="aiForm">' +
+      '<section data-set-sec="ai" hidden><form class="box" id="aiForm">' +
         '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в Instagram / Facebook / Telegram</label>" +
         '<label class="field">Додаткові вказівки для ІІ (акції, тон, що не обіцяти). Діють з наступного повідомлення.' +
         '<textarea class="inp" name="instructions" rows="5" maxlength="4000" placeholder="Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення.">' + esc(st["ai.instructions"]) + "</textarea></label>" +
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
         '<label class="switch"><input type="checkbox" name="followup"' + (st["followup.enabled"] ? " checked" : "") + "> Одне нагадування через 24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00, «стоп» — більше не пишемо)</label>" +
-        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form>' +
+        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
-      '<h2 class="h">Реквізити ФОП</h2><form class="box" id="reqForm">' +
+      '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
         '<p class="sub">Бот надсилає цей текст клієнту після суми «До сплати» (передоплата 200 грн або повна оплата). Порожньо — бот напише, що реквізити надішле менеджер, і передасть діалог Вам. Текст зберігається зашифровано й не потрапляє в код чи промпт ІІ.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
-        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
+        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form></section>' +
 
-      '<h2 class="h" id="tgGroups">Telegram-групи</h2><div class="box">' +
+      '<section data-set-sec="groups" hidden id="tgGroups"><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +
         '<p class="sub">Режими: «Активний» — сповіщення й відповіді бота; «Спостереження» — бот лише читає й зберігає повідомлення, нічого не пише; «Вимкнено» — бот мовчить. Щоб бот бачив усі повідомлення групи (а не лише команди), зробіть його адміністратором групи.</p>' +
         (chats ? '<table class="table"><thead><tr><th>Група</th><th>Режим</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
         '<form id="chatForm" class="row-inline" style="margin-top:10px"><input class="inp" name="chatId" placeholder="chat id, напр. -1001234567890" required style="max-width:240px">' +
         '<input class="inp" name="title" placeholder="Назва (необов\'язково)" style="max-width:220px"><button class="btn btn--sm" type="submit">Додати групу</button></form>' +
       "</div>" +
-      '<div id="obsView" class="box obs" hidden></div>' +
+      '<div id="obsView" class="box obs" hidden></div></section>' +
 
-      '<h2 class="h" id="team">Команда</h2><div class="box">' +
+      '<section data-set-sec="team" hidden id="team"><div class="box">' +
         '<p class="sub">Власник входить без логіна — паролем ADMIN_API_TOKEN. Менеджер: замовлення, діалоги, клієнти, склад товарів, підтвердження контенту; без налаштувань, інтеграцій, витрат на рекламу й аналітики. Перегляд: лише читання.</p>' +
         '<p class="sub">Кожен менеджер входить своїм логіном і паролем; у журналі замовлень і в «Діалогах» видно його ім\'я. Після кількох невдалих спроб вхід блокується на деякий час. «Вимкнути» або новий пароль одразу завершують усі сесії.</p>' +
         (people ? '<table class="table"><thead><tr><th>Хто</th><th>Роль</th><th>Останній вхід</th><th></th></tr></thead><tbody>' + people + "</tbody></table>" : "") +
@@ -1504,7 +1977,8 @@
           '<label class="field">Роль<select class="inp" name="role"><option value="MANAGER">менеджер</option><option value="VIEWER">перегляд</option><option value="OWNER">власник</option></select></label>' +
           '<label class="field">Пароль (від 10 символів)<input class="inp" name="password" type="text" required minlength="10" autocomplete="new-password"></label>' +
           '<div class="full"><button class="btn btn--sm" type="submit">Додати співробітника</button></div>' +
-        "</form></div>";
+        "</form></div></section>";
+    applySetSection();
     if (IG.cards) renderIntegrations();
     loadIntegrations();
   }
@@ -2057,7 +2531,7 @@
       }, igFail("np"));
       return true;
     }
-    if ((b = e.target.closest("[data-ig-scroll]"))) { var tg = document.getElementById(b.dataset.igScroll); if (tg) tg.scrollIntoView({ behavior: "smooth" }); return true; }
+    if ((b = e.target.closest("[data-ig-scroll]"))) { setv.section = "groups"; applySetSection(); window.scrollTo(0, 0); return true; }
     return false;
   }
   var igCityTimer;
@@ -2121,7 +2595,7 @@
 
   // ── Маркетинг: реклама, сторінки, автопілот ────────────────
   var mk = { sub: "ads", period: "7d", products: null, srcDays: 30, th: "observer" };
-  var MK_SUB = { ads: "📈 Реклама", sources: "🧭 Джерела", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот", threads: "🧵 Threads", media: "🖼 Медіа" };
+  var MK_SUB = { ads: "Реклама", sources: "Джерела", pages: "Сторінки", autopilot: "Автопілот", threads: "Threads", media: "Медіа" };
   var PERIOD = { today: "Сьогодні", "7d": "7 днів", "30d": "30 днів" };
   var C_STATUS = { DRAFT: "Чекає підтвердження", SCHEDULED: "Заплановано", PUBLISHING: "Публікується", PUBLISHED: "Опубліковано", FAILED: "Помилка", REJECTED: "Пропущено" };
   var C_TONE = { DRAFT: "s-NEW", SCHEDULED: "s-CONFIRMED", PUBLISHING: "s-SHIPPED", PUBLISHED: "s-DELIVERED", FAILED: "s-REFUSED", REJECTED: "s-CANCELLED" };
@@ -2144,8 +2618,12 @@
     if (mk.sub === "ads" && !isOwner()) mk.sub = "autopilot";
     if (mk.sub === "media" && !isOwner()) mk.sub = "autopilot";
     $("#mkSub").innerHTML = Object.keys(MK_SUB).filter(function (k) { return (k !== "ads" && k !== "media") || isOwner(); }).map(function (k) {
-      return '<button class="pill' + (mk.sub === k ? " is-active" : "") + '" data-mk="' + k + '">' + esc(MK_SUB[k]) + "</button>";
+      var on = mk.sub === k;
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-mk="' + k + '">' + esc(MK_SUB[k]) + "</button>";
     }).join("");
+    $("#mkTitle").textContent = mk.sub === "media" ? "Медіа" : "Маркетинг";
+    markNav();
+    setNavTitle();
     if (mk.sub === "ads") return loadAds();
     if (mk.sub === "pages") return loadPages();
     if (mk.sub === "sources") return loadSources();
@@ -2163,24 +2641,27 @@
     return api("/media" + (q.length ? "?" + q.join("&") : "")).then(function (d) {
       var tags = d.tags.map(function (t) { return '<button class="pill' + (md.tag === t.tag ? " is-active" : "") + '" data-md-tag="' + esc(t.tag) + '">' + esc(t.tag) + " " + num(t.count) + "</button>"; }).join("");
       var grid = d.items.map(function (m) {
-        return '<div class="box md" data-media="' + esc(m.id) + '"><img src="' + esc(m.thumbUrl) + '" alt="" loading="lazy" width="200" height="' + Math.round(200 * m.height / Math.max(1, m.width)) + '" style="width:100%;height:auto;border-radius:8px">' +
-          '<div class="sub">#' + esc(m.id) + " · " + esc(m.width) + "×" + esc(m.height) + (m.usedCount ? " · в публікаціях: " + esc(m.usedCount) : "") + "</div>" +
-          '<input class="inp inp--sm" data-md-tags value="' + esc(m.tags.join(", ")) + '" placeholder="теги: q40-rose, рожевий, подарунок">' +
-          '<label class="switch"><input type="checkbox" data-md-flag="autopilot"' + (m.autopilot ? " checked" : "") + "> для автопілота</label>" +
-          '<label class="switch"><input type="checkbox" data-md-flag="site"' + (m.site ? " checked" : "") + "> показувати на сайті</label>" +
-          '<div class="row-inline"><button class="btn btn--sm" data-md-post>Пост з цим фото</button><button class="btn btn--sm btn--ghost" data-md-del>Видалити</button></div></div>';
+        return '<article class="md" data-media="' + esc(m.id) + '"><img class="md__img" src="' + esc(m.thumbUrl) + '" alt="Фото #' + esc(m.id) + '" loading="lazy" width="300" height="300">' +
+          '<div class="md__body"><div class="sub">#' + esc(m.id) + " · " + esc(m.width) + "×" + esc(m.height) + (m.usedCount ? " · у публікаціях: " + esc(m.usedCount) : "") + "</div>" +
+          '<input class="inp inp--sm" data-md-tags value="' + esc(m.tags.join(", ")) + '" aria-label="Теги фото" placeholder="теги: q40-rose, рожевий">' +
+          '<label class="switch"><input type="checkbox" data-md-flag="autopilot"' + (m.autopilot ? " checked" : "") + "> Автопілот</label>" +
+          '<label class="switch"><input type="checkbox" data-md-flag="site"' + (m.site ? " checked" : "") + "> На сайті</label>" +
+          '<div class="md__acts"><button type="button" class="btn btn--sm" data-md-post>Пост з цим фото</button><button type="button" class="btn btn--sm btn--ghost btn--danger" data-md-del aria-label="Видалити фото">' + icon("trash") + "</button></div></div></article>";
       }).join("");
+      var seg = '<button type="button" class="chip' + (!md.tag && !md.flag ? " is-active" : "") + '" data-md-tag="">Усі <b>' + num(d.counts.total) + "</b></button>" +
+        '<button type="button" class="chip' + (md.flag === "site" ? " is-active" : "") + '" data-md-only="site">На сайті <b>' + num(d.counts.site) + "</b></button>" +
+        '<button type="button" class="chip' + (md.flag === "autopilot" ? " is-active" : "") + '" data-md-only="autopilot">Автопілот <b>' + num(d.counts.autopilot) + "</b></button>" +
+        d.tags.map(function (t) { return '<button type="button" class="chip' + (md.tag === t.tag ? " is-active" : "") + '" data-md-tag="' + esc(t.tag) + '">' + esc(t.tag) + " <b>" + num(t.count) + "</b></button>"; }).join("");
       $("#mkBody").innerHTML =
-        '<section class="box"><h3>Медіатека — справжні фото StanSmay</h3>' +
-        '<p class="sub">Фото до 8 МБ (JPG, PNG, WebP, HEIC); сервер зменшує до 1600 px і робить мініатюру. «Для автопілота» — автопілот бере фото замість намальованої картки (за тегом товару / кольору). «Показувати на сайті» — блок «Реальні фото від StanSmay». Обидва вимкнені, доки Ви не ввімкнете.</p>' +
-        '<label class="field">Теги для нових фото<input class="inp" id="mdNewTags" placeholder="напр. q40-rose, рожевий"></label>' +
-        '<div class="row-inline"><label class="switch"><input type="checkbox" id="mdNewAuto"> для автопілота</label><label class="switch"><input type="checkbox" id="mdNewSite"> показувати на сайті</label>' +
-        '<input type="file" id="mdFiles" accept="image/*" multiple></div><p class="sub" id="mdProgress"></p>' +
-        '<p class="sub">Усього: <b>' + num(d.counts.total) + "</b> · на сайті: <b>" + num(d.counts.site) + "</b> · для автопілота: <b>" + num(d.counts.autopilot) + "</b></p>" +
-        '<div class="pills"><button class="pill' + (!md.tag && !md.flag ? " is-active" : "") + '" data-md-tag="">Усі</button>' +
-          '<button class="pill' + (md.flag === "site" ? " is-active" : "") + '" data-md-only="site">на сайті</button>' +
-          '<button class="pill' + (md.flag === "autopilot" ? " is-active" : "") + '" data-md-only="autopilot">для автопілота</button>' + tags + "</div></section>" +
-        (grid ? '<div class="md-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">' + grid + "</div>" : '<p class="sub">Фото ще немає.</p>');
+        group("Додати фото",
+          '<label class="cell cell--input"><span class="cell__label">Теги</span><input id="mdNewTags" placeholder="напр. q40-rose, рожевий"></label>' +
+          '<label class="cell cell--static switch"><input type="checkbox" id="mdNewAuto"><span class="cell__body"><span class="cell__title">Для автопілота</span></span></label>' +
+          '<label class="cell cell--static switch"><input type="checkbox" id="mdNewSite"><span class="cell__body"><span class="cell__title">Показувати на сайті</span></span></label>' +
+          '<label class="cell cell--center" for="mdFiles">' + icon("plus") + " Вибрати фото…</label>",
+          "Фото до 8 МБ (JPG, PNG, WebP, HEIC); сервер зменшує до 1600 px і робить мініатюру. «Для автопілота» — автопілот бере фото замість намальованої картки (за тегом товару / кольору). «Показувати на сайті» — блок «Реальні фото від StanSmay». Обидва вимкнені, доки Ви не ввімкнете.") +
+        '<input type="file" id="mdFiles" accept="image/*" multiple class="visually-hidden"><p class="sub" id="mdProgress" aria-live="polite"></p>' +
+        '<div class="chips">' + seg + "</div>" +
+        (grid ? '<div class="md-grid">' + grid + "</div>" : '<div class="empty"><div class="empty__icon">' + icon("media", "ico--xl") + "</div><p>Фото ще немає.</p></div>");
     }).catch(function (e) { toast(e.message, true); });
   }
   function uploadMedia(files) {
@@ -2225,6 +2706,10 @@
       loadMarketing();
     }
   });
+  $("#mkBody").addEventListener("click", function (e) {
+    var g = e.target.closest("[data-go]");
+    if (g) { e.stopPropagation(); goTo(g.dataset.go); }
+  });
   $("#mkSub").addEventListener("click", function (e) {
     var b = e.target.closest("[data-mk]");
     if (!b) return;
@@ -2238,7 +2723,18 @@
     if (!refresh) box.innerHTML = '<p class="sub">Завантажую дані реклами…</p>';
     return api("/marketing/ads?period=" + mk.period + (refresh ? "&refresh=1" : "")).then(renderAds).catch(function (e) { toast(e.message, true); });
   }
+  /** Етап 11: без підключеного акаунта — жодних демо-цифр, лише «Реклама не підключена» з посиланням у Налаштування. */
+  function adsOffHtml(extra) {
+    return '<section class="box adsoff">' + icon("marketing") + "<h3>Реклама не підключена</h3>" +
+      "<p>Підключіть рекламний акаунт Meta (Налаштування → Інтеграції → Реклама) — тоді тут з'являться справжні витрати, кліки й окупність.</p>" +
+      '<button type="button" class="btn btn--primary" data-go="settings:integrations">Підключити в Налаштуваннях</button>' + (extra || "") + "</section>";
+  }
   function renderAds(d) {
+    if (!d.connected) {
+      $("#mkBody").innerHTML = adsOffHtml() +
+        '<div class="stats">' + kpi(num(d.orders ? d.orders.count : 0), "замовлень з Instagram / Facebook", d.orders ? uah(d.orders.revenue) + " виручки" : "") + "</div>";
+      return;
+    }
     var t = d.totals, cur = d.account ? d.account.currency : "UAH";
     var periods = Object.keys(PERIOD).map(function (k) {
       return '<button class="pill' + (mk.period === k ? " is-active" : "") + '" data-period="' + k + '">' + PERIOD[k] + "</button>";
@@ -2260,7 +2756,6 @@
     var acc = d.account;
     $("#mkBody").innerHTML =
       '<div class="toolbar"><div class="pills">' + periods + '</div><button class="btn btn--sm" data-ads-refresh>⟳ Оновити</button></div>' +
-      (d.demo ? '<p class="notice">Це <b>демо-дані</b>: рекламний акаунт ще не підключено. Задайте META_AD_ACCOUNT_ID і токен з правом ads_read — і тут будуть ваші справжні цифри.</p>' : "") +
       (d.error ? '<p class="notice notice--bad">Meta не віддала дані: ' + esc(d.error) + "</p>" : "") +
       '<div class="stats stats--big">' +
         big(money(t.spend, cur), "витрачено", PERIOD[mk.period].toLowerCase(), "accent") +
@@ -2330,7 +2825,7 @@
     var meta = d.rows.filter(function (x) { return x.source === "INSTAGRAM" || x.source === "FACEBOOK"; });
     var metaOrders = meta.reduce(function (a, x) { return a + x.orders; }, 0);
     var metaRevenue = meta.reduce(function (a, x) { return a + x.revenue; }, 0);
-    var spend = ads && ads.totals && !ads.demo ? ads.totals.spend : null;
+    var spend = ads && ads.totals && ads.connected ? ads.totals.spend : null;
     var cur = ads && ads.account ? ads.account.currency : "UAH";
     var rows = d.rows.map(function (x) {
       var isMeta = x.source === "INSTAGRAM" || x.source === "FACEBOOK";
@@ -2348,8 +2843,9 @@
       '<div class="toolbar"><div class="pills">' + pills + "</div></div>" +
       '<div class="stats stats--big">' +
         '<div class="stat stat--big stat--accent"><b>' + total + "</b><span>замовлень за " + esc(SRC_DAYS[mk.srcDays]) + "</span></div>" +
-        '<div class="stat stat--big"><b>' + (spend == null ? "—" : money(spend, cur)) + "</b><span>витрати на рекламу Meta</span>" +
-          (mk.srcDays === 90 ? '<div class="sub">за 30 днів — Meta віддає не більше</div>' : "") + "</div>" +
+        (ads && !ads.connected ? '<button type="button" class="stat stat--big stat--off stat--link" data-go="settings:integrations"><b>Реклама не підключена</b><span>витрати на рекламу Meta</span><div class="sub">Підключити →</div>' :
+        '<div class="stat stat--big"><b>' + (spend == null ? "—" : money(spend, cur)) + "</b><span>витрати на рекламу Meta</span>") +
+          (mk.srcDays === 90 && spend != null ? '<div class="sub">за 30 днів — Meta віддає не більше</div>' : "") + (ads && !ads.connected ? "</button>" : "</div>") +
         '<div class="stat stat--big"><b>' + metaOrders + "</b><span>замовлень з Instagram / Facebook</span><div class=\"sub\">викуплено на " + uah(metaRevenue) + "</div></div>" +
         '<div class="stat stat--big"><b>' + (spend != null && metaRevenue ? "×" + num(metaRevenue / spend, 1) : "—") + "</b><span>окупність реклами (викуп / витрати)</span></div>" +
       "</div>" +
@@ -2863,32 +3359,49 @@
     } }).then(function () { toast("Збережено"); setTimeout(loadAutopilot, f.enabled.checked ? 1500 : 0); }).catch(function (ex) { toast(ex.message, true); });
   });
 
-  // ── Мова й тема: перемикачі в шапці ────────────────────────
+  // ── Мова й оформлення: сегментовані перемикачі (вхід, «Ще», Налаштування, аркуш облікового запису) ──
   function savePrefs(p) {
     if (I18N) I18N.applyPrefs(p, true);
     if (token() && !$("#app").hidden) api("/me/prefs", { method: "PATCH", body: p }).catch(function () { /* збережено локально */ });
-    if (!$("#app").hidden) showTab(state.tab);
+    // Мова змінює підписи, згенеровані кодом, — перемальовуємо поточний екран; тема — лише CSS.
+    if (!$("#app").hidden && p.lang) showTab(state.tab);
+    syncPrefSegs();
   }
-  document.querySelectorAll("[data-pref]").forEach(function (sel) {
-    sel.addEventListener("change", function () { var p = {}; p[sel.dataset.pref] = sel.value || null; savePrefs(p); });
+  function syncPrefSegs() { if (I18N && I18N.sync) I18N.sync(); }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-pref-seg] [data-pref-val]");
+    if (!b) return;
+    var kind = b.closest("[data-pref-seg]").dataset.prefSeg;
+    var cur = I18N ? (kind === "lang" ? I18N.lang() : I18N.theme() || "") : "";
+    if (b.dataset.prefVal === cur) return;
+    var p = {};
+    p[kind] = b.dataset.prefVal || null;
+    savePrefs(p);
   });
   // ── Етап 9: «Товари» → «Склад» / «Інвентаризація» ─────────
   var wh = { view: "catalog", data: null, filter: "all", inv: null, invList: [] };
-  var PROD_VIEW = { catalog: "📋 Каталог", stock: "📦 Склад", inventory: "🧮 Інвентаризація", waitlist: "🔔 Лист очікування" };
+  var PROD_VIEW = { catalog: "Каталог", stock: "Склад", inventory: "Інвентаризація", waitlist: "Лист очікування" };
+  var PROD_TITLE = { catalog: "Товари", stock: "Склад", inventory: "Інвентаризація", waitlist: "Лист очікування" };
   var WH_FILTER = { all: "Усі", low: "Мало", reorder: "Дозамовити", untracked: "Без обліку" };
   var INV_STATUS = { OPEN: "Відкрита", CLOSED: "Закрита", CANCELLED: "Скасована" };
   var INV_SOURCE = { monthly: "щомісячна", manual: "вручну" };
   function renderProdSub() {
     $("#prodSub").innerHTML = Object.keys(PROD_VIEW).map(function (k) {
-      return '<button class="pill' + (wh.view === k ? " is-active" : "") + '" data-pview="' + k + '">' + esc(PROD_VIEW[k]) + "</button>";
+      var on = wh.view === k;
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-pview="' + k + '">' + esc(PROD_VIEW[k]) + "</button>";
     }).join("");
+    $("#prodTitle").textContent = PROD_TITLE[wh.view] || "Товари";
+    $("#newProduct").hidden = wh.view !== "catalog";
     $("#prodCatalog").hidden = wh.view !== "catalog";
     $("#prodWarehouse").hidden = wh.view === "catalog";
+    markNav();
+    setNavTitle();
   }
   $("#prodSub").addEventListener("click", function (e) {
     var b = e.target.closest("[data-pview]");
     if (!b) return;
     wh.view = b.dataset.pview;
+    window.scrollTo(0, 0);
     if (location.hash.indexOf("#warehouse") === 0) history.replaceState(null, "", location.pathname);
     loadProducts();
   });
@@ -2930,7 +3443,8 @@
   function loadStock() {
     var box = $("#prodWarehouse");
     if (!wh.data) box.innerHTML = '<p class="sub">Завантажую склад…</p>';
-    return api("/warehouse").then(function (d) { wh.data = d; renderStock(); }).catch(function (e) { toast(e.message, true); });
+    var base = prod.imageBase ? null : api("/products?filter=all").then(function (x) { prod.imageBase = x.imageBase || ""; }).catch(function () {});
+    return Promise.all([api("/warehouse"), base]).then(function (r) { wh.data = r[0]; renderStock(); }).catch(function (e) { toast(e.message, true); });
   }
   function whRows() {
     return wh.data.items.filter(function (p) {
@@ -2944,31 +3458,26 @@
   function renderStock() {
     var d = wh.data, T = d.totals;
     var pills = Object.keys(WH_FILTER).map(function (k) {
-      return '<button class="pill' + (wh.filter === k ? " is-active" : "") + '" data-whf="' + k + '">' + esc(WH_FILTER[k]) + "</button>";
+      var on = wh.filter === k;
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-whf="' + k + '">' + esc(WH_FILTER[k]) + "</button>";
     }).join("");
     var rows = whRows().map(function (p) {
       var avail = p.available == null ? "—" : num(p.available);
-      return '<tr class="row' + (p.low ? " is-low" : "") + (p.isActive ? "" : " is-off") + '" data-wh="' + esc(p.id) + '">' +
-        '<td data-l="Товар"><b>' + esc(p.name) + '</b><div class="sub mono">' + esc(p.sku) + "</div></td>" +
-        '<td data-l="На складі" class="num">' + (p.stockQty == null ? '<span class="sub">не веду</span>' : num(p.stockQty)) + "</td>" +
-        '<td data-l="Резерв" class="num">' + num(p.reservedQty) + "</td>" +
-        '<td data-l="Вільно" class="num"><b>' + avail + "</b>" + (p.low ? ' <span class="tag tag--warn">мало</span>' : "") + "</td>" +
-        '<td data-l="Поріг «мало»"><input class="inp inp--num" type="number" min="0" data-wh-th placeholder="—" value="' + esc(p.lowStockThreshold == null ? "" : p.lowStockThreshold) + '"' + (canWrite() ? "" : " disabled") + "></td>" +
-        '<td data-l="Продано за 30 дн" class="num">' + num(p.sold30) + "</td>" +
-        '<td data-l="Вистачить на">' + (p.daysLeft == null ? "—" : esc(p.daysLeft) + " дн") + "</td>" +
-        '<td data-l="Дозамовити">' + (p.suggest ? '<span class="tag ' + (p.urgent ? "tag--warn" : "") + '">~' + num(p.suggest) + " шт</span>" : "—") + "</td>" +
-        '<td><button class="btn btn--sm" data-wh-adj data-write>± Залишок</button> <button class="btn btn--sm btn--ghost" data-wh-hist>Історія</button></td></tr>';
+      var sub = [p.sku, p.reservedQty ? "резерв " + num(p.reservedQty) : "", p.sold30 ? "продано " + num(p.sold30) + " за 30 дн" : "", p.daysLeft != null ? "вистачить на " + p.daysLeft + " дн" : ""].filter(Boolean).join(" · ");
+      return '<button type="button" class="cell cell--thumb' + (p.isActive ? "" : " is-off") + '" data-wh="' + esc(p.id) + '">' + img(p) +
+        '<span class="cell__body"><span class="cell__title">' + esc(p.name) + "</span>" +
+        '<span class="cell__sub">' + esc(sub) + "</span>" +
+        ((p.low || p.suggest) ? '<span class="cell__tags">' + (p.low ? '<span class="tag tag--warn">мало</span> ' : "") + (p.suggest ? '<span class="tag' + (p.urgent ? " tag--warn" : "") + '">дозамовити ~' + num(p.suggest) + " шт</span>" : "") + "</span>" : "") + "</span>" +
+        '<span class="cell__value"><span class="stockq' + (p.low ? " is-low" : "") + '">' + (p.stockQty == null ? '<span class="sub">не веду</span>' : "<b>" + avail + '</b><span class="sub">вільно</span>') + "</span></span>" + CHEV + "</button>";
     }).join("");
     $("#prodWarehouse").innerHTML = hintsHtml(d.startHints) +
       '<div class="stats">' + kpi(num(T.units), "шт на складі") + kpi(num(T.reserved), "у резерві під замовлення") +
         kpi(uah(T.value), "вартість складу") + kpi(num(T.low), "мало на складі") + kpi(num(T.toReorder), "варто дозамовити") + "</div>" +
-      (d.openInventory ? '<div class="box">🧮 Відкрита інвентаризація ' + esc(d.openInventory.period) + ": пораховано " + num(d.openInventory.counted) + " з " + num(d.openInventory.total) +
-        ' <button class="btn btn--sm" data-pview="inventory">Відкрити</button></div>' : "") +
-      '<div class="toolbar"><div class="pills">' + pills + '</div><button class="btn btn--sm btn--ghost" data-wh-log>Журнал руху</button></div>' +
-      '<p class="sub">Вільно = на складі − резерв. Нове замовлення резервує товар, скасування знімає резерв, відправка (ТТН) списує, «Повернення» повертає на склад. ' +
-      "«Дозамовити» — запас на 30 днів продажів + 7 днів на поставку. Поріг «мало» — сповіщення адмінам в особисті.</p>" +
-      (rows ? '<div class="scrollx"><table class="table"><thead><tr><th>Товар</th><th>На складі</th><th>Резерв</th><th>Вільно</th><th>Поріг «мало»</th><th>Продано за 30 дн</th><th>Вистачить на</th><th>Дозамовити</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>"
-        : '<div class="empty"><div class="empty__icon">📦</div><p>Нічого не знайдено.</p></div>');
+      (d.openInventory ? group("", cell({ icon: "calc", tone: "teal", title: "Відкрита інвентаризація " + d.openInventory.period, sub: "пораховано " + num(d.openInventory.counted) + " з " + num(d.openInventory.total), attrs: ' data-pview="inventory"' })) : "") +
+      '<div class="toolbar"><div class="seg seg--fill" role="group" aria-label="Фільтр складу">' + pills + '</div><button type="button" class="btn btn--sm btn--ghost" data-wh-log>Журнал руху</button></div>' +
+      (rows ? '<div class="list-inset">' + rows + "</div>" : '<div class="empty"><div class="empty__icon">' + icon("stock", "ico--xl") + "</div><p>Нічого не знайдено.</p></div>") +
+      '<p class="group__f">Вільно = на складі − резерв. Нове замовлення резервує товар, скасування знімає резерв, відправка (ТТН) списує, «Повернення» повертає на склад. ' +
+      "«Дозамовити» — запас на 30 днів продажів + 7 днів на поставку. Поріг «мало» — сповіщення адмінам в особисті.</p>";
   }
   function whProduct(id) { return wh.data && wh.data.items.find(function (x) { return String(x.id) === String(id); }); }
   function movementsHtml(items, labels) {
@@ -2983,21 +3492,43 @@
       }).join("") + "</tbody></table>";
   }
   function openStockPanel(p) {
-    openPanel(head("Склад: " + p.name) +
-      '<p class="sub mono">' + esc(p.sku) + "</p>" +
-      '<p class="sub">На складі: <b>' + (p.stockQty == null ? "облік не ведеться" : esc(p.stockQty)) + "</b> · у резерві: <b>" + esc(p.reservedQty) + "</b> · вільно: <b>" + (p.available == null ? "—" : esc(p.available)) + "</b></p>" +
-      '<form id="whAdjForm" class="box grid2" data-id="' + esc(p.id) + '" data-write>' +
-        '<label class="field">Дія<select class="inp" name="mode"><option value="delta">Додати / списати (±)</option><option value="set">Встановити точний залишок</option>' +
-          (p.stockQty != null ? '<option value="off">Не вести облік</option>' : "") + "</select></label>" +
-        '<label class="field">Кількість, шт<input class="inp" name="qty" type="number" step="1" placeholder="напр. 10 або -2"></label>' +
-        '<label class="field full">Причина (обов\'язково)<input class="inp" name="reason" required minlength="3" maxlength="300" placeholder="Напр.: прихід від постачальника, брак, знайшли на складі"></label>' +
-        '<div class="full"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form>' +
-      '<h3 class="h3">Історія</h3><div id="whHist"><p class="sub">Завантажую…</p></div>');
+    openPanel(head(p.name) +
+      '<div class="sheet__hero">' + img(p, "thumb--lg") + '<div class="sub mono">' + esc(p.sku) + "</div></div>" +
+      group("Зараз",
+        kvRow("На складі", p.stockQty == null ? "облік не ведеться" : "<b>" + esc(p.stockQty) + "</b> шт") +
+        kvRow("У резерві", esc(p.reservedQty) + " шт") +
+        kvRow("Вільно", p.available == null ? "—" : "<b>" + esc(p.available) + "</b> шт") +
+        (p.daysLeft != null ? kvRow("Вистачить на", esc(p.daysLeft) + " дн") : "") +
+        (p.suggest ? kvRow("Дозамовити", "~" + num(p.suggest) + " шт") : "")) +
+      '<form id="whAdjForm" data-id="' + esc(p.id) + '" data-write>' +
+        group("Змінити залишок",
+          '<label class="cell cell--input"><span class="cell__label">Дія</span><select name="mode"><option value="delta">Додати / списати (±)</option><option value="set">Встановити точний залишок</option>' +
+            (p.stockQty != null ? '<option value="off">Не вести облік</option>' : "") + "</select></label>" +
+          '<div class="cell cell--static"><span class="cell__body"><span class="cell__title">Кількість, шт</span></span>' + stepper("qty", "", ' step="1" placeholder="0" aria-label="Кількість, шт"') + "</div>" +
+          '<label class="cell cell--input"><span class="cell__label">Причина</span><input name="reason" required minlength="3" maxlength="300" placeholder="Напр.: прихід від постачальника, брак"></label>',
+          "Причина обов'язкова — вона потрапляє в журнал складу.") +
+        '<div class="row-inline"><button class="btn btn--primary btn--block" type="submit">Зберегти залишок</button></div>' +
+      "</form>" +
+      group("Поріг «мало»",
+        '<div class="cell cell--static"><span class="cell__body"><span class="cell__title">Сповістити, коли вільно ≤</span><span class="cell__sub">Порожньо — без сповіщень</span></span>' +
+          stepper("threshold", p.lowStockThreshold, ' min="0" placeholder="—" data-wh-th="' + esc(p.id) + '" aria-label="Поріг «мало»"' + (canWrite() ? "" : " disabled")) + "</div>") +
+      '<h2 class="group__h">Історія</h2><div id="whHist" class="box"><p class="sub">Завантажую…</p></div>');
     api("/warehouse/movements?productId=" + encodeURIComponent(p.id) + "&limit=100").then(function (d) {
       var box = $("#whHist");
       if (box) box.innerHTML = movementsHtml(d.items, d.labels);
     }).catch(function (ex) { toast(ex.message, true); });
   }
+  var whThTimer;
+  $("#drawer").addEventListener("change", function (e) {
+    var id = e.target.dataset && e.target.dataset.whTh;
+    if (!id) return;
+    clearTimeout(whThTimer);
+    var raw = e.target.value.trim();
+    whThTimer = setTimeout(function () {
+      api("/warehouse/products/" + id, { method: "PATCH", body: { lowStockThreshold: raw === "" ? null : Math.max(0, Math.round(Number(raw))) } })
+        .then(function () { toast("Поріг збережено"); loadStock(); }).catch(function (ex) { toast(ex.message, true); });
+    }, 500);
+  });
   $("#prodWarehouse").addEventListener("click", function (e) {
     var pv = e.target.closest("[data-pview]");
     if (pv) { wh.view = pv.dataset.pview; loadProducts(); return; }
@@ -3008,19 +3539,12 @@
       return;
     }
     var tr = e.target.closest("[data-wh]");
-    if (tr && (e.target.closest("[data-wh-adj]") || e.target.closest("[data-wh-hist]"))) {
+    if (tr) {
       var p = whProduct(tr.dataset.wh);
       if (p) openStockPanel(p);
     }
   });
   $("#prodWarehouse").addEventListener("change", function (e) {
-    if (e.target.dataset.whTh !== undefined) {
-      var tr = e.target.closest("[data-wh]");
-      var raw = e.target.value.trim();
-      api("/warehouse/products/" + tr.dataset.wh, { method: "PATCH", body: { lowStockThreshold: raw === "" ? null : Math.max(0, Math.round(Number(raw))) } })
-        .then(function () { toast("Поріг збережено"); loadStock(); }).catch(function (ex) { toast(ex.message, true); loadStock(); });
-      return;
-    }
     if (e.target.dataset.invCount !== undefined) { onInvCount(e.target); return; }
     if (e.target.dataset.whSupplies !== undefined) {
       var on = e.target.checked;
@@ -3156,7 +3680,7 @@
   var FUNNEL_STEP = { page_view: "Відвідали сайт", product_view: "Дивились товар", add_to_cart: "Додали в кошик", checkout_start: "Почали оформлення", order_sent: "Надіслали замовлення" };
   var WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
   function loadAnalytics() {
-    var box = $("#tab-analytics");
+    var box = $("#anBody");
     if (!an.data) box.innerHTML = '<p class="sub">Рахую аналітику…</p>';
     return Promise.all([api("/analytics?days=" + an.days), api("/analytics/market"), api("/products?filter=all")]).then(function (r) {
       an.data = r[0];
@@ -3228,7 +3752,8 @@
   function renderAnalytics() {
     var d = an.data, T = d.totals, M = d.marketing;
     var pills = Object.keys(AN_DAYS).map(function (k) {
-      return '<button class="pill' + (String(an.days) === k ? " is-active" : "") + '" data-an-days="' + k + '">' + esc(AN_DAYS[k]) + "</button>";
+      var on = String(an.days) === k;
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-an-days="' + k + '">' + esc(AN_DAYS[k]) + "</button>";
     }).join("");
     var funnel = d.funnel ? d.funnel.steps.map(function (s) {
       return '<div class="fstep"><div class="fstep__bar"><i style="width:' + Math.max(2, s.fromStart || 0) + '%"></i></div><b>' + num(s.value) + "</b> " + esc(FUNNEL_STEP[s.key] || s.key) +
@@ -3240,19 +3765,23 @@
     var R = d.returns;
     var returns = '<p>Повернень: <b>' + num(R.returned) + "</b> · відмов: <b>" + num(R.refused) + "</b> · штук: <b>" + num(R.units) + "</b> · частка від відправлених: <b>" + pct(R.rate) + "</b></p>" +
       (R.bySku.length ? '<p class="sub">Найчастіше: ' + R.bySku.map(function (x) { return esc(x.sku) + " (" + x.units + ")"; }).join(", ") + "</p>" : "");
-    $("#tab-analytics").innerHTML =
-      '<div class="toolbar"><div class="pills">' + pills + '</div><span class="sub">' + esc(d.from) + " — " + esc(d.to) + "</span></div>" +
+    // Етап 11: без підключеної реклами — «Реклама не підключена» замість нулів/демо.
+    var adsOn = M.adsConnected !== false;
+    $("#anBody").innerHTML =
+      '<div class="toolbar"><div class="seg seg--fill" role="group" aria-label="Період">' + pills + '</div></div><p class="group__f">' + esc(d.from) + " — " + esc(d.to) + "</p>" +
       '<div class="stats">' + kpi(num(T.orders), "замовлень") + kpi(uah(T.sum), "сума замовлень") + kpi(uah(T.avgCheck), "середній чек") + kpi(num(T.units), "штук продано") +
-        kpi(uah(M.spend), "витрати на рекламу") + kpi(M.roas == null ? "—" : "×" + num(M.roas, 2), "ROAS", M.roasMeta == null ? "" : "Meta: ×" + num(M.roasMeta, 2)) +
+        (adsOn ? kpi(uah(M.spend), "витрати на рекламу") + kpi(M.roas == null ? "—" : "×" + num(M.roas, 2), "ROAS", M.roasMeta == null ? "" : "Meta: ×" + num(M.roasMeta, 2))
+          : kpi("Реклама не підключена", "Реклама / ROAS", "Підключити →", ' data-go="settings:integrations"', "stat--off")) +
         kpi(pct(M.buyout.rate), "викуп наложки", num(M.buyout.delivered) + " / " + num(M.buyout.delivered + M.buyout.refused)) + "</div>" +
       '<section class="box"><h3 class="h3">Продажі по днях</h3>' + barsHtml(d.sales.byDay) + "</section>" +
       '<div class="grid2 an-grid"><section class="box"><h3 class="h3">За моделлю</h3>' + salesTable(d.sales.byModel, "Модель") + "</section>" +
         '<section class="box"><h3 class="h3">За кольором</h3>' + salesTable(d.sales.byColor, "Колір") + "</section></div>" +
       '<section class="box"><h3 class="h3">Воронка сайту</h3>' + funnel + "</section>" +
       '<section class="box"><h3 class="h3">Джерела й реклама</h3>' +
-        '<p class="sub">Витрати на рекламу (Meta Ads): <b>' + uah(M.spend) + "</b> · ROAS (сума замовлень / витрати): <b>" + (M.roas == null ? "—" : "×" + num(M.roas, 2)) + "</b>" +
+        (adsOn ? '<p class="sub">Витрати на рекламу (Meta Ads): <b>' + uah(M.spend) + "</b> · ROAS (сума замовлень / витрати): <b>" + (M.roas == null ? "—" : "×" + num(M.roas, 2)) + "</b>" +
         " · за викупленими: <b>" + (M.roasDelivered == null ? "—" : "×" + num(M.roasDelivered, 2)) + "</b> · замовлень з Instagram / Facebook: <b>" + num(M.metaOrders) + "</b>" +
-        (M.cpo ? " · ціна замовлення: <b>" + uah(M.cpo) + "</b>" : "") + "</p>" +
+        (M.cpo ? " · ціна замовлення: <b>" + uah(M.cpo) + "</b>" : "") + "</p>"
+          : '<p class="sub">Реклама не підключена — витрати й ROAS з\'являться після підключення рекламного акаунта Meta. Замовлень з Instagram / Facebook: <b>' + num(M.metaOrders) + "</b></p>") +
         '<div class="scrollx">' + sourceTable(M.bySource, "Джерело") + "</div>" +
         (M.byUtm.length ? '<h4 class="h3">utm_source / кампанія</h4><div class="scrollx">' + sourceTable(M.byUtm, "utm") + "</div>" : "") + "</section>" +
       '<div class="grid2 an-grid"><section class="box"><h3 class="h3">Топ товарів</h3>' + salesTable(d.top, "Товар") + "</section>" +
@@ -3262,6 +3791,8 @@
       marketHtml();
   }
   $("#tab-analytics").addEventListener("click", function (e) {
+    var g = e.target.closest("[data-go]");
+    if (g) { goTo(g.dataset.go); return; }
     var p = e.target.closest("[data-an-days]");
     if (p) { an.days = Number(p.dataset.anDays); loadAnalytics(); return; }
     var del = e.target.closest("[data-offer-del]");
@@ -3285,14 +3816,20 @@
   });
 
   // Помічники для schema.js
-  var CRM = { api: api, esc: esc, dt: dt, toast: toast, t: t, loc: loc, showSettings: function () { showTab("settings"); } };
+  var CRM = { api: api, esc: esc, dt: dt, toast: toast, t: t, loc: loc, showSettings: function (sec) { go("settings", sec || "integrations"); } };
   window.CRM = CRM;
 
   // ── Boot ───────────────────────────────────────────────────
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start(me) {
     state.user = me.user;
-    if (I18N) I18N.applyPrefs(me.user.prefs || {});
+    var prefs = me.user.prefs || {};
+    // Етап 11: тема «Stanley» прибрана — переводимо збережений вибір у «Темна» (і на сервері).
+    if (prefs.theme === "stanley") {
+      prefs = Object.assign({}, prefs, { theme: "dark" });
+      api("/me/prefs", { method: "PATCH", body: { theme: "dark" } }).catch(function () { /* наступного разу */ });
+    }
+    if (I18N) I18N.applyPrefs(prefs);
     document.body.classList.toggle("ro", !canWrite());
     document.body.classList.toggle("not-owner", !isOwner());
     $("#me").textContent = me.user.kind === "owner" ? "Власник" : me.user.name + " · " + (ROLE[me.user.role] || me.user.role);

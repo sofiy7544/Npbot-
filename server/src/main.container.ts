@@ -425,7 +425,8 @@ export async function buildContainer() {
     const token = config.META_ADS_TOKEN || config.META_PAGE_ACCESS_TOKEN;
     return config.META_AD_ACCOUNT_ID && token ? { accountId: config.META_AD_ACCOUNT_ID, token } : null;
   };
-  const adsRaw = new AdsService({ prisma, redis, graph, creds: adsCreds });
+  // Етап 11: демо-приклад реклами — лише поза продакшеном; у витрати / ROAS / «Огляд» не потрапляє ніколи.
+  const adsRaw = new AdsService({ prisma, redis, graph, creds: adsCreds, demoAllowed: config.NODE_ENV !== "production" });
   const ads = tap(adsRaw, ["summary"], (_m, ok, r) => {
     const sum = r as { demo?: boolean; error?: string } | undefined;
     if (sum && !sum.demo) bus.emitEvent({ node: "ads", kind: "insights", text: sum.error ? "Meta Ads: помилка" : "Оновлено статистику реклами", ok: ok && !sum.error, path: ["ads", "api"] });
@@ -529,7 +530,7 @@ export async function buildContainer() {
   // ── Етап 5: сайт, інтеграції, «Схема» ─────────────────────
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
   // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
-  const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days) });
+  const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days), adsConnected: () => adsCreds() !== null });
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
   const botControl: { state: () => BotState; sync: () => Promise<void> } = {

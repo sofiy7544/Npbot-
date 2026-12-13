@@ -1,4 +1,5 @@
-/* Stanley CRM — мови (uk типова, ru, en) і теми (світла, темна, Stanley).
+/* Stanley CRM — мови (uk типова, ru, en) і оформлення (авто за системою, світле, темне).
+ * Етап 11: колишня тема «Stanley» більше не існує — збережене значення переходить у «Темна».
  *
  * Два шари перекладу:
  *  - K: ключі для нового коду — t("ig.save");
@@ -12,7 +13,8 @@
   "use strict";
   var LANGS = ["uk", "ru", "en"];
   var LOCALE = { uk: "uk-UA", ru: "ru-UA", en: "en-GB" };
-  var THEMES = ["light", "dark", "stanley"];
+  var THEMES = ["light", "dark"];
+  var LEGACY_THEME = { stanley: "dark" }; // етап 11: три теми → авто / світла / темна
 
   var K = {
     "common.loading": ["Завантажую…", "Загружаю…", "Loading…"],
@@ -409,6 +411,49 @@
     ["Свій текст / фото з медіатеки", "Свой текст / фото из медиатеки", "Own text / library photo"], ["лише текст (Threads)", "только текст (Threads)", "text only (Threads)"],
     ["Перевірити наявність зараз", "Проверить наличие сейчас", "Check stock now"], ["✓ Повідомили", "✓ Сообщили", "✓ Notified"], ["Поки ніхто не чекає.", "Пока никто не ждёт.", "Nobody is waiting yet."],
     ["Стара ціна підтверджена (показувати закресленою)", "Старая цена подтверждена (показывать зачёркнутой)", "Old price confirmed (show crossed out)"], ["підтверджена", "подтверждена", "confirmed"],
+    // Етап 11: iOS-оформлення — навігація, «Потрібна дія», аркуші, сегменти.
+    ["Склад", "Склад", "Stock"], ["Медіа", "Медиа", "Media"], ["Розділи", "Разделы", "Sections"], ["Мова й оформлення", "Язык и оформление", "Language & appearance"],
+    ["власнику — залишити порожнім", "владельцу — оставить пустым", "owner — leave empty"], ["Пошук замовлень", "Поиск заказов", "Search orders"], ["Фільтри", "Фильтры", "Filters"],
+    ["Фільтри клієнтів", "Фильтры клиентов", "Customer filters"], ["Пошук клієнтів", "Поиск клиентов", "Search customers"], ["Сегмент", "Сегмент", "Segment"], ["Розділ", "Раздел", "Section"],
+    ["Пошук товарів", "Поиск товаров", "Search products"], ["Фільтр", "Фильтр", "Filter"], ["Розділ маркетингу", "Раздел маркетинга", "Marketing section"], ["Пошук діалогів", "Поиск диалогов", "Search dialogs"],
+    ["Статус діалогів", "Статус диалогов", "Dialog status"], ["Вкладки", "Вкладки", "Tabs"], ["Деталі", "Детали", "Details"], ["Потрібна дія", "Нужно действие", "Needs action"],
+    ["Нові замовлення", "Новые заказы", "New orders"], ["Без ТТН", "Без ТТН", "No waybill"], ["Чекають у відділенні", "Ждут в отделении", "Waiting at the branch"], ["Непрочитані діалоги", "Непрочитанные диалоги", "Unread dialogs"],
+    ["Чек отримано — перевірити", "Чек получен — проверить", "Receipt received — check it"], ["Заявки «Передзвонити»", "Заявки «Перезвонить»", "“Call back” requests"], ["Передзвонити", "Перезвонить", "Call back"],
+    ["Середній чек", "Средний чек", "Average order"], ["Реклама / ROAS", "Реклама / ROAS", "Ads / ROAS"], ["Реклама сьогодні", "Реклама сегодня", "Ads today"], ["Викуп (30 дн.)", "Выкуп (30 дн.)", "Buyout (30 d)"],
+    ["Реклама не підключена", "Реклама не подключена", "Ads not connected"], ["Підключити", "Подключить", "Connect"], ["Підключити →", "Подключить →", "Connect →"],
+    ["Підключити в Налаштуваннях", "Подключить в Настройках", "Connect in Settings"], ["В роботі", "В работе", "In progress"], ["Звідки", "Откуда", "Source"], ["Усі джерела", "Все источники", "All sources"],
+    ["Показати лише", "Показать только", "Show only"], ["Готово", "Готово", "Done"], ["Скинути", "Сбросить", "Reset"], ["Позначити відправленим", "Отметить отправленным", "Mark as shipped"],
+    ["Позначено відправленим", "Отмечено отправленным", "Marked as shipped"], ["Підтвердити", "Подтвердить", "Confirm"], ["Відправлено", "Отправлено", "Shipped"], ["Надіслано", "Отправлено", "Sent"],
+    ["Чернетка ІІ · потрібен менеджер", "Черновик ИИ · нужен менеджер", "AI draft · manager needed"], ["Змінити", "Изменить", "Edit"], ["Пропозиція ІІ", "Предложение ИИ", "AI suggestion"],
+    ["Текст чернетки", "Текст черновика", "Draft text"], ["Відповідь клієнту", "Ответ клиенту", "Reply to customer"], ["Назад до діалогів", "Назад к диалогам", "Back to dialogs"], ["Ctrl+Enter — надіслати", "Ctrl+Enter — отправить", "Ctrl+Enter — send"],
+    ["Непрочитані: {}", "Непрочитанные: {}", "Unread: {}"], ["Покупці", "Покупатели", "Buyers"], ["Показати ще", "Показать ещё", "Show more"], ["Клієнтів не знайдено.", "Клиенты не найдены.", "No customers found."],
+    ["Контакти", "Контакты", "Contacts"], ["Покупки", "Покупки", "Purchases"], ["Теги", "Теги", "Tags"], ["Інший телефон", "Другой телефон", "Other phone"], ["Дані", "Данные", "Data"],
+    ["Не писати клієнту", "Не писать клиенту", "Don't message the customer"], ["Без нагадувань і без аудиторії Meta", "Без напоминаний и без аудитории Meta", "No reminders and no Meta audience"],
+    ["JSON-масив клієнтів (архів Instagram)", "JSON-массив клиентов (архив Instagram)", "JSON array of customers (Instagram archive)"], ["CSV для Meta Custom Audience", "CSV для Meta Custom Audience", "CSV for Meta Custom Audience"],
+    ["Київ", "Киев", "Kyiv"], ["рожевий", "розовый", "pink"], ["теги: q40-rose, рожевий", "теги: q40-rose, розовый", "tags: q40-rose, pink"], ["архів", "архив", "archive"],
+    ["Показ", "Показ", "Visibility"], ["Опис", "Описание", "Description"], ["Стара ціна перевірена", "Старая цена проверена", "Old price verified"], ["Стара, ₴", "Старая, ₴", "Old, ₴"],
+    ["Без цього закреслена ціна ніде не показується (сайт, бот, картки автопілота)", "Без этого зачёркнутая цена нигде не показывается (сайт, бот, карточки автопилота)", "Without this the crossed-out price is not shown anywhere (site, bot, autopilot cards)"],
+    ["Показувати на сайті", "Показывать на сайте", "Show on the site"], ["Порожньо — облік не ведеться", "Пусто — учёт не ведётся", "Empty — stock not tracked"], ["облік не ведеться", "учёт не ведётся", "not tracked"],
+    ["Причина обов'язкова — вона потрапляє в журнал складу.", "Причина обязательна — она попадает в журнал склада.", "A reason is required — it goes into the stock log."],
+    ["Кожна зміна залишку пишеться в журнал складу з причиною.", "Каждое изменение остатка пишется в журнал склада с причиной.", "Every stock change is logged with a reason."],
+    ["Напр.: прихід від постачальника, брак", "Напр.: приход от поставщика, брак", "E.g.: supplier delivery, defect"], ["Напр.: прихід, перерахунок, брак", "Напр.: приход, пересчёт, брак", "E.g.: delivery, recount, defect"],
+    ["Зараз", "Сейчас", "Now"], ["Змінити залишок", "Изменить остаток", "Change stock"], ["Зберегти залишок", "Сохранить остаток", "Save stock"], ["У резерві", "В резерве", "Reserved"],
+    ["Сповістити, коли вільно ≤", "Уведомить, когда свободно ≤", "Notify when free ≤"], ["Порожньо — без сповіщень", "Пусто — без уведомлений", "Empty — no alerts"], ["Фільтр складу", "Фильтр склада", "Stock filter"],
+    ["Відкрита інвентаризація", "Открытая инвентаризация", "Open stock count"], ["Менше", "Меньше", "Less"], ["Більше", "Больше", "More"], ["Немає", "Нет", "None"], ["є", "есть", "yes"],
+    ["вільно", "свободно", "free"], ["резерв", "резерв", "reserved"], ["продано", "продано", "sold"], ["отримано", "получено", "delivered"], ["викуп", "выкуп", "buyout"], ["вистачить на", "хватит на", "lasts for"],
+    ["без скасованих", "без отменённых", "excluding cancelled"], ["Попередня сторінка", "Предыдущая страница", "Previous page"], ["Наступна сторінка", "Следующая страница", "Next page"],
+    ["Додати фото", "Добавить фото", "Add photos"], ["Вибрати фото…", "Выбрать фото…", "Choose photos…"], ["Видалити фото", "Удалить фото", "Delete photo"], ["Фото #{}", "Фото #{}", "Photo #{}"],
+    ["Теги фото", "Теги фото", "Photo tags"], ["Теги — через кому.", "Теги — через запятую.", "Tags — comma-separated."], ["На сайті", "На сайте", "On the site"], ["Для автопілота", "Для автопилота", "For autopilot"],
+    ["Заплановано публікацій", "Запланировано публикаций", "Scheduled posts"], ["Публікацій з помилкою", "Публикаций с ошибкой", "Failed posts"], ["Чекають підтвердження публікації", "Ждут подтверждения публикации", "Awaiting post approval"],
+    ["за сьогодні", "за сегодня", "today"], ["у публікаціях:", "в публикациях:", "in posts:"], ["· у публікаціях:", "· в публикациях:", "· in posts:"], ["Джерела", "Источники", "Sources"],
+    ["Підключення", "Подключения", "Connections"], ["Продажі й контент", "Продажи и контент", "Sales & content"], ["Оформлення", "Оформление", "Appearance"], ["Магазин", "Магазин", "Shop"],
+    ["Маркетинг і дані", "Маркетинг и данные", "Marketing & data"], ["Лист очікування", "Лист ожидания", "Waiting list"],
+    ["Очікує передоплату {} грн", "Ждёт предоплату {} грн", "Awaiting {} UAH prepayment"], ["Очікує оплату {} грн", "Ждёт оплату {} грн", "Awaiting {} UAH payment"],
+    ["Передоплату отримано · наложка {} грн", "Предоплата получена · наложка {} грн", "Prepayment received · COD {} UAH"], ["передзвонити", "перезвонить", "call back"],
+    ["Передзвонити, уточнити доставку", "Перезвонить, уточнить доставку", "Call back to confirm delivery"],
+    ["«Авто» — як у системі телефону чи комп'ютера.", "«Авто» — как в системе телефона или компьютера.", "“Auto” follows your phone or computer setting."],
+    ["на рахунок ФОП · на пошті", "на счёт ФОП · на почте", "to the business account · at the post office"],
+    ["+ комісія НП 20 грн + 2% · доставка за тарифами НП", "+ комиссия НП 20 грн + 2% · доставка по тарифам НП", "+ NP fee 20 UAH + 2% · delivery at NP rates"],
   ];
 
   // ── Збірка словників ──────────────────────────────────────
@@ -429,7 +474,9 @@
     set: function (k, v) { try { if (v == null) root.localStorage.removeItem(k); else root.localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
   };
   var lang = LANGS.indexOf(store.get("stanley_crm_lang")) >= 0 ? store.get("stanley_crm_lang") : "uk";
-  var theme = THEMES.indexOf(store.get("stanley_crm_theme")) >= 0 ? store.get("stanley_crm_theme") : null;
+  var storedTheme = store.get("stanley_crm_theme");
+  if (LEGACY_THEME[storedTheme]) { storedTheme = LEGACY_THEME[storedTheme]; store.set("stanley_crm_theme", storedTheme); }
+  var theme = THEMES.indexOf(storedTheme) >= 0 ? storedTheme : null;
 
   function t(key, vars) {
     var s = (dict[lang] && dict[lang][key]) || dict.uk[key] || key;
@@ -464,7 +511,7 @@
     hit = lookup(core);
     return hit == null ? null : text.replace(s, lead + hit + trail);
   }
-  var SKIP = 'script,style,textarea,code,.mono,[translate="no"],.msg,.dlg__last,.cp__cap,.li__main';
+  var SKIP = 'script,style,textarea,code,.mono,[translate="no"],.msg,.dlg__last,.cp__cap,.li__main,.suggest__text,.ava';
   var orig = typeof WeakMap === "function" ? new WeakMap() : null; // текстовий вузол → { src, out }
   var ATTRS = ["placeholder", "title", "aria-label"];
   function translateText(node) {
@@ -540,6 +587,7 @@
 
   // ── Мова й тема ──────────────────────────────────────────
   function applyTheme(v) {
+    if (LEGACY_THEME[v]) v = LEGACY_THEME[v];
     theme = THEMES.indexOf(v) >= 0 ? v : null;
     if (root.document) {
       if (theme) document.documentElement.setAttribute("data-theme", theme);
@@ -550,6 +598,15 @@
     if (!root.document) return;
     document.querySelectorAll('[data-pref="lang"]').forEach(function (s) { s.value = lang; });
     document.querySelectorAll('[data-pref="theme"]').forEach(function (s) { s.value = theme || ""; });
+    // Етап 11: сегментовані перемикачі «UA · RU · EN» і «Авто · Світла · Темна».
+    document.querySelectorAll("[data-pref-seg]").forEach(function (seg) {
+      var cur = seg.getAttribute("data-pref-seg") === "lang" ? lang : theme || "";
+      seg.querySelectorAll("[data-pref-val]").forEach(function (b) {
+        var on = b.getAttribute("data-pref-val") === cur;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    });
   }
   /** p = { lang?, theme? }; persist — вибір користувача (зберегти локально). Значення null/відсутнє — без змін (тема: null = авто). */
   function applyPrefs(p, persist) {
@@ -582,6 +639,8 @@
     tr: tr,
     translate: translate,
     applyPrefs: applyPrefs,
+    sync: syncSelects,
+    legacyTheme: LEGACY_THEME,
     lang: function () { return lang; },
     theme: function () { return theme; },
     locale: function () { return LOCALE[lang]; },

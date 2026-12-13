@@ -40,7 +40,7 @@ export class DashboardService {
 
     const [
       today, week, month,
-      newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks,
+      newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks, receipts,
       outcomes, bySource, daily, top, recentOrders, recentDialogs, products,
     ] = await Promise.all([
       this.range(todayStart),
@@ -54,6 +54,8 @@ export class DashboardService {
       this.prisma.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } } }),
       this.prisma.conversation.count({ where: { status: "OPEN" } }),
       this.prisma.order.count({ where: { callback: true, status: "NEW" } }),
+      // Етап 11: «🧾 Чек отримано — перевірити» (оплату підтверджує лише менеджер).
+      this.prisma.order.count({ where: { receiptAt: { not: null } } }),
       this.prisma.order.groupBy({
         by: ["status"],
         where: { closedAt: { gte: d30 }, status: { in: ["DELIVERED", "REFUSED", "RETURNED"] } },
@@ -119,7 +121,7 @@ export class DashboardService {
       week,
       month,
       avgCheck30d: month.orders ? Math.round(month.sum / month.orders) : 0,
-      attention: { newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks },
+      attention: { newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks, receipts },
       outcomes30d: {
         delivered,
         refused: o.REFUSED?.n ?? 0,

@@ -49,6 +49,8 @@ export class AnalyticsService {
       prisma: PrismaClient;
       /** Воронка сайту за N днів (SiteService.funnelRange). */
       funnel?: (days: number) => Promise<FunnelRange>;
+      /** Етап 11: чи підключено рекламний акаунт Meta (інакше CRM пише «Реклама не підключена»). */
+      adsConnected?: () => boolean;
       now?: () => Date;
     },
   ) {}
@@ -68,7 +70,8 @@ export class AnalyticsService {
         select: { id: true, createdAt: true, status: true, source: true, paymentType: true, total: true, utm: true, items: { select: { sku: true, name: true, color: true, qty: true, unitPrice: true } } },
       }),
       this.d.prisma.product.findMany({ select: { sku: true, name: true, model: true, color: true, price: true, stockQty: true, reservedQty: true, isActive: true } }),
-      this.d.prisma.adSpendDaily.findMany({ where: { day: { gte: fromDay } } }),
+      // Етап 11: демо-рядки (accountId "demo") ніколи не рахуються у витрати / ROAS.
+      this.d.prisma.adSpendDaily.findMany({ where: { day: { gte: fromDay }, accountId: { not: "demo" } } }),
       this.d.funnel ? this.d.funnel(Math.min(days, 40)).catch(() => null) : Promise.resolve(null),
     ]);
     const orders: OrderLite[] = ordersRaw.map((o) => ({ ...o, utm: (o.utm ?? null) as Record<string, unknown> | null }));
@@ -105,6 +108,7 @@ export class AnalyticsService {
       },
       funnel: funnel ? { from: funnel.from, to: funnel.to, views: funnel.total.views, steps: funnelSteps(funnel.total), days: funnel.days.map((d) => ({ day: d.day, visitors: d.visitors, orders: d.orders })) } : null,
       marketing: {
+        adsConnected: this.d.adsConnected ? this.d.adsConnected() : spendRows.length > 0,
         spend,
         roas: roas(sum, spend),
         roasDelivered: roas(deliveredRevenue, spend),

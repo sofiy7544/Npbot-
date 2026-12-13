@@ -3,7 +3,9 @@
  *
  * Дані — з Meta Marketing API (Insights + Campaigns), замовлення — з нашої бази за той самий період
  * (джерело Instagram / Facebook / Threads). Відповідь кешується в Redis на 10 хв.
- * Без рекламного акаунта чи токена — правдоподібні демо-дані з позначкою demo=true.
+ * Без рекламного акаунта чи токена — connected=false. Демо-дані (позначка demo=true) — лише поза продакшеном
+ * (`demoAllowed`), і вони НІКОЛИ не потрапляють у витрати, ROAS, ціну замовлення, щоденні знімки («Огляд»)
+ * чи «Аналітику» (етап 11: власник бачив 485 ₴ / 5 302 ₴ демо-витрат як справжні).
  */
 import type { PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
@@ -65,6 +67,9 @@ export type AdsAccount = {
 };
 
 export type AdsSummary = {
+  /** Рекламний акаунт підключено (справжні цифри Meta). */
+  connected: boolean;
+  /** Показано приклад (лише поза продакшеном, коли акаунт не підключено). */
   demo: boolean;
   period: AdsPeriod;
   range: { since: string; until: string };
@@ -156,6 +161,8 @@ export type AdsDeps = {
   redis: Redis;
   graph: MetaGraphClient;
   creds: () => AdsCreds;
+  /** Чи можна показувати демо-приклад без акаунта. У продакшені — ні (main.container: NODE_ENV !== "production"). */
+  demoAllowed?: boolean;
   now?: () => Date;
 };
 
@@ -166,8 +173,13 @@ export class AdsService {
     return this.d.now?.() ?? new Date();
   }
 
+  /** Рекламний акаунт не підключено (історична назва: «демо-режим»). */
   get isDemo(): boolean {
     return this.d.creds() === null;
+  }
+
+  get demoAllowed(): boolean {
+    return this.d.demoAllowed ?? true;
   }
 
   private cacheKey(period: AdsPeriod): string {
@@ -195,7 +207,7 @@ export class AdsService {
     const orders = await this.orders(range.since);
     const c = this.d.creds();
     let base: Pick<AdsSummary, "account" | "totals" | "campaigns" | "error">;
-    if (!c) base = await this.demo(range);
+    if (!c) base = this.demoAllowed ? await this.demo(range) : { account: null, totals: emptyMetrics(), campaigns: [] };
     else {
       try {
         base = await this.live(c, range);
@@ -204,14 +216,17 @@ export class AdsService {
         base = { account: null, totals: emptyMetrics(), campaigns: [], error: explainMetaError(e) };
       }
     }
+    // Демо-витрати не рахуються в ціну замовлення й окупність — лише справжні.
+    const realSpend = c ? base.totals.spend : 0;
     const summary: AdsSummary = {
-      demo: !c,
+      connected: !!c,
+      demo: !c && this.demoAllowed,
       period,
       range,
       ...base,
       orders,
-      costPerOrder: costPerOrder(base.totals.spend, orders.count),
-      roas: base.totals.spend > 0 ? round2(orders.revenue / base.totals.spend) : null,
+      costPerOrder: c ? costPerOrder(realSpend, orders.count) : null,
+      roas: realSpend > 0 ? round2(orders.revenue / realSpend) : null,
       updatedAt: this.now().toISOString(),
     };
     if (!summary.error) await this.d.redis.set(key, JSON.stringify(summary), "EX", CACHE_S).catch(() => null);
@@ -297,8 +312,8 @@ export class AdsService {
     const c = this.d.creds();
     const today = kyivDate(this.now());
     if (!c) {
-      const m = demoDay(today, 1);
-      await this.upsertDay("demo", today, m, "UAH");
+      // Без акаунта знімків немає. Старі демо-рядки (до етапу 11) прибираємо, щоб вони не потрапили в «Огляд» / «Аналітику».
+      await this.d.prisma.adSpendDaily.deleteMany({ where: { accountId: DEMO_ACCOUNT } });
       return;
     }
     const acc = await this.account();
@@ -324,11 +339,12 @@ export class AdsService {
   /** Витрати сьогодні з останнього знімка (без запиту до Meta). */
   async today(): Promise<{ spend: number; currency: string; results: number; demo: boolean } | null> {
     const c = this.d.creds();
+    if (!c) return null; // реклама не підключена — жодних цифр
     const row = await this.d.prisma.adSpendDaily.findUnique({
-      where: { accountId_day: { accountId: c ? c.accountId : "demo", day: kyivDate(this.now()) } },
+      where: { accountId_day: { accountId: c.accountId, day: kyivDate(this.now()) } },
     });
     if (!row) return null;
-    return { spend: Number(row.spend), currency: row.currency, results: row.results, demo: !c };
+    return { spend: Number(row.spend), currency: row.currency, results: row.results, demo: false };
   }
 
   // ── Демо ──────────────────────────────────────────────────
@@ -372,6 +388,9 @@ export function sumMetrics(rows: Metrics[]): Metrics {
     results: s.messages + s.leads + s.purchases,
   };
 }
+
+/** accountId демо-рядків AdSpendDaily до етапу 11 — у витрати не рахуються ніде. */
+export const DEMO_ACCOUNT = "demo";
 
 const DEMO_CAMPAIGNS = [
   { id: "demo-1", name: "Quencher 40oz — повідомлення в Direct", status: "ACTIVE", budget: 400, weight: 1 },

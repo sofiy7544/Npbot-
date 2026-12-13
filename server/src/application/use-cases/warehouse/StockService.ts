@@ -260,6 +260,7 @@ export class StockService {
         model: p.model,
         color: p.color,
         price: p.price,
+        imageUrl: p.imageUrl,
         isActive: p.isActive,
         inStock: p.inStock,
         stockQty: p.stockQty,

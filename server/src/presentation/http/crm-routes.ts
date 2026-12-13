@@ -332,7 +332,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return {
         ok: true,
         ...base,
-        marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo } : null,
+        // Етап 11: без підключеного рекламного акаунта — «Реклама не підключена», жодних демо-цифр.
+        marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo, adsConnected: !m.ads.isDemo } : null,
         site: site ? { funnel, online, ordersToday: siteOrders?.count ?? 0, lastOrderAt: siteOrders?.lastAt ?? null } : null,
       };
     });
@@ -344,6 +345,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
           status: OrderStatusEnum.optional(),
           source: z.enum(["SITE", "TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS", "TIKTOK", "MANUAL"]).optional(),
           callback: z.enum(["1", "0", "true", "false"]).transform((v) => v === "1" || v === "true").optional(),
+          receipt: z.enum(["1", "true"]).transform(() => true).optional(),
           q: z.string().trim().max(100).optional(),
           page: z.coerce.number().int().min(1).optional(),
           pageSize: z.coerce.number().int().min(1).max(200).optional(),

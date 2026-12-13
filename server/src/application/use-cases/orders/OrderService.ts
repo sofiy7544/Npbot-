@@ -244,7 +244,7 @@ export class OrderService {
     }
   }
 
-  async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; q?: string; page?: number; pageSize?: number }) {
+  async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; receipt?: boolean; q?: string; page?: number; pageSize?: number }) {
     const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
     const page = Math.max(opts.page ?? 1, 1);
     const q = opts.q?.trim();
@@ -252,6 +252,8 @@ export class OrderService {
       ...(opts.status ? { status: opts.status } : {}),
       ...(opts.source ? { source: opts.source } : {}),
       ...(opts.callback !== undefined ? { callback: opts.callback } : {}),
+      // Етап 11: «🧾 Чек отримано — перевірити» з «Огляду».
+      ...(opts.receipt ? { receiptAt: { not: null } } : {}),
       ...(q
         ? {
             OR: [
