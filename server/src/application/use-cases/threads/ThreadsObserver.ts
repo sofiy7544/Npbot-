@@ -38,6 +38,7 @@ import {
   standoutReplies,
   updatedScore,
 } from "./observer-rules.js";
+import { pickInsights } from "./memory.js";
 import { makeLogger } from "../../../shared/logger.js";
 
 const log = makeLogger("threads.observer");
@@ -452,14 +453,11 @@ export class ThreadsObserver {
   }
 
   private async pickInsights(topics: string[]): Promise<ThreadsInsight[]> {
-    const tags = topics.map((t) => t.toLowerCase());
-    const all = await this.d.prisma.threadsInsight.findMany({ where: { enabled: true }, orderBy: { score: "desc" }, take: 60 });
-    const matching = all.filter((i) => i.tags.some((t) => tags.some((x) => x.includes(t) || t.includes(x))));
-    return [...matching, ...all.filter((i) => !matching.includes(i))].slice(0, 8);
+    return pickInsights(this.d.prisma, topics, 8);
   }
 
   /** Наші останні 200 коментарів (будь-якого статусу, крім відхилених) — для перевірки на повтор. */
-  private async recentTexts(excludeId?: bigint): Promise<string[]> {
+  async recentTexts(excludeId?: bigint): Promise<string[]> {
     const rows = await this.d.prisma.threadsComment.findMany({
       where: { status: { in: ["DRAFT", "APPROVED", "PUBLISHED"] }, ...(excludeId ? { id: { not: excludeId } } : {}) },
       orderBy: { createdAt: "desc" },

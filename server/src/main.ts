@@ -10,6 +10,7 @@
  *   - Маркетинг (етап 4): автопілот сторіс/постів і знімок витрат на рекламу — кожні MARKETING_TICK_MINUTES,
  *     у цьому ж процесі (Railway запускає один сервіс), з Redis-замком від подвійного запуску.
  *   - Threads (етап 7): коментарі під нашими постами (THREADS_POLL_MINUTES), подовження токена,
+ *     етап 8: авто-відповіді під нашими постами (щохвилини, з рейками) і щотижневий звіт адмінам,
  *     «Threads-спостерігач» (пошук, чернетки, публікація з лімітами) і навчання — теж із замками.
  *
  * Separate process (optional): `npm run worker` — BullMQ jobs (draft sweeper, weekly NP warehouse sync).
@@ -82,7 +83,7 @@ async function main() {
           aiLive: () => Boolean(container.ai().provider),
           threadsLive: () => container.threads.connected,
         },
-        threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings },
+        threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings, auto: container.threadsAuto, links: container.threadsLinks },
         stage5: {
           integration: {
             prisma: container.prisma,
@@ -223,8 +224,16 @@ async function main() {
     setTimeout(refresh, 60_000).unref();
     const observe = () => void withLock("threads-observer", 290, () => container.threadsObserver.tick());
     threadsTimers.push(setInterval(observe, 5 * 60_000));
-    const learn = () => void withLock("threads-learn", 1800, () => container.threadsObserver.hourly());
+    const learn = () =>
+      void withLock("threads-learn", 1800, async () => {
+        await container.threadsObserver.hourly();
+        // Етап 8: щотижневий звіт адмінам (понеділок ≥ 10:00 за Києвом, один раз).
+        await container.threadsLinks.weeklyIfDue();
+      });
     threadsTimers.push(setInterval(learn, 60 * 60_000));
+    // Етап 8: авто-відповіді під нашими постами — одна за прохід, ≥ 60 с + пауза (рейки — у ThreadsAutoReply).
+    const autoReply = () => void withLock("threads-auto", 55, () => container.threadsAuto.processDue());
+    threadsTimers.push(setInterval(autoReply, 60_000));
   }
 
   log.info("app.ready");

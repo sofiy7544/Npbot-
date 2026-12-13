@@ -15,7 +15,7 @@
  *   POST   /integrations/meta/token           { token } — ручне підключення (токен сторінки або користувача)
  *   POST   /integrations/meta/verify-token    показати Verify token (для налаштування вебхука; пишеться в журнал)
  *   POST   /integrations/threads/app          { appId?, appSecret? }   (етап 7)
- *   POST   /integrations/threads/start        → посилання «Підключити Threads»
+ *   POST   /integrations/threads/start        → посилання «Підключити Threads» ({review:true} — + дозволи для App Review)
  *   POST   /integrations/threads/token        { token } — токен вручну (короткий подовжується до 60 днів)
  *   POST   /integrations/ads                  { adAccountId }
  *   POST   /integrations/site                 { siteUrl?, origins? }
@@ -295,7 +295,8 @@ export async function registerIntegrationRoutes(
   });
   crm.post("/integrations/threads/start", async (req, reply) => {
     try {
-      return { ok: true, ...(await threads().start(actor(req))) };
+      const review = (req.body as { review?: unknown } | null)?.review === true;
+      return { ok: true, ...(await threads().start(actor(req), { review })) };
     } catch (e) {
       return fail(reply, e);
     }
@@ -384,6 +385,35 @@ export async function registerPublicStage5Routes(app: FastifyInstance, d: Integr
       if (!(e instanceof ThreadsError || e instanceof ThreadsApiError)) log.error({ err: String(e) }, "threads.oauth_failed");
       return reply.redirect(`/crm#settings/threads-error/${encodeURIComponent(msg.slice(0, 200))}`, 302);
     }
+  });
+
+  // Етап 8: Uninstall / Data deletion callback Threads (та сама адреса, POST signed_request від Meta).
+  // Відповідь — як вимагає Meta: { url, confirmation_code }; url — сторінка статусу видалення.
+  await app.register(async (scope) => {
+    scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => {
+      try {
+        done(null, Object.fromEntries(new URLSearchParams(String(body))));
+      } catch (e) {
+        done(e as Error, undefined);
+      }
+    });
+    scope.post("/api/integrations/threads/callback", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+      if (!d.threads) return reply.code(503).send({ ok: false, error: "Threads не налаштовано" });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const signed = typeof body.signed_request === "string" ? body.signed_request : "";
+      const data = signed ? d.threads.verifySignedRequest(signed) : null;
+      if (!data) return reply.code(400).send({ ok: false, error: "invalid signed_request" });
+      const r = await d.threads.deleteUserData(data.user_id);
+      d.bus.emitEvent({ node: "threads", kind: "integration", text: "Meta: запит на видалення даних Threads виконано", ok: false, path: ["threads", "api"] });
+      const base = d.threads.publicBase();
+      return { url: `${base}/api/integrations/threads/deletion?code=${r.code}`, confirmation_code: r.code };
+    });
+  });
+  app.get("/api/integrations/threads/deletion", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const code = String((req.query as { code?: string }).code ?? "");
+    const st = d.threads ? await d.threads.deletionStatus(code) : null;
+    if (!st) return reply.code(404).send({ ok: false, status: "unknown", message: "Запит не знайдено / Request not found" });
+    return { ok: true, status: "deleted", confirmation_code: code, deletedAt: st.at, message: "Дані Threads видалено / Threads data deleted" };
   });
 
   app.get("/api/public/catalog", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (_req, reply) => {

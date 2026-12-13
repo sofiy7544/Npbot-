@@ -18,6 +18,12 @@
  *   Статистика:GET /v1.0/{media-id}/insights?metric=views,likes,replies,reposts,quotes
  *   Пошук:     GET /v1.0/keyword_search?q&search_type=TOP|RECENT&fields&limit (≤100)
  *              Без схваленого threads_keyword_search — шукає лише серед власних постів. Ліміт 2200 запитів / 24 год.
+ *   oEmbed:    GET /v1.0/oembed?url=<https://www.threads.com/@user/post/CODE>[&maxwidth][&theme]
+ *              → { type:"rich", version, html, provider_name:"Threads", provider_url, width }
+ *              З 03.03.2026 — без токена (changelog); раніше — app token «TH|<app_id>|<app_secret>».
+ *              1000 запитів / год. УВАГА (умови Meta): дані oEmbed — ЛИШЕ для показу поста на сторінці;
+ *              витягувати, зберігати чи аналізувати їх (зокрема ІІ) заборонено. Тому сервер показує
+ *              пост у CRM, а текст для ІІ вставляє власник.
  *
  * Токен ніколи не потрапляє в текст помилки (маскується).
  */
@@ -34,6 +40,9 @@ export const THREADS_SCOPES = [
 ] as const;
 /** Потрібен «Threads-спостерігачу» (пошук чужих постів і відповіді під ними) — окреме схвалення Meta. */
 export const THREADS_SEARCH_SCOPE = "threads_keyword_search";
+/** Дозволи на App Review (етап 8): запитуються при вході лише з галочкою «+ дозволи для App Review» —
+ *  спершу їх треба додати в Use case «Access the Threads API», інакше Threads покаже «Invalid scope». */
+export const THREADS_REVIEW_SCOPES = [THREADS_SEARCH_SCOPE, "threads_manage_mentions"] as const;
 
 export const THREADS_GRAPH = "https://graph.threads.com";
 export const THREADS_AUTHORIZE = "https://threads.com/oauth/authorize";
@@ -76,7 +85,7 @@ export type ThreadsMedia = {
 };
 export type ContainerStatus = "FINISHED" | "IN_PROGRESS" | "ERROR" | "EXPIRED" | "PUBLISHED";
 
-const mask = (s: string) => s.replace(/(access_token=|client_secret=)[^&\s"]+/g, "$1••••").replace(/\b(TH|IG)[A-Za-z0-9]{20,}/g, "••••");
+const mask = (s: string) => s.replace(/(access_token=|client_secret=)[^&\s"]+/g, "$1••••").replace(/\b(TH|IG)[A-Za-z0-9]{20,}/g, "••••").replace(/\bTH\|\d+\|[A-Za-z0-9]+/g, "TH|••••");
 
 export class ThreadsClient {
   constructor(
@@ -210,6 +219,33 @@ export class ThreadsClient {
       since: opts.since,
     });
     return r.data ?? [];
+  }
+
+  /**
+   * Пости, де згадали наш акаунт (GET /{user-id}/mentions, дозвіл threads_manage_mentions).
+   * Без схвалення Meta (advanced access) повертає лише згадки від тестувальників застосунку.
+   */
+  async mentions(userId: string, token: string, limit = 50): Promise<ThreadsMedia[]> {
+    const r = await this.get<{ data?: ThreadsMedia[] }>(`${V}/${userId}/mentions`, token, { fields: "id,text,username,permalink,timestamp", limit });
+    return r.data ?? [];
+  }
+
+  /**
+   * oEmbed — HTML вбудованого поста (лише для показу в CRM, не для аналізу й не для збереження).
+   * Спершу без токена; якщо Threads вимагає — з app token (TH|app_id|app_secret).
+   */
+  async oembed(url: string, appToken?: string | null, opts: { maxwidth?: number } = {}): Promise<{ html: string; providerName: string | null; width: number | null }> {
+    const params = { url, maxwidth: opts.maxwidth ?? 540 };
+    let r: { html?: string; provider_name?: string; width?: number };
+    try {
+      r = (await this.call<{ html?: string; provider_name?: string; width?: number }>("GET", `${V}/oembed`, params)).json;
+    } catch (e) {
+      const needsToken = e instanceof ThreadsApiError && (e.isAuth || e.status === 400 || e.status === 401 || e.status === 403) && !!appToken;
+      if (!needsToken) throw e;
+      r = (await this.call<{ html?: string; provider_name?: string; width?: number }>("GET", `${V}/oembed`, { ...params, access_token: appToken! })).json;
+    }
+    if (!r.html) throw new ThreadsApiError("oEmbed не повернув HTML поста", 502);
+    return { html: r.html, providerName: r.provider_name ?? null, width: typeof r.width === "number" ? r.width : null };
   }
 
   // ── Публікація ────────────────────────────────────────────

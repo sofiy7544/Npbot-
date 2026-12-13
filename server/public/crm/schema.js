@@ -162,6 +162,9 @@
     if (id === "autopilot" && m.awaiting != null) parts.push("<span>⏳ <b>" + m.awaiting + "</b></span>");
     if (id === "threads" && m.followers != null) parts.push("<span>👥 <b>" + m.followers + "</b></span>");
     if (id === "threads" && m.drafts) parts.push("<span>⏳ <b>" + m.drafts + "</b></span>");
+    // Етап 8: «ШІ (авто)» — авто-відповіді сьогодні; 🙋 — чекають менеджера.
+    if (id === "threads" && m.autoReplies != null) parts.push('<span title="ШІ (авто): відповіді під нашими постами сьогодні' + (m.autoOn ? "" : " — вимкнено") + '">🤖 <b>' + m.autoReplies + "</b>" + (m.autoOn ? "" : " ⏸") + "</span>");
+    if (id === "threads" && m.handoffs) parts.push('<span title="потрібен менеджер">🙋 <b>' + m.handoffs + "</b></span>");
     return parts.join("");
   }
   function renderNode(id) {

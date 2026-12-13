@@ -16,6 +16,8 @@ import type { TelegramChatService } from "../../application/use-cases/admin/Tele
 import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import type { ShopBotQueries } from "../../application/use-cases/bot/ShopBotQueries.js";
 import type { ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
+import { splitLinkMessage, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
+import { ASK_TEXT, LINK_HELP, capNote, draftMessages, linkHeader } from "./threads-links-view.js";
 import { makeLogger } from "../../shared/logger.js";
 import { T, langOf, phoneKeyboard, renderCatalog, renderOrders } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
@@ -57,6 +59,8 @@ export type Handlers = {
     observer: ThreadsObserver;
     askEdit: (chatId: number, id: bigint) => Promise<void>;
     editTarget: (chatId: number, replyToMessageId: number) => Promise<bigint | null>;
+    /** Етап 8: пости Threads за посиланням — лише адміни (ADMIN_TG_IDS) в особистому чаті з ботом. */
+    links?: ThreadsLinks | null;
   } | null;
 };
 
@@ -180,6 +184,94 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       .catch((e) => log.warn({ err: String(e) }, "tg.chat_member_failed"));
   });
 
+  // ── Етап 8: пости Threads за посиланням (лише адміни, лише особистий чат) ──
+  const links = deps.threads?.links ?? null;
+  const adminDm = (ctx: Context): boolean => isAdmin(ctx) && ctx.chat?.type === "private";
+  const actorOf = (ctx: Context) => {
+    const f = ctx.from!;
+    return `telegram:${f.id}:${[f.first_name, f.last_name].filter(Boolean).join(" ") || f.username || f.id}`;
+  };
+  const sendDrafts = async (ctx: Context, id: bigint) => {
+    if (!links) return;
+    const l = await links.getOne(id);
+    if (l.status === "WAITING_TEXT" && !l.error) {
+      await links.awaitText(ctx.chat!.id, l.id);
+      await ctx.reply(ASK_TEXT);
+      return;
+    }
+    await ctx.reply(linkHeader(l), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    for (const m of draftMessages(l, l.capability)) await ctx.reply(m.text, { parse_mode: "HTML", reply_markup: m.kb, link_preview_options: { is_disabled: true } });
+    const note = l.status === "DRAFTED" ? capNote(l.capability) : "";
+    if (note) await ctx.reply(note, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  };
+  /** true — повідомлення оброблено як «пост за посиланням». */
+  const handleLinkMessage = async (ctx: Context, text: string): Promise<boolean> => {
+    if (!links || !adminDm(ctx)) return false;
+    const chatId = ctx.chat!.id;
+    try {
+      const msg = splitLinkMessage(text);
+      if (msg.url) {
+        await links.clearAwait(chatId);
+        const l = await links.add({ url: msg.url, text: msg.postText, strong: msg.strong, source: "telegram", actor: actorOf(ctx), chatId });
+        await sendDrafts(ctx, l.id);
+        return true;
+      }
+      const strong = strongReplyText(text);
+      if (strong) {
+        const last = (await links.awaiting(chatId)) ?? (await links.lastFor(chatId));
+        if (!last) {
+          await ctx.reply("Спершу надішліть посилання на пост Threads, а потім — «крутий коментар: …».");
+          return true;
+        }
+        const r = await links.addStrong(last, strong);
+        await ctx.reply(r.link.text ? `🧠 Запам'ятав. Нових / уточнених прийомів: ${r.learned}.` : "🧠 Запам'ятав коментар — проаналізую разом із текстом поста.");
+        return true;
+      }
+      const waiting = await links.awaiting(chatId);
+      if (waiting) {
+        await links.clearAwait(chatId);
+        await ctx.api.sendChatAction(chatId, "typing").catch(() => {});
+        await links.setText(waiting, text);
+        await sendDrafts(ctx, waiting);
+        return true;
+      }
+    } catch (e) {
+      await ctx.reply(`⚠️ ${e instanceof Error ? e.message : String(e)}`);
+      return true;
+    }
+    return false;
+  };
+
+  bot.command("threads", async (ctx) => {
+    if (!adminDm(ctx) || !links) {
+      await ctx.reply(T.noAccess(langOf(ctx)));
+      return;
+    }
+    const arg = ctx.match?.toString().trim() ?? "";
+    if (!arg || !(await handleLinkMessage(ctx, arg))) await ctx.reply(LINK_HELP, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  });
+
+  bot.callbackQuery(/^thl_(used|send):(\d+):(\d)$/, async (ctx) => {
+    const m = ctx.callbackQuery.data!.match(/^thl_(used|send):(\d+):(\d)$/)!;
+    if (!links || !ctx.from || !deps.adminIds.includes(ctx.from.id)) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу", show_alert: true });
+      return;
+    }
+    const id = BigInt(m[2]!);
+    const i = Number(m[3]);
+    try {
+      if (m[1] === "used") {
+        await links.markUsed(id, i, "telegram", actorOf(ctx));
+        await ctx.answerCallbackQuery({ text: "Записав: цей варіант використано ✅" });
+      } else {
+        const c = await links.send(id, i, actorOf(ctx));
+        await ctx.answerCallbackQuery({ text: c.status === "PUBLISHED" ? "Опубліковано в Threads ✅" : "У черзі — вийде з урахуванням лімітів", show_alert: true });
+      }
+    } catch (e) {
+      await ctx.answerCallbackQuery({ text: (e instanceof Error ? e.message : String(e)).slice(0, 190), show_alert: true });
+    }
+  });
+
   bot.command("test", async (ctx) => {
     if (!isStaff(ctx)) {
       await ctx.reply(T.noAccess(langOf(ctx)));
@@ -214,6 +306,9 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
         return;
       }
     }
+
+    // Етап 8: адмін в особистому чаті — посилання на пост Threads / текст поста / «крутий коментар:».
+    if (await handleLinkMessage(ctx, ctx.message.text)) return;
 
     // Клієнт пише боту в особисті → ІІ-асистент / менеджер у CRM «Діалоги».
     if (isCustomer(ctx) && deps.customerChat) {

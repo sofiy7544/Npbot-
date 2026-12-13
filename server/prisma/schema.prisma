@@ -849,14 +849,23 @@ model ReplyDraft {
   /// PENDING — чекає менеджера; SENT — надіслано; REJECTED — відхилено; FAILED — Threads не прийняв.
   status         String       @default("PENDING")
   createdBy      String                                  // ai | template
-  approvedBy     String?
+  approvedBy     String?                                 // manager:<login> | auto
   sentId         String?
   error          String?      @db.Text
+  /// Етап 8: true — можна надіслати автоматично («Авто-відповіді під нашими постами», з рейками).
+  auto           Boolean      @default(false)
+  /// Етап 8: чому НЕ надсилаємо автоматично («потрібен менеджер»: скарга, повернення, низька впевненість…).
+  handoff        String?
+  /// Етап 8: тип коментаря за ІІ (price, question, praise, complaint, order_problem, refund, spam, other).
+  intent         String?
+  /// Етап 8: впевненість ІІ 0…1.
+  confidence     Float?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   @@index([conversationId, status])
   @@index([status, createdAt])
+  @@index([auto, status])
 }
 
 /// Чужі пости й відповіді, знайдені пошуком Threads (keyword_search). Текст — лише фрагмент, який віддає API.
@@ -938,4 +947,46 @@ model ThreadsComment {
   @@index([status, createdAt])
   @@index([targetUsername, publishedAt])
   @@index([rootId])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// ЕТАП 8: пости Threads за посиланням (без threads_keyword_search)
+// ─────────────────────────────────────────────────────────────────────
+
+/// Пост Threads, який власник надіслав посиланням (бот або CRM «Додати пост»).
+/// Текст поста — лише той, що вставив власник (oEmbed Meta дозволяє тільки для показу, не для аналізу).
+model ThreadsLink {
+  id            BigInt    @id @default(autoincrement())
+  /// Канонічне посилання https://www.threads.com/@user/post/CODE
+  url           String
+  shortcode     String
+  username      String?
+  /// id медіа в API — лише якщо пост уже знайшов пошук (ThreadsObserved); інакше відповісти через API не можна.
+  mediaId       String?
+  text          String    @default("") @db.Text
+  /// «Крутий коментар:» — сильні відповіді під постом, які вставив власник (для навчання).
+  strongReplies String[]
+  /// [{ text, why, usedInsights[] }] — 1–3 варіанти коментаря.
+  drafts        Json      @default("[]")
+  /// WAITING_TEXT → DRAFTED | SKIPPED → USED
+  status        String    @default("WAITING_TEXT")
+  skipReason    String?
+  learned       Int       @default(0)
+  usedDraft     Int?
+  /// copy (Скопіювати + відкрити) | send (через API) | telegram (✅ Використав у боті)
+  usedVia       String?
+  usedAt        DateTime?
+  usedBy        String?
+  commentId     BigInt?
+  /// telegram | crm
+  source        String
+  createdBy     String
+  tgChatId      String?
+  error         String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([shortcode])
+  @@index([status, createdAt])
+  @@index([usedAt])
 }

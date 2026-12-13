@@ -13,7 +13,7 @@ import { RuntimeConfigError } from "../../../infrastructure/config/RuntimeConfig
 import type { BotState } from "../../../infrastructure/telegram/BotSupervisor.js";
 import type { MetaConnect } from "./MetaConnect.js";
 import { THREADS_EXPECTED_USERNAME, THREADS_PROFILE_LINKS, type ThreadsService } from "../threads/ThreadsService.js";
-import { THREADS_SCOPES, THREADS_SEARCH_SCOPE } from "../../../infrastructure/threads/ThreadsClient.js";
+import { THREADS_REVIEW_SCOPES, THREADS_SCOPES, THREADS_SEARCH_SCOPE } from "../../../infrastructure/threads/ThreadsClient.js";
 import type { SiteService } from "../site/SiteService.js";
 import { OpenAIClient, OpenAIError } from "../../../infrastructure/ai/OpenAIClient.js";
 import { aiState } from "../../../infrastructure/ai/provider.js";
@@ -303,6 +303,7 @@ export class IntegrationService {
         expiresAt,
         scopes: [...THREADS_SCOPES],
         searchScope: THREADS_SEARCH_SCOPE,
+        reviewScopes: [...THREADS_REVIEW_SCOPES],
         links: THREADS_PROFILE_LINKS,
       },
     };

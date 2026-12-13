@@ -44,6 +44,14 @@ export const SETTINGS_SCHEMA = {
   "threadsObs.everyMin": z.number().int().min(15).max(240),
   /** Акаунти конкурентів (без @) — їхні пости пропускаються. */
   "threadsObs.competitors": z.array(z.string().trim().max(60)).max(100),
+
+  // ── Етап 8: «Авто-відповіді під нашими постами» (CRM → «Маркетинг» → «Threads») ──
+  /**
+   * true — ІІ сам відповідає на коментарі під НАШИМИ постами Threads (у межах рейок: 100/добу, ≥ 60 с,
+   * лише посилання магазину, ціни з каталогу; скарги, повернення, негатив → менеджеру).
+   * Типово увімкнено (прохання власника). «⛔ Зупинити все» ставить false.
+   */
+  "threadsReplies.auto": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -69,6 +77,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "threadsObs.dailyCap": 20,
   "threadsObs.everyMin": 30,
   "threadsObs.competitors": [],
+  "threadsReplies.auto": true,
 };
 
 export const SettingsPatchSchema = z

@@ -17,29 +17,46 @@
  *   POST   /conversations/:id/drafts                  запропонувати нову чернетку
  *   POST   /conversations/:id/drafts/:draftId/approve {text?}   надіслати (лише людина)
  *   POST   /conversations/:id/drafts/:draftId/reject
+ *
+ * Етап 8:
+ *   GET    /threads/auto                              «Авто-відповіді під нашими постами»: стан, сьогодні, останні
+ *   PATCH  /threads/auto {enabled}                    перемикач (лише власник; вимкнути також — «⛔ Зупинити все»)
+ *   GET    /threads/links                             пости за посиланням (чернетки, чи можна «Відправити»)
+ *   POST   /threads/links {url, text?, strong?}       «Додати пост»
+ *   GET    /threads/links/preview?url=                oEmbed — ЛИШЕ показ поста (не зберігається, не йде в ІІ)
+ *   POST   /threads/links/:id/text {text}             текст поста (вставив власник) → аналіз і чернетки
+ *   POST   /threads/links/:id/strong {text}           «крутий коментар» → навчання
+ *   POST   /threads/links/:id/used {draft}            «Скопіювати + відкрити пост» — який варіант використали
+ *   POST   /threads/links/:id/send {draft}            «Відправити» (лише якщо API дозволяє; ліміти спостерігача)
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { SettingsService } from "../../application/use-cases/admin/SettingsService.js";
 import { ThreadsError, type ThreadsService } from "../../application/use-cases/threads/ThreadsService.js";
 import { ObserverError, type ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
+import type { ThreadsAutoReply } from "../../application/use-cases/threads/ThreadsAutoReply.js";
+import { LinkError, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
 
 export type ThreadsDepsHttp = {
   service: ThreadsService;
   observer: ThreadsObserver;
   settings: SettingsService;
+  /** Етап 8. */
+  auto?: ThreadsAutoReply;
+  links?: ThreadsLinks;
 };
 
 /** Змінює лише власник (перевіряє хук CRM). */
 export const THREADS_OWNER_ONLY: { method: string; path: RegExp }[] = [
   { method: "PATCH", path: /^\/api\/crm\/threads\/observer$/ },
   { method: "POST", path: /^\/api\/crm\/threads\/observer\/run$/ },
+  { method: "PATCH", path: /^\/api\/crm\/threads\/auto$/ },
 ];
 
 const big = (raw: string | undefined): bigint | null => (raw && /^\d{1,18}$/.test(raw) ? BigInt(raw) : null);
 
 function fail(reply: FastifyReply, e: unknown) {
-  if (e instanceof ObserverError || e instanceof ThreadsError) return reply.code(e.status).send({ ok: false, error: e.message });
+  if (e instanceof ObserverError || e instanceof ThreadsError || e instanceof LinkError) return reply.code(e.status).send({ ok: false, error: e.message });
   throw e;
 }
 
@@ -84,10 +101,97 @@ export async function registerThreadsRoutes(
     return { ok: true, ...(await d.observer.overview()) };
   });
 
+  // «⛔ Зупинити все»: спостерігач (пошук, коментарі, «Відправити» за посиланням) і авто-відповіді під нашими постами.
   crm.post("/threads/observer/stop", async (req) => {
-    await d.settings.update({ "threadsObs.enabled": false }, actor(req));
+    await d.settings.update({ "threadsObs.enabled": false, "threadsReplies.auto": false }, actor(req));
     return { ok: true, stopped: true };
   });
+
+  // ── Етап 8: авто-відповіді під нашими постами ─────────────
+  crm.get("/threads/auto", async (_req, reply) => {
+    if (!d.auto) return reply.code(503).send({ ok: false, error: "Авто-відповіді не налаштовані на сервері" });
+    return { ok: true, ...(await d.auto.overview()) };
+  });
+  crm.patch("/threads/auto", async (req, reply) => {
+    if (!d.auto) return reply.code(503).send({ ok: false, error: "Авто-відповіді не налаштовані на сервері" });
+    const b = z.object({ enabled: z.boolean() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ ok: false, error: "Невірні дані: enabled" });
+    await d.settings.update({ "threadsReplies.auto": b.data.enabled }, actor(req));
+    return { ok: true, ...(await d.auto.overview()) };
+  });
+
+  // ── Етап 8: пости за посиланням ───────────────────────────
+  const links = d.links;
+  if (links) {
+    const Draft = z.object({ draft: z.number().int().min(0).max(4) }).strict();
+    crm.get("/threads/links", async (req) => {
+      const limit = Number((req.query as { limit?: string }).limit ?? 30) || 30;
+      return { ok: true, connected: d.service.connected, items: await links.list(limit) };
+    });
+    crm.get("/threads/links/preview", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const url = String((req.query as { url?: string }).url ?? "");
+      reply.header("cache-control", "no-store");
+      const r = await links.preview(url);
+      return r.ok ? { ok: true, shown: true, html: r.html, url: r.url } : { ok: true, shown: false, error: r.error, url: r.url };
+    });
+    crm.post("/threads/links", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const b = z
+        .object({ url: z.string().trim().min(10).max(500), text: z.string().trim().max(3000).optional(), strong: z.string().trim().max(4000).optional() })
+        .strict()
+        .safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ ok: false, error: "Вкажіть посилання на пост Threads" });
+      // Один коментар — один абзац (розділені порожнім рядком); префікс «крутий коментар:» можна лишити.
+      const strong = (b.data.strong ?? "").split(/\r?\n\s*\r?\n/).map((x) => strongReplyText(x) ?? x.trim()).filter((x) => x.length >= 2);
+      try {
+        const link = await links.add({ url: b.data.url, text: b.data.text, strong, source: "crm", actor: actor(req) });
+        return { ok: true, link: await links.getOne(link.id) };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+    crm.post("/threads/links/:id/text", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = big((req.params as { id: string }).id);
+      const b = z.object({ text: z.string().trim().min(3).max(3000) }).strict().safeParse(req.body);
+      if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Вставте текст поста" });
+      try {
+        await links.setText(id, b.data.text);
+        return { ok: true, link: await links.getOne(id) };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+    crm.post("/threads/links/:id/strong", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = big((req.params as { id: string }).id);
+      const b = z.object({ text: z.string().trim().min(2).max(600) }).strict().safeParse(req.body);
+      if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Вставте коментар" });
+      try {
+        const r = await links.addStrong(id, b.data.text);
+        return { ok: true, learned: r.learned, link: await links.getOne(id) };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+    crm.post("/threads/links/:id/used", async (req, reply) => {
+      const id = big((req.params as { id: string }).id);
+      const b = Draft.safeParse(req.body);
+      if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Невірний варіант" });
+      try {
+        return { ok: true, link: await links.markUsed(id, b.data.draft, "copy", actor(req)) };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+    crm.post("/threads/links/:id/send", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = big((req.params as { id: string }).id);
+      const b = Draft.safeParse(req.body);
+      if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Невірний варіант" });
+      try {
+        return { ok: true, comment: await links.send(id, b.data.draft, actor(req)) };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+  }
 
   crm.post("/threads/observer/run", { config: { rateLimit: { max: 4, timeWindow: "1 minute" } } }, async (_req, reply) => {
     const s = await d.settings.all();

@@ -43,6 +43,8 @@ export const ADMIN_COMMANDS: Cmd[] = [
   { command: "stats", description: "Замовлення за сьогодні" },
   { command: "register", description: "Підключити групу до сповіщень" },
 ];
+/** Етап 8: лише в особистому чаті адміна (не в групах). */
+export const ADMIN_DM_COMMANDS: Cmd[] = [{ command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" }];
 
 type CommandsApi = Pick<Api, "setMyCommands">;
 
@@ -56,7 +58,7 @@ export async function syncBotCommands(api: CommandsApi, adminIds: readonly numbe
   await call(CUSTOMER_COMMANDS.uk, { scope: { type: "default" } });
   for (const lang of ["uk", "ru", "en"] as const) await call(CUSTOMER_COMMANDS[lang], { scope: { type: "default" }, language_code: lang });
   await call(ADMIN_COMMANDS, { scope: { type: "all_group_chats" } });
-  for (const id of adminIds) await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS], { scope: { type: "chat", chat_id: id } });
+  for (const id of adminIds) await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS, ...ADMIN_DM_COMMANDS], { scope: { type: "chat", chat_id: id } });
   return n;
 }
 

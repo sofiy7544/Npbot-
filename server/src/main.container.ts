@@ -72,6 +72,10 @@ import type { NovaPoshtaClient } from "./application/ports/nova-poshta.js";
 import { ThreadsClient } from "./infrastructure/threads/ThreadsClient.js";
 import { ThreadsSender, ThreadsService } from "./application/use-cases/threads/ThreadsService.js";
 import { ThreadsObserver } from "./application/use-cases/threads/ThreadsObserver.js";
+import { ThreadsAutoReply } from "./application/use-cases/threads/ThreadsAutoReply.js";
+import { ThreadsLinks } from "./application/use-cases/threads/ThreadsLinks.js";
+import { memoryPrompt } from "./application/use-cases/threads/memory.js";
+import { TelegramAdminNotifier } from "./infrastructure/telegram/TelegramAdminNotifier.js";
 import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
 
 const log = makeLogger("container");
@@ -226,7 +230,10 @@ export async function buildContainer() {
     TELEGRAM: new TelegramCustomerSender(tgApi),
     THREADS: new ThreadsSender(() => threads ?? null),
   });
-  const conversationService = new ConversationService(prisma, channelSender);
+  // Етап 8: авто-відповіді під нашими постами Threads — вузький виняток (ThreadsAutoReply.check).
+  // eslint-disable-next-line prefer-const
+  let threadsAuto: ThreadsAutoReply;
+  const conversationService = new ConversationService(prisma, channelSender, () => threadsAuto ?? null);
   // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
   // змінитися без перезапуску — клієнт створюється під поточні значення.
   const ai = () => aiState(config);
@@ -324,6 +331,8 @@ export async function buildContainer() {
   const threadsClient = new ThreadsClient();
   const threadsLlm = () => (ai().provider ? { client: liveLlm, model: ai().model } : null);
   const threadsEvent = (kind: string, text: string, ok = true) => bus.emitEvent({ node: "threads", kind, text, ok, path: ["threads", "api"] });
+  // Етап 8: адміни (особисті чати, ADMIN_TG_IDS) — «потрібен менеджер» і щотижневий звіт. Групи — ніколи.
+  const adminNotifier = new TelegramAdminNotifier(tgApi, () => config.ADMIN_TG_IDS, () => config.PUBLIC_URL);
   threads = new ThreadsService({
     client: threadsClient,
     redis,
@@ -333,7 +342,13 @@ export async function buildContainer() {
     publicUrl: () => config.PUBLIC_URL,
     llm: threadsLlm,
     onEvent: threadsEvent,
+    settings,
+    catalog,
+    memory: (topics) => memoryPrompt(prisma, topics),
+    handoff: adminNotifier,
+    afterPoll: () => threadsAuto.processDue(),
   });
+  threadsAuto = new ThreadsAutoReply({ prisma, redis, settings, threads, conversations: () => conversationService, onEvent: threadsEvent });
   const threadsObserver = new ThreadsObserver({
     prisma,
     redis,
@@ -344,8 +359,25 @@ export async function buildContainer() {
     notifier: new TelegramThreadsNotifier(tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
     onEvent: threadsEvent,
   });
+  const threadsLinks = new ThreadsLinks({
+    prisma,
+    redis,
+    client: threadsClient,
+    threads,
+    observer: threadsObserver,
+    settings,
+    llm: threadsLlm,
+    appToken: () => {
+      const id = runtime.get("THREADS_APP_ID");
+      const secret = runtime.get("THREADS_APP_SECRET");
+      return id && secret ? `TH|${id}|${secret}` : null;
+    },
+    notifier: adminNotifier,
+    onEvent: threadsEvent,
+  });
   const threadsBot = {
     observer: threadsObserver,
+    links: threadsLinks,
     askEdit: async (chatId: number, id: bigint) => {
       const api = tgApi();
       const c = await prisma.threadsComment.findUnique({ where: { id } });
@@ -361,7 +393,10 @@ export async function buildContainer() {
   const content = new ContentService({
     prisma,
     settings,
-    generator: new ContentGenerator(() => (ai().provider ? { client: liveLlm, model: ai().model } : null)),
+    generator: new ContentGenerator(
+      () => (ai().provider ? { client: liveLlm, model: ai().model } : null),
+      () => memoryPrompt(prisma, ["пост", "товар"]),
+    ),
     publisher: new ContentPublisher(graph, metaCreds),
     media,
     loadPhoto: makePhotoLoader(() => siteBase(config)),
@@ -474,6 +509,11 @@ export async function buildContainer() {
         metrics: {
           followers: (card("threads").extra?.followers as number | null) ?? null,
           drafts: (await prisma.threadsComment.count({ where: { status: "DRAFT" } }).catch(() => 0)) + (await prisma.replyDraft.count({ where: { status: "PENDING" } }).catch(() => 0)),
+          // Етап 8: «ШІ (авто)» сьогодні і скільки чекають менеджера.
+          ...(await threadsAuto
+            .overview()
+            .then((o) => ({ autoReplies: o.today, autoOn: o.enabled ? 1 : 0, handoffs: o.handoffs }))
+            .catch(() => ({}))),
         },
       },
       crm: { state: managers.length ? "ok" : "off", note: managers.length ? `онлайн: ${managers.map((m) => m.name).join(", ")}` : "ніхто не онлайн", metrics: { online: managers.length } },
@@ -539,6 +579,10 @@ export async function buildContainer() {
     threads,
     threadsObserver,
     threadsBot,
+    // етап 8
+    threadsAuto,
+    threadsLinks,
+    adminNotifier,
   } as const;
 }
 

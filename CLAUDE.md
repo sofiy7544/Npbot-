@@ -31,6 +31,16 @@ sends `order.mode: "callback"`). Threads: `infrastructure/threads/ThreadsClient.
 `manager:` author may send to THREADS — enforced in `ConversationService.sendToCustomer`), `ThreadsObserver` +
 pure `observer-rules.ts` (caps, spacing, skip rules, near-duplicate). Site links are always https (`shared/site-url.ts`).
 
+**Stage 8** (README «Етап 8», `server/APP-REVIEW-THREADS.md`): AI auto-replies under OUR OWN Threads posts —
+`ThreadsAutoReply` (implements `ThreadsAutoGate`) + pure `auto-reply-rules.ts` (100/day, ≥60 s + jitter, ≤500 chars,
+links only site+utm / bot, catalog prices, personal data, near-duplicate, hand-off reasons). The ONLY non-manager author
+allowed to send to THREADS is `ai:auto`, and only via the gate (THREADS channel, reply to a comment in that
+conversation under one of our media ids, setting `threadsReplies.auto` on — default ON, «⛔ Зупинити все» turns it
+off). Hand-off → `ReplyDraft.handoff` + `TelegramAdminNotifier` (admin DMs only; groups stay guarded by ChatModeGuard).
+`ThreadsLinks` — posts by link (bot `/threads`, admins in DM only; CRM «Додати пост»): oEmbed is display-only per Meta
+terms (never stored / sent to AI), text is pasted by the owner; shared memory `threads/memory.ts`.
+Migration `7_threads_auto_links`. Test: `npm run test:stage8`.
+
 ---
 
 ## `server/` — the hub
@@ -91,7 +101,7 @@ two groups → «Створити ТТН» (access check, COD amount, no double 
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init`, `1_orders_crm`. Schema change → `npx prisma migrate dev --name <desc>`.
+- Migrations: `prisma/migrations/0_init` … `7_threads_auto_links`. Schema change → `npx prisma migrate dev --name <desc>`.
 - COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff).
 - Courier delivery sends the address as text (`RecipientAddressName`) — not yet verified against the live NP API.
 

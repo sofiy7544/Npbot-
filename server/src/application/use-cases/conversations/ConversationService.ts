@@ -30,10 +30,23 @@ export type IncomingInput = {
   meta?: Record<string, unknown>;
 };
 
+/**
+ * Етап 8: вузький виняток із заборони писати в Threads без людини. Перевіряє ВСЕ з бази й налаштувань
+ * (а не зі слів того, хто викликає): канал THREADS, автор AUTO_AUTHOR, відповідь на коментар під
+ * НАШИМ постом, «Авто-відповіді» увімкнено, рейки (ліміти, посилання, ціни, повтори) пройдено.
+ */
+export interface ThreadsAutoGate {
+  check(conv: Conversation, author: string, text: string, meta: Record<string, unknown>): Promise<{ ok: true } | { ok: false; reason: string; retry?: boolean }>;
+}
+
+/** Автор, якому дозволено писати в Threads без людини — лише через ThreadsAutoGate. */
+export const THREADS_AUTO_AUTHOR = "ai:auto";
+
 export class ConversationService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly sender: ChannelSender,
+    private readonly threadsGate: () => ThreadsAutoGate | null = () => null,
   ) {}
 
   /** Зберігає вхідне повідомлення. duplicate=true — це повідомлення вже було (повтор вебхука). */
@@ -159,13 +172,20 @@ export class ConversationService {
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
     // Етап 7: Threads — публічні відповіді. Надсилає лише людина (менеджер у CRM або «Підтвердити»
     // чернетку ІІ); ІІ, автопілот і система — ніколи.
+    // Етап 8: єдиний виняток — авто-відповідь (THREADS_AUTO_AUTHOR) під нашим постом, яку пропустив ThreadsAutoGate.
     if (conv.channel === "THREADS" && !requiresNoApproval(author)) {
-      return err(new AppError("channel.approval_required", "Відповіді в Threads публічні — їх надсилає менеджер після перевірки"));
+      const gate = author === THREADS_AUTO_AUTHOR ? this.threadsGate() : null;
+      if (!gate) return err(new AppError("channel.approval_required", "Відповіді в Threads публічні — їх надсилає менеджер після перевірки"));
+      const verdict = await gate.check(conv, author, body, meta);
+      if (!verdict.ok) {
+        return err(new AppError("channel.approval_required", `Авто-відповідь не дозволена: ${verdict.reason}`, { retry: verdict.retry === true, reason: verdict.reason }));
+      }
     }
     let replyTo: string | null = null;
     if (conv.channel === "THREADS") {
       replyTo = typeof meta.replyToId === "string" ? meta.replyToId : await this.lastIncomingExternalId(conv.id);
       if (!replyTo) return err(new AppError("channel.send_failed", "Немає коментаря, на який відповідати"));
+      meta = { ...meta, replyToId: replyTo };
     }
     if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) {
       return err(
@@ -225,7 +245,7 @@ export class ConversationService {
         take: pageSize,
         include: {
           messages: { orderBy: { createdAt: "desc" }, take: 1 },
-          _count: { select: { orders: true } },
+          _count: { select: { orders: true, drafts: { where: { status: "PENDING", handoff: { not: null } } } } },
         },
       }),
     ]);
@@ -237,6 +257,8 @@ export class ConversationService {
         ...c,
         lastMessage: messages[0] ? { text: messages[0].text, direction: messages[0].direction, author: messages[0].author, createdAt: messages[0].createdAt } : null,
         ordersCount: _count.orders,
+        /** Етап 8: чернетки Threads «потрібен менеджер». */
+        handoffs: _count.drafts,
       })),
     };
   }

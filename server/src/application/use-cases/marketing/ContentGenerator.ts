@@ -57,7 +57,11 @@ const SYSTEM = `Ти — SMM-менеджер інтернет-магазину 
 export type GeneratorLlm = { client: LlmClient; model: string } | { create: LlmCreate; model: string };
 
 export class ContentGenerator {
-  constructor(private readonly llm: () => GeneratorLlm | null) {}
+  /** memory — етап 8: «Пам'ять Threads» (спільна зі спостерігачем і авто-відповідями) для постів у Threads. */
+  constructor(
+    private readonly llm: () => GeneratorLlm | null,
+    private readonly memory?: () => Promise<string>,
+  ) {}
 
   async generate(input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<{ text: ContentText; by: "ai" | "template" }> {
     const raw = this.llm();
@@ -79,6 +83,7 @@ export class ContentGenerator {
       const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
       try {
         const p = input.product;
+        const mem = this.memory ? await this.memory().catch(() => "") : "";
         const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, p.desc && `Опис: ${p.desc.slice(0, 400)}`]
           .filter(Boolean)
           .join("\n");
@@ -87,7 +92,7 @@ export class ContentGenerator {
           maxTokens: 2000,
           effort: "low",
           json: { name: "threads_post", schema: THREADS_JSON as unknown as Record<string, unknown> },
-          system: [{ text: THREADS_SYSTEM }],
+          system: [{ text: THREADS_SYSTEM }, ...(mem ? [{ text: mem }] : [])],
           messages: [{ role: "user", content: [card, input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`].filter(Boolean).join("\n\n") }],
         });
         const text = limitHashtags(ThreadsSchema.parse(JSON.parse(res.text)).text);

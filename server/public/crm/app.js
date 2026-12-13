@@ -459,6 +459,7 @@
   function author(m, c) {
     if (m.direction === "IN") return esc(c.title || "Клієнт");
     if (m.author === "ai") return "🤖 ІІ-асистент";
+    if (m.author === "ai:auto") return "🤖 ШІ (авто)";
     if (/^manager:/.test(m.author || "") && m.author !== "manager:owner") return "👤 " + esc(m.author.slice(8));
     return "👤 Менеджер";
   }
@@ -512,7 +513,7 @@
     }
     $("#dialogList").innerHTML = dlg.list.map(function (c) {
       var last = c.lastMessage;
-      var lastText = last ? (last.direction === "OUT" ? (last.author === "ai" ? "🤖 " : "Ви: ") : "") + last.text : "";
+      var lastText = last ? (last.direction === "OUT" ? (last.author === "ai" ? "🤖 " : last.author === "ai:auto" ? "🤖 ШІ (авто): " : "Ви: ") : "") + last.text : "";
       return '<button class="dlg' + (String(c.id) === String(dlg.currentId) ? " is-active" : "") + (c.unreadCount ? " is-unread" : "") +
         '" data-id="' + esc(c.id) + '">' +
         '<div class="dlg__top">' + chan(c.channel) + '<b class="dlg__name">' + esc(who(c)) + "</b>" +
@@ -520,6 +521,7 @@
         '<div class="dlg__last">' + esc(lastText.slice(0, 140)) + "</div>" +
         '<div class="dlg__tags">' +
         (c.unreadCount ? '<span class="count">' + c.unreadCount + "</span>" : "") +
+        (c.handoffs ? '<span class="tag tag--bad">потрібен менеджер</span>' : "") +
         (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : '<span class="tag">менеджер</span>') +
         (c.status === "CLOSED" ? '<span class="tag">закритий</span>' : "") +
         (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "") +
@@ -547,7 +549,7 @@
   function renderMessages(c) {
     if (!c.messages.length) return '<p class="muted">Повідомлень немає.</p>';
     return c.messages.map(function (m) {
-      var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" ? "msg msg--ai" : "msg msg--out";
+      var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" || m.author === "ai:auto" ? "msg msg--ai" : "msg msg--out";
       var undelivered = m.direction === "OUT" && m.meta && m.meta.live === false;
       return '<div class="' + cls + '"><div class="msg__meta">' + author(m, c) + " · " + esc(dt(m.createdAt)) +
         (undelivered ? ' · <span title="Канал не налаштований — повідомлення збережене лише в CRM">не відправлено</span>' : "") +
@@ -568,7 +570,7 @@
       '<div class="dv__head">' +
       '<button class="btn btn--ghost btn--sm dv__back" data-act="back">← Діалоги</button>' +
       '<h2 class="dv__title">' + chan(c.channel) + " " + esc(who(c)) + "</h2>" +
-      (isThreads ? '<span class="tag" title="У Threads відповідь публічна — ІІ лише пропонує, надсилає людина">ІІ лише пропонує</span>' :
+      (isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
       '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
       '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
       '<button class="btn btn--sm" data-act="order" data-write>🧾 Оформити замовлення</button>' +
@@ -584,7 +586,7 @@
       '<textarea id="dvText" class="inp" rows="2" maxlength="4000" placeholder="Відповідь клієнту… (Ctrl+Enter — надіслати)"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
       '<button class="btn btn--primary" type="submit"' + (c.windowOpen ? "" : " disabled") + ">Надіслати</button>" +
       "</form>" +
-      (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціну публічно не називаємо — запрошуємо в Direct, Telegram або на https://stanleybrand.com.ua/go/.</p>'
+      (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
         : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>');
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
@@ -596,8 +598,13 @@
       if (!el || !dlg.current || String(dlg.current.id) !== String(id)) return;
       var pending = d.items.filter(function (x) { return x.status === "PENDING" || x.status === "FAILED"; });
       el.innerHTML = pending.map(function (x) {
-        return '<div class="th-draft" data-draft="' + esc(x.id) + '"><span class="sub">💡 Чернетка ІІ — надішлеться лише після вашого підтвердження' +
-          (x.error ? ' · <span class="cp__err">' + esc(x.error) + "</span>" : "") + "</span>" +
+        var head = x.handoff
+          ? '<span class="tag tag--bad">потрібен менеджер</span> <span class="sub">' + esc(x.handoff) + " — ШІ сам не надсилає</span>"
+          : x.auto
+            ? '<span class="tag tag--ok">ШІ (авто)</span> <span class="sub">надішлеться автоматично за хвилину-дві (ліміти: 100/добу, ≥ 60 с). Можна змінити або відхилити.</span>'
+            : '<span class="sub">💡 Чернетка ІІ — надішлеться лише після вашого підтвердження</span>';
+        return '<div class="th-draft' + (x.handoff ? " th-draft--handoff" : "") + '" data-draft="' + esc(x.id) + '">' + head +
+          (x.error ? ' <span class="cp__err">' + esc(x.error) + "</span>" : "") +
           '<textarea class="inp" rows="2" maxlength="500" data-draft-text>' + esc(x.text) + "</textarea>" +
           '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-draft-act="approve">Надіслати</button>' +
           '<button class="btn btn--sm btn--ghost" data-draft-act="reject">Відхилити</button></div></div>';
@@ -1471,7 +1478,8 @@
           inp("appSecret", t("ig.threads.appSecret"), { type: "password", ph: t("ig.keepSecret") }) +
           '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>" +
         '<p class="sub">' + esc(t("ig.threads.redirect")) + ' <code class="mono sel">' + esc(x.redirectUri || "") + "</code></p>" +
-        '<div class="ig__acts"><button class="btn btn--primary btn--sm" data-th-oauth' + (x.oauthReady ? "" : " disabled") + ">" + esc(t("ig.threads.oauth")) + "</button></div>" +
+        '<div class="ig__acts"><button class="btn btn--primary btn--sm" data-th-oauth' + (x.oauthReady ? "" : " disabled") + ">" + esc(t("ig.threads.oauth")) + "</button>" +
+          '<label class="sub"><input type="checkbox" id="thReviewScopes"> ' + esc(t("ig.threads.review")) + ' <span class="mono">' + esc((x.reviewScopes || []).join(", ")) + "</span></label></div>" +
         (x.oauthReady ? "" : '<p class="sub">' + esc(t("ig.threads.needApp")) + "</p>") +
         '<p class="sub">' + esc(t("ig.threads.scopes")) + ' <span class="mono">' + esc((x.scopes || []).join(", ")) + "</span>. " + esc(t("ig.threads.searchScope")) + ' <span class="mono">' + esc(x.searchScope || "") + "</span></p>" +
         '<details><summary class="sub">' + esc(t("ig.threads.manual")) + '</summary><form class="ig__form" data-ig-form="threadsToken" style="border:0">' +
@@ -1752,7 +1760,8 @@
       return true;
     }
     if (e.target.closest("[data-th-oauth]")) {
-      api("/integrations/threads/start", { method: "POST" }).then(function (r) { location.href = r.url; }, igFail("threads"));
+      var rv = $("#thReviewScopes");
+      api("/integrations/threads/start", { method: "POST", body: { review: !!(rv && rv.checked) } }).then(function (r) { location.href = r.url; }, igFail("threads"));
       return true;
     }
     if (e.target.closest("[data-ig-pick]")) { openPick(); return true; }
@@ -2007,7 +2016,7 @@
   }
 
   // Threads (етап 7): статистика постів, спостерігач, пам'ять
-  var TH_VIEW = { observer: "👀 Спостерігач", memory: "🧠 Пам'ять Threads", posts: "📊 Наші пости" };
+  var TH_VIEW = { observer: "👀 Спостерігач", links: "🔗 Додати пост", memory: "🧠 Пам'ять Threads", posts: "📊 Наші пости" };
   var TC_STATUS = { DRAFT: ["Чекає ✅", "s-NEW"], APPROVED: ["У черзі на публікацію", "s-CONFIRMED"], PUBLISHING: ["Публікується", "s-SHIPPED"], PUBLISHED: ["Опубліковано", "s-DELIVERED"], REJECTED: ["Пропущено", "s-CANCELLED"], FAILED: ["Помилка", "s-REFUSED"] };
   function loadThreads() {
     var box = $("#mkBody");
@@ -2017,8 +2026,129 @@
     box.innerHTML = '<div class="toolbar"><div class="pills">' + pills + '</div></div><div id="thBody"><p class="sub">Завантажую…</p></div>';
     if (mk.th === "memory") return api("/threads/memory").then(renderMemory).catch(function (e) { toast(e.message, true); });
     if (mk.th === "posts") return loadThreadsPosts();
-    return api("/threads/observer").then(renderObserver).catch(function (e) { toast(e.message, true); });
+    if (mk.th === "links") return loadLinks();
+    return Promise.all([api("/threads/observer"), api("/threads/auto").catch(function () { return null; })])
+      .then(function (r) { renderObserver(r[0], r[1]); })
+      .catch(function (e) { toast(e.message, true); });
   }
+
+  // Етап 8: «Авто-відповіді під нашими постами»
+  function autoBox(a) {
+    if (!a) return "";
+    var owner = isOwner();
+    var recent = (a.recent || []).slice(0, 5).map(function (m) {
+      return '<li><a href="#dialog-' + esc(m.conversationId) + '">' + esc(m.title || "Threads") + "</a> · " + esc(dt(m.createdAt)) + ' <span class="sub">' + esc(m.text.slice(0, 140)) + "</span></li>";
+    }).join("");
+    return '<section class="box" id="thAutoBox"><h3>🤖 Авто-відповіді під нашими постами</h3>' +
+      '<label class="switch full"><input type="checkbox" data-th-auto' + (a.enabled ? " checked" : "") + (owner ? "" : " disabled") +
+        "> ШІ сам відповідає на коментарі під нашими постами (у «Діалогах» — «ШІ (авто)»)</label>" +
+      '<p class="sub">' + chip(a.enabled, a.enabled ? "увімкнено" : "вимкнено") + " " + chip(a.connected, a.connected ? "Threads підключено" : "Threads не підключено") +
+        " Сьогодні: <b>" + num(a.today) + " / " + num(a.cap) + "</b> · чекають менеджера: <b>" + num(a.handoffs) + "</b></p>" +
+      '<p class="sub">Лише під нашими постами; ≤ 100 на добу, ≥ 60 с між відповідями (+ випадкова пауза), одна відповідь на коментар, ≤ 500 символів; ' +
+        "посилання — лише stanleybrand.com.ua (з міткою utm_source=threads) або @StanSmayBot; ціни — лише з каталогу; без персональних даних і повторів. " +
+        "Скарга, негатив, проблема із замовленням чи доставкою, повернення, лайка, спам або сумнів ШІ — не надсилаємо: чернетка «потрібен менеджер» + повідомлення адмінам у Telegram. " +
+        "Вимкнути — цей перемикач (власник) або «⛔ Зупинити все» (будь-хто).</p>" +
+      (recent ? "<ul class=\"sub\">" + recent + "</ul>" : "") + "</section>";
+  }
+
+  // Етап 8: пости за посиланням
+  var TL_STATUS = { WAITING_TEXT: ["Чекає текст поста", "s-NEW"], DRAFTED: ["Є варіанти", "s-CONFIRMED"], USED: ["Використано", "s-DELIVERED"], SKIPPED: ["Не коментуємо", "s-CANCELLED"] };
+  function loadLinks() {
+    return api("/threads/links").then(renderLinks).catch(function (e) { toast(e.message, true); });
+  }
+  function linkCard(l) {
+    var st = TL_STATUS[l.status] || [l.status, "s-CANCELLED"];
+    var drafts = (l.drafts || []).map(function (d, i) {
+      return '<div class="thl__draft' + (l.usedDraft === i ? " is-used" : "") + '" data-thl-i="' + i + '"><p class="tc__text">' + esc(d.text) + "</p>" +
+        (d.why ? '<div class="sub">' + esc(d.why) + "</div>" : "") +
+        '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-thl="copy">📋 Скопіювати + відкрити пост</button>' +
+        (l.capability && l.capability.canSend ? '<button class="btn btn--sm" data-thl="send">🚀 Відправити</button>' : "") +
+        (l.usedDraft === i ? ' <span class="tag tag--ok">використано' + (l.usedVia === "send" ? " (API)" : l.usedVia === "telegram" ? " (Telegram)" : "") + "</span>" : "") + "</div></div>";
+    }).join("");
+    var waiting = l.status === "WAITING_TEXT"
+      ? '<label class="field">Текст поста (скопіюйте з Threads)<textarea class="inp" rows="3" maxlength="3000" data-thl-text></textarea></label>' +
+        '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-thl="text">Зберегти текст і підготувати коментарі</button></div>'
+      : "";
+    return '<article class="box thl" data-thl-id="' + esc(l.id) + '" data-thl-url="' + esc(l.url) + '">' +
+      '<div class="tc__head"><span class="badge ' + st[1] + '">' + esc(st[0]) + "</span> <b>" + esc(l.username ? "@" + l.username : "пост") + "</b> " +
+        '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">відкрити ↗</a> <span class="sub">' + esc(dt(l.createdAt)) + (l.learned ? " · 🧠 прийомів: " + l.learned : "") + "</span></div>" +
+      (l.text ? '<p class="sub">' + esc(l.text.slice(0, 280)) + "</p>" : "") +
+      (l.skipReason ? '<p class="sub">Причина: ' + esc(l.skipReason) + "</p>" : "") +
+      (l.error ? '<p class="cp__err">' + esc(l.error) + "</p>" : "") +
+      waiting +
+      (drafts ? '<div class="thl__drafts">' + drafts + "</div>" : "") +
+      (l.capability && !l.capability.canSend && l.capability.reason && drafts ? '<p class="sub">«Відправити» недоступне: ' + esc(l.capability.reason) + "</p>" : "") +
+      '<div class="row-inline" data-write><input class="inp" maxlength="600" placeholder="Крутий коментар під цим постом — вивчу прийом" data-thl-strong>' +
+        '<button class="btn btn--sm" data-thl="strong">🧠 Додати</button></div>' +
+      "</article>";
+  }
+  function renderLinks(d) {
+    var items = (d.items || []).map(linkCard).join("");
+    $("#thBody").innerHTML =
+      '<form class="box" id="thLinkForm"><h3>🔗 Додати пост</h3>' +
+        '<p class="sub">Без дозволу threads_keyword_search спостерігач не бачить чужих постів. Тож надсилайте пости самі: тут або боту в особисті (лише адміни) — посилання threads.com / threads.net. ' +
+          "Сервер не читає сайт Threads і не публікує через браузер. Показ поста — через офіційний oEmbed; Meta дозволяє його лише для показу, тому текст для ШІ вставте самі.</p>" +
+        '<label class="field">Посилання на пост<input class="inp" name="url" placeholder="https://www.threads.com/@нік/post/…" required></label>' +
+        '<div class="row-inline"><button class="btn btn--sm" type="button" data-thl-preview>👁 Показати пост</button></div>' +
+        '<div id="thlPreview"></div>' +
+        '<label class="field">Текст поста (скопіюйте з Threads)<textarea class="inp" name="text" rows="3" maxlength="3000"></textarea></label>' +
+        '<label class="field">Круті коментарі під постом (кожен — окремим абзацом; необов\'язково)<textarea class="inp" name="strong" rows="3" maxlength="4000"></textarea></label>' +
+        '<div class="row-inline" data-write><button class="btn btn--primary btn--sm" type="submit">Додати й підготувати коментарі</button></div>' +
+        '<p class="sub">ШІ вивчить прийоми (у «Пам\'ять Threads»), напише 1–3 варіанти без посилань і продажу. «Скопіювати + відкрити пост» — скопіює текст і відкриє пост: вставте й опублікуйте в застосунку. ' +
+          "«Відправити» з'явиться лише якщо API Threads дозволяє відповісти на цей пост.</p>" +
+      "</form>" +
+      (d.connected ? "" : '<p class="notice">Threads не підключено — «Відправити» недоступне, але копіювати можна.</p>') +
+      '<h2 class="h">Пости</h2>' + (items ? '<div class="tcs">' + items + "</div>" : '<p class="sub">Ще нічого не додано.</p>');
+  }
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).catch(function () {}); return; }
+    } catch (e) { /* далі — запасний спосіб */ }
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) { /* ігноруємо */ }
+    document.body.removeChild(ta);
+  }
+  function showPreview(url) {
+    var box = $("#thlPreview");
+    if (!box) return;
+    box.innerHTML = '<p class="sub">Завантажую…</p>';
+    api("/threads/links/preview?url=" + encodeURIComponent(url)).then(function (r) {
+      if (!r.shown) { box.innerHTML = '<p class="notice">' + esc(r.error) + (r.url ? ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener">Відкрити пост ↗</a>' : "") + "</p>"; return; }
+      var frame = document.createElement("iframe");
+      frame.className = "thl__preview";
+      frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.srcdoc = '<!doctype html><meta charset="utf-8"><base target="_blank"><body style="margin:0;font:14px system-ui">' + r.html + "</body>";
+      box.innerHTML = "";
+      box.appendChild(frame);
+    }).catch(function (e) { box.innerHTML = '<p class="notice">' + esc(e.message) + "</p>"; });
+  }
+  $("#tab-marketing").addEventListener("change", function (e) {
+    var t = e.target.closest("[data-th-auto]");
+    if (!t) return;
+    var on = t.checked;
+    api("/threads/auto", { method: "PATCH", body: { enabled: on } })
+      .then(function () { toast(on ? "Авто-відповіді увімкнено" : "Авто-відповіді вимкнено"); loadThreads(); })
+      .catch(function (ex) { t.checked = !on; toast(ex.message, true); });
+  });
+  $("#tab-marketing").addEventListener("submit", function (e) {
+    if (e.target.id !== "thLinkForm") return;
+    e.preventDefault();
+    var f = e.target, btn = f.querySelector("[type=submit]");
+    btn.disabled = true;
+    api("/threads/links", { method: "POST", body: { url: f.url.value.trim(), text: f.text.value.trim() || undefined, strong: f.strong.value.trim() || undefined } })
+      .then(function (r) {
+        var l = r.link;
+        toast(l.status === "DRAFTED" ? "Готово: варіантів " + (l.drafts || []).length : l.status === "WAITING_TEXT" ? "Додано — вставте текст поста" : l.status === "SKIPPED" ? "Цей пост не коментуємо: " + (l.skipReason || "") : "Додано");
+        loadLinks();
+      })
+      .catch(function (ex) { btn.disabled = false; toast(ex.message, true); });
+  });
   function loadThreadsPosts(refresh) {
     return api("/threads/insights" + (refresh ? "?refresh=1" : "")).then(function (d) {
       var rows = d.posts.map(function (p) {
@@ -2053,7 +2183,7 @@
     return '<article class="box tc" data-tc-id="' + esc(c.id) + '"><div class="tc__head"><span class="badge ' + st[1] + '">' + esc(st[0]) + "</span></div>" +
       target + (c.error ? '<p class="cp__err">' + esc(c.error) + "</p>" : "") + body + foot + "</article>";
   }
-  function renderObserver(d) {
+  function renderObserver(d, auto) {
     var s = d.settings, owner = isOwner(), dis = owner ? "" : " disabled";
     var L = d.limits || {};
     var limits = [];
@@ -2076,7 +2206,9 @@
       "</div>" +
       '<p class="sub">' + chip(d.connected, d.connected ? "Threads підключено" : "Threads не підключено (Налаштування → Threads)") + " " +
         chip(d.ai, d.ai ? "коментарі пише ІІ" : "ІІ не підключено — чернеток не буде") + "</p>" +
-      (limits.length ? '<div class="notice"><b>Обмеження Threads API:</b><ul>' + limits.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "") +
+      (limits.length ? '<div class="notice"><b>Обмеження Threads API:</b><ul>' + limits.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" +
+        (L.searchOwnOnly || L.searchBlocked ? '<p>Поки немає дозволу — надсилайте пости самі: вкладка «🔗 Додати пост» або посилання боту в особисті.</p>' : "") + "</div>" : "") +
+      autoBox(auto) +
       '<div class="grid-2">' +
       '<form class="box" id="thObsForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
         '<label class="switch full"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + dis + "> Спостерігач увімкнено — шукає пости на наші теми й готує коментарі</label>" +
@@ -2222,8 +2354,37 @@
     if ((t = e.target.closest("[data-th-view]"))) { mk.th = t.dataset.thView; loadThreads(); return; }
     if (e.target.closest("[data-th-refresh]")) { loadThreadsPosts(true); return; }
     if ((t = e.target.closest("[data-th-stop]"))) {
-      if (!confirm("Зупинити спостерігача Threads? Нічого не публікуватиметься, доки власник не ввімкне знову.")) return;
-      api("/threads/observer/stop", { method: "POST" }).then(function () { toast("Спостерігача зупинено"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+      if (!confirm("Зупинити все в Threads? Спостерігач і авто-відповіді під нашими постами вимкнуться — нічого не публікуватиметься, доки власник не ввімкне знову.")) return;
+      api("/threads/observer/stop", { method: "POST" }).then(function () { toast("Зупинено: спостерігач і авто-відповіді"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
+    if (e.target.closest("[data-thl-preview]")) {
+      var uf = $("#thLinkForm");
+      if (uf && uf.url.value.trim()) showPreview(uf.url.value.trim());
+      return;
+    }
+    if ((t = e.target.closest("[data-thl]"))) {
+      var card = t.closest("[data-thl-id]"), lid = card.dataset.thlId, act = t.dataset.thl;
+      var di = t.closest("[data-thl-i]");
+      var idx = di ? Number(di.dataset.thlI) : 0;
+      if (act === "copy") {
+        // Копіюємо й відкриваємо в тому самому натисканні (інакше браузер заблокує вікно).
+        copyText(di.querySelector(".tc__text").textContent);
+        window.open(card.dataset.thlUrl, "_blank", "noopener");
+        api("/threads/links/" + lid + "/used", { method: "POST", body: { draft: idx } })
+          .then(function () { toast("Скопійовано — вставте в Threads і опублікуйте"); loadLinks(); })
+          .catch(function (ex) { toast(ex.message, true); });
+        return;
+      }
+      t.disabled = true;
+      var req2 = act === "send" ? api("/threads/links/" + lid + "/send", { method: "POST", body: { draft: idx } })
+        : act === "text" ? api("/threads/links/" + lid + "/text", { method: "POST", body: { text: card.querySelector("[data-thl-text]").value.trim() } })
+        : api("/threads/links/" + lid + "/strong", { method: "POST", body: { text: card.querySelector("[data-thl-strong]").value.trim() } });
+      req2.then(function (r) {
+        toast(act === "send" ? (r.comment && r.comment.status === "PUBLISHED" ? "Опубліковано в Threads" : "У черзі — вийде з урахуванням лімітів")
+          : act === "strong" ? "Запам'ятав. Прийомів: " + (r.learned || 0) : "Готово");
+        loadLinks();
+      }).catch(function (ex) { t.disabled = false; toast(ex.message, true); });
       return;
     }
     if ((t = e.target.closest("[data-th-run]"))) {

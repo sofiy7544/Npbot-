@@ -29,6 +29,7 @@
     "ig.threads.needApp": ["Спершу збережіть Threads App ID і Secret (і PUBLIC_URL має бути https).", "Сначала сохраните Threads App ID и Secret (и PUBLIC_URL должен быть https).", "Save the Threads App ID and Secret first (PUBLIC_URL must be https)."],
     "ig.threads.scopes": ["Дозволи:", "Разрешения:", "Scopes:"],
     "ig.threads.searchScope": ["Для спостерігача (пошук чужих постів) окремо потрібне схвалення Meta:", "Для наблюдателя (поиск чужих постов) отдельно нужно одобрение Meta:", "The observer (searching others' posts) also needs Meta approval for:"],
+    "ig.threads.review": ["+ дозволи для App Review (спершу додайте їх у Use case):", "+ разрешения для App Review (сначала добавьте их в Use case):", "+ App Review permissions (add them to the use case first):"],
     "ig.threads.manual": ["Вставити токен вручну", "Вставить токен вручную", "Paste a token manually"],
     "ig.threads.token": ["Токен доступу Threads (TH…)", "Токен доступа Threads (TH…)", "Threads access token (TH…)"],
     "ig.threads.ok": ["Threads підключено", "Threads подключён", "Threads connected"],
@@ -345,6 +346,21 @@
     ["Що підключено до CRM і чи все працює. Зелене — гаразд, червоне — підказка, що зробити", "Что подключено к CRM и всё ли работает. Зелёное — в порядке, красное — подсказка, что сделать", "What's connected to the CRM and whether it works. Green is fine, red tells you what to do"],
     ["автопілот · {}", "автопилот · {}", "autopilot · {}"], ["з підтвердженням", "с подтверждением", "with approval"], ["повністю сам", "полностью сам", "fully automatic"], ["замовлень: {}", "заказов: {}", "orders: {}"], ["окупність ×{}", "окупаемость ×{}", "ROAS ×{}"], ["охоплення {}", "охват {}", "reach {}"], ["публікацій", "публикаций", "posts"],
     ["Каталог", "Каталог", "Catalogue"], ["Нова Пошта", "Новая Почта", "Nova Poshta"], ["Сайт", "Сайт", "Website"], ["Інтеграції", "Интеграции", "Integrations"], ["Термокухлі", "Термокружки", "Tumblers"],
+    // Етап 8: Threads — авто-відповіді, «потрібен менеджер», пости за посиланням
+    ["потрібен менеджер", "нужен менеджер", "needs a manager"], ["ШІ (авто)", "ИИ (авто)", "AI (auto)"], ["🤖 ШІ (авто)", "🤖 ИИ (авто)", "🤖 AI (auto)"],
+    ["🤖 Авто-відповіді під нашими постами", "🤖 Автоответы под нашими постами", "🤖 Auto-replies under our posts"],
+    ["ШІ сам відповідає на коментарі під нашими постами (у «Діалогах» — «ШІ (авто)»)", "ИИ сам отвечает на комментарии под нашими постами (в «Диалогах» — «ИИ (авто)»)", "AI replies to comments under our posts by itself (shown as “AI (auto)” in Dialogs)"],
+    ["ШІ пропонує · авто — за правилами", "ИИ предлагает · авто — по правилам", "AI suggests · auto — by the rules"],
+    ["🔗 Додати пост", "🔗 Добавить пост", "🔗 Add a post"], ["Посилання на пост", "Ссылка на пост", "Post link"], ["👁 Показати пост", "👁 Показать пост", "👁 Show the post"],
+    ["Текст поста (скопіюйте з Threads)", "Текст поста (скопируйте из Threads)", "Post text (copy it from Threads)"],
+    ["Круті коментарі під постом (кожен — окремим абзацом; необов'язково)", "Крутые комментарии под постом (каждый — отдельным абзацем; необязательно)", "Strong replies under the post (one per paragraph; optional)"],
+    ["Додати й підготувати коментарі", "Добавить и подготовить комментарии", "Add and draft comments"],
+    ["📋 Скопіювати + відкрити пост", "📋 Скопировать + открыть пост", "📋 Copy + open the post"], ["🚀 Відправити", "🚀 Отправить", "🚀 Send"],
+    ["🧠 Додати", "🧠 Добавить", "🧠 Add"], ["Крутий коментар під цим постом — вивчу прийом", "Крутой комментарий под этим постом — изучу приём", "A strong reply under this post — I'll learn the technique"],
+    ["Зберегти текст і підготувати коментарі", "Сохранить текст и подготовить комментарии", "Save the text and draft comments"],
+    ["Чекає текст поста", "Ждёт текст поста", "Waiting for the post text"], ["Є варіанти", "Есть варианты", "Drafts ready"], ["Використано", "Использовано", "Used"], ["Не коментуємо", "Не комментируем", "Not commenting"],
+    ["Пости", "Посты", "Posts"], ["Ще нічого не додано", "Ещё ничего не добавлено", "Nothing added yet"], ["використано", "использовано", "used"],
+    ["Threads не підключено — «Відправити» недоступне, але копіювати можна", "Threads не подключён — «Отправить» недоступно, но копировать можно", "Threads is not connected — “Send” is unavailable, but you can copy"],
   ];
 
   // ── Збірка словників ──────────────────────────────────────

@@ -11,7 +11,7 @@
  * Відповіді клієнтів (коментарі під нашими постами) → діалог THREADS «@нік» → ІІ лише пише чернетку
  * (ReplyDraft), надсилає менеджер. ConversationService окремо забороняє автору «ai» писати в Threads.
  */
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Conversation, PrismaClient, ReplyDraft } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
@@ -19,9 +19,11 @@ import type { LlmClient } from "../../ports/llm.js";
 import type { ChannelSender, ChannelTarget } from "../../ports/channel-sender.js";
 import type { ConversationService } from "../conversations/ConversationService.js";
 import type { IntegrationKey, RuntimeConfig } from "../../../infrastructure/config/RuntimeConfig.js";
-import { ThreadsApiError, type ThreadsClient, type ThreadsMedia } from "../../../infrastructure/threads/ThreadsClient.js";
+import { THREADS_REVIEW_SCOPES, THREADS_SCOPES, ThreadsApiError, type ThreadsClient, type ThreadsMedia } from "../../../infrastructure/threads/ThreadsClient.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
+import type { SettingsService } from "../admin/SettingsService.js";
+import { aiHandoffReason, handoffReason, replyProblem, withReplyUtm } from "./auto-reply-rules.js";
 
 const log = makeLogger("threads");
 
@@ -34,6 +36,8 @@ const MIN_AGE_MS = DAY;
 const WATCH_POSTS = 10;
 const WATCH_DAYS = 14;
 export const THREADS_MAX_LEN = 500;
+/** Redis: id наших постів Threads (з /me/threads). */
+export const OWN_MEDIA_KEY = "threads:own-media";
 
 /** Посилання, які варто додати в профіль Threads (вручну в застосунку — API цього не вміє). */
 export const THREADS_PROFILE_LINKS = [
@@ -70,7 +74,33 @@ export type ThreadsDeps = {
   pollIntervalMs?: number;
   pollAttempts?: number;
   onEvent?: (kind: string, text: string, ok?: boolean) => void;
+  // ── Етап 8 (усе необов'язкове: без них — поведінка етапу 7, лише чернетки) ──
+  /** Налаштування: «threadsReplies.auto». */
+  settings?: SettingsService;
+  /** Каталог: ціни для відповідей (лише звідси) і перевірки рейок. */
+  catalog?: { search(q: string, limit?: number): readonly CatalogLite[]; readonly all: readonly CatalogLite[] };
+  /** Блок «Пам'яті Threads» для промпту. */
+  memory?: (topics: string[]) => Promise<string>;
+  /** Сповіщення адмінам (особисті чати Telegram): «потрібен менеджер». */
+  handoff?: ThreadsHandoffNotifier | null;
+  /** Після опитування — надіслати авто-відповіді, що дозріли (ThreadsAutoReply.processDue). */
+  afterPoll?: () => Promise<unknown>;
 };
+
+export type CatalogLite = { name: string; price: number; oldPrice?: number | null; inStock: boolean; volume?: string; color?: string | null };
+
+/** «Потрібен менеджер» — коментар під нашим постом, на який ІІ сам не відповідає. */
+export type HandoffInfo = {
+  conversationId: bigint;
+  username: string;
+  comment: string;
+  reason: string;
+  draft: string | null;
+  permalink: string | null;
+};
+export interface ThreadsHandoffNotifier {
+  handoff(info: HandoffInfo): Promise<void>;
+}
 
 export type ThreadsProfile = {
   username: string | null;
@@ -81,14 +111,24 @@ export type ThreadsProfile = {
   error: string | null;
 };
 
-const ReplySchema = z.object({ reply: z.string().max(1200), intent: z.string().max(40) });
+const ReplySchema = z.object({
+  reply: z.string().max(1200),
+  intent: z.string().max(40),
+  // Етап 8 (необов'язкові для сумісності: без них — «низька впевненість» → менеджер).
+  confidence: z.number().min(0).max(1).optional(),
+  handoff: z.boolean().optional(),
+  reason: z.string().max(300).optional(),
+});
 const REPLY_JSON = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "intent"],
+  required: ["reply", "intent", "confidence", "handoff", "reason"],
   properties: {
     reply: { type: "string", description: "Публічна відповідь у Threads, до 300 символів" },
-    intent: { type: "string", enum: ["price", "order", "question", "praise", "complaint", "other"] },
+    intent: { type: "string", enum: ["price", "order", "question", "praise", "complaint", "order_problem", "refund", "spam", "negative", "profanity", "other"] },
+    confidence: { type: "number", description: "Наскільки ти впевнений, що відповідь доречна й точна, 0…1" },
+    handoff: { type: "boolean", description: "true — тут має відповісти людина (скарга, проблема із замовленням, повернення, конфлікт, незрозуміло)" },
+    reason: { type: "string", description: "Коротко чому handoff (або порожньо)" },
   },
 } as const;
 
@@ -105,10 +145,14 @@ export const REPLY_SYSTEM = `Ти — SMM-менеджер магазину ор
 Правила:
 - Мова — та сама, що в коментарі (українська, російська або англійська).
 - Коротко й по-людськи: 1–2 речення, до 300 символів, максимум 1 емодзі. Без канцеляриту.
-- Питання про ціну, наявність, доставку або як замовити: не називай ціну публічно — запроси в Direct або в Telegram @StanSmayBot, або дай посилання https://stanleybrand.com.ua/go/.
-- Похвала — щиро подякуй. Скарга — перепроси й запроси в Direct, щоб розібратися.
-- Не вигадуй знижок, подарунків, термінів. Не обіцяй того, чого немає в пості.
-Поверни JSON {reply, intent}.`;
+- Питання про ціну: назви ціну ЛИШЕ якщо модель є в наданому списку каталогу — точно як там (грн). Інакше не називай — запроси в Telegram @StanSmayBot або на сайт.
+- Посилання — лише https://stanleybrand.com.ua (можна /go/) або https://t.me/StanSmayBot. Жодних інших посилань і @згадок.
+- Похвала — щиро подякуй. Питання — коротко відповідай по суті.
+- Скарга, негатив, проблема з ІСНУЮЧИМ замовленням чи доставкою, повернення / обмін / гроші назад, лайка, спам — НЕ відповідай по суті: handoff=true (відповість менеджер), reply — коротка ввічлива чернетка для менеджера.
+- Не проси й не пиши персональних даних (телефон, адреса, ТТН, картка) публічно.
+- Не вигадуй знижок, подарунків, термінів. Не обіцяй того, чого немає в пості чи каталозі.
+- confidence — чесно: < 0.7, якщо сумніваєшся в доречності чи фактах.
+Поверни JSON {reply, intent, confidence, handoff, reason}.`;
 
 export class ThreadsService {
   private profileCache: { at: number; token: string; value: ThreadsProfile } | null = null;
@@ -128,12 +172,21 @@ export class ThreadsService {
     return this.rt.get("THREADS_TOKEN");
   }
 
+  /** Нік підключеного акаунта (без запиту до API). */
+  profileUsername(): string {
+    return this.rt.get("THREADS_USERNAME") || "";
+  }
+
   userId(): string {
     return this.rt.get("THREADS_USER_ID") || "me";
   }
 
   get connected(): boolean {
     return !!this.token();
+  }
+
+  publicBase(): string {
+    return this.d.publicUrl().replace(/\/+$/, "");
   }
 
   redirectUri(): string {
@@ -146,14 +199,16 @@ export class ThreadsService {
 
   // ── Підключення ───────────────────────────────────────────
 
-  async start(actor: string): Promise<{ url: string; redirectUri: string }> {
+  /** review — також запросити threads_keyword_search і threads_manage_mentions (для App Review / після схвалення). */
+  async start(actor: string, opts: { review?: boolean } = {}): Promise<{ url: string; redirectUri: string; scopes: string[] }> {
     const appId = this.rt.get("THREADS_APP_ID");
     if (!appId) throw new ThreadsError("Спершу вкажіть Threads App ID");
     if (!this.rt.get("THREADS_APP_SECRET")) throw new ThreadsError("Спершу вкажіть Threads App Secret");
     if (!/^https:\/\//.test(this.d.publicUrl())) throw new ThreadsError("PUBLIC_URL сервера має бути з https://");
     const state = randomBytes(24).toString("base64url");
     await this.d.redis.set(`threads:oauth:${state}`, actor, "EX", 600);
-    return { url: this.d.client.authorizeUrl(appId, this.redirectUri(), state), redirectUri: this.redirectUri() };
+    const scopes = opts.review ? [...THREADS_SCOPES, ...THREADS_REVIEW_SCOPES] : [...THREADS_SCOPES];
+    return { url: this.d.client.authorizeUrl(appId, this.redirectUri(), state, scopes), redirectUri: this.redirectUri(), scopes };
   }
 
   async callback(q: { code?: string; state?: string; error?: string; error_description?: string; error_reason?: string }): Promise<{ actor: string; username: string }> {
@@ -239,6 +294,61 @@ export class ThreadsService {
       log.warn({ err: explainThreadsError(e) }, "threads.refresh_failed");
       this.emit("token", "Не вдалося подовжити токен Threads", false);
       return "failed";
+    }
+  }
+
+  // ── Етап 8: Uninstall / Data deletion callback (Meta) ─────
+
+  /**
+   * signed_request від Meta: «<base64url підпис>.<base64url JSON>», HMAC-SHA256 ключем Threads App Secret.
+   * Повертає дані (user_id) або null, якщо підпис невірний.
+   */
+  verifySignedRequest(signed: string): { user_id?: string; algorithm?: string } | null {
+    const secret = this.rt.get("THREADS_APP_SECRET");
+    const [sig, payload] = signed.split(".", 2);
+    if (!secret || !sig || !payload) return null;
+    const expected = createHmac("sha256", secret).update(payload).digest();
+    const got = Buffer.from(sig, "base64url");
+    if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
+    try {
+      const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { user_id?: unknown; algorithm?: unknown };
+      if (String(data.algorithm ?? "").toUpperCase() !== "HMAC-SHA256") return null;
+      return { user_id: data.user_id == null ? undefined : String(data.user_id), algorithm: "HMAC-SHA256" };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Запит Meta на видалення даних (або відключення застосунку): токен і все, що отримано з Threads —
+   * діалоги THREADS (коментарі, чернетки), знайдені пости, наші коментарі, пости за посиланням.
+   * «Пам'ять Threads» — узагальнені прийоми без чужих текстів — лишається. Повертає код підтвердження.
+   */
+  async deleteUserData(userId: string | undefined, actor = "meta:data-deletion"): Promise<{ code: string }> {
+    const code = randomBytes(9).toString("base64url");
+    await this.d.prisma.$transaction([
+      this.d.prisma.conversation.deleteMany({ where: { channel: "THREADS" } }),
+      this.d.prisma.threadsComment.deleteMany(),
+      this.d.prisma.threadsObserved.deleteMany(),
+      this.d.prisma.threadsLink.deleteMany(),
+    ]);
+    await this.rt.disconnect(["THREADS_TOKEN", "THREADS_USER_ID", "THREADS_USERNAME", "THREADS_TOKEN_ISSUED", "THREADS_TOKEN_EXPIRES"], actor);
+    await this.d.redis.del(OWN_MEDIA_KEY).catch(() => 0);
+    await this.d.redis.set(`threads:deletion:${code}`, JSON.stringify({ at: this.now().toISOString(), user: userId ?? null }), "EX", 180 * 86_400);
+    this.profileCache = null;
+    this.emit("token", "Meta: дані Threads видалено на запит", false);
+    log.info({ code }, "threads.data_deleted");
+    return { code };
+  }
+
+  async deletionStatus(code: string): Promise<{ at: string } | null> {
+    if (!/^[\w-]{6,40}$/.test(code)) return null;
+    const v = await this.d.redis.get(`threads:deletion:${code}`);
+    if (!v) return null;
+    try {
+      return { at: String((JSON.parse(v) as { at?: unknown }).at ?? "") };
+    } catch {
+      return null;
     }
   }
 
@@ -331,7 +441,10 @@ export class ThreadsService {
     if (!token) return 0;
     const own = (this.rt.get("THREADS_USERNAME") || "").toLowerCase();
     const since = this.now().getTime() - WATCH_DAYS * DAY;
-    const posts = (await this.d.client.posts(token, WATCH_POSTS)).filter((p) => !p.timestamp || Date.parse(p.timestamp) >= since);
+    const all = await this.d.client.posts(token, WATCH_POSTS);
+    // Етап 8: id НАШИХ постів (з /me/threads) — лише під ними можлива авто-відповідь.
+    await this.rememberOwnMedia(all.map((p) => p.id));
+    const posts = all.filter((p) => !p.timestamp || Date.parse(p.timestamp) >= since);
     let fresh = 0;
     for (const post of posts) {
       let replies: ThreadsMedia[];
@@ -353,45 +466,133 @@ export class ThreadsService {
           text: r.text,
           at: r.timestamp ? new Date(r.timestamp) : this.now(),
           title: `@${user}`,
-          meta: { rootPost: post.id, postText: (post.text ?? "").slice(0, 200), permalink: r.permalink ?? null, postPermalink: post.permalink ?? null },
+          meta: { rootPost: post.id, postText: (post.text ?? "").slice(0, 200), permalink: r.permalink ?? null, postPermalink: post.permalink ?? null, username: user },
         });
         if (rec.duplicate) continue;
         fresh++;
-        // Threads: ІІ ніколи не відповідає сам — діалог веде менеджер.
+        // Threads: SalesAgent тут не працює — відповідь іде через чернетку (менеджер або авто-відповідь з рейками).
         if (rec.conversation.aiEnabled) await this.d.conversations.update(rec.conversation.id, { aiEnabled: false });
-        await this.draft(rec.conversation, r.id, r.text, post.text ?? "").catch((e) => log.warn({ err: String(e) }, "threads.draft_failed"));
+        await this.draft(rec.conversation, r.id, r.text, post.text ?? "", { fresh: true, username: user, permalink: r.permalink ?? post.permalink ?? null }).catch((e) =>
+          log.warn({ err: String(e) }, "threads.draft_failed"),
+        );
       }
     }
     if (fresh) this.emit("replies", `Нових коментарів у Threads: ${fresh}`);
+    if (this.d.afterPoll) await this.d.afterPoll().catch((e) => log.warn({ err: String(e) }, "threads.after_poll_failed"));
     return fresh;
   }
 
-  /** Чернетка відповіді від ІІ (або шаблон для питань про ціну). Нічого не надсилає. */
-  async draft(conv: Conversation, replyToId: string, comment: string, postText: string): Promise<ReplyDraft | null> {
+  private async rememberOwnMedia(ids: string[]): Promise<void> {
+    const clean = ids.filter((x) => /^[\w-]{1,64}$/.test(x));
+    if (!clean.length) return;
+    await this.d.redis.sadd(OWN_MEDIA_KEY, ...clean).catch(() => 0);
+    await this.d.redis.expire(OWN_MEDIA_KEY, 60 * 86_400).catch(() => 0);
+  }
+
+  /** Чи це наш власний пост (id з /me/threads). Кеш у Redis; немає в кеші — перевіряємо в API. */
+  async isOwnMedia(id: string): Promise<boolean> {
+    if (!id) return false;
+    if (await this.d.redis.sismember(OWN_MEDIA_KEY, id).catch(() => 0)) return true;
+    const token = this.token();
+    if (!token) return false;
+    const posts = await this.d.client.posts(token, 50).catch(() => [] as ThreadsMedia[]);
+    await this.rememberOwnMedia(posts.map((p) => p.id));
+    return posts.some((p) => p.id === id);
+  }
+
+  /**
+   * Чернетка відповіді від ІІ (або шаблон для питань про ціну). Сама нічого не надсилає.
+   * Етап 8: fresh — новий коментар із опитування; тоді чернетка може бути позначена auto (надішле
+   * ThreadsAutoReply у межах рейок), або handoff — «потрібен менеджер» (+ сповіщення адмінам).
+   */
+  async draft(
+    conv: Conversation,
+    replyToId: string,
+    comment: string,
+    postText: string,
+    ctx: { fresh?: boolean; username?: string; permalink?: string | null } = {},
+  ): Promise<ReplyDraft | null> {
     let text: string | null = null;
     let by = "template";
+    let intent: string | null = null;
+    let confidence: number | null = null;
+    let aiFlag: { handoff?: boolean; reason?: string } = {};
+    const ruleReason = handoffReason(comment);
     const ai = this.d.llm();
     if (ai) {
       try {
+        const extra: { text: string }[] = [];
+        const items = this.d.catalog?.search(`${comment} ${postText}`, 5) ?? [];
+        if (items.length) {
+          extra.push({
+            text: `Каталог (лише ці ціни можна називати):\n${items
+              .map((i) => `- ${i.name}${i.volume ? ` ${i.volume}` : ""}${i.color ? `, ${i.color}` : ""}: ${i.price} грн${i.inStock ? "" : " (немає в наявності)"}`)
+              .join("\n")}`,
+          });
+        }
+        const mem = this.d.memory ? await this.d.memory(["відповідь", "коментар"]).catch(() => "") : "";
+        if (mem) extra.push({ text: mem });
         const res = await ai.client.chat({
           model: ai.model,
           maxTokens: 1500,
           effort: "low",
           json: { name: "threads_reply", schema: REPLY_JSON as unknown as Record<string, unknown> },
-          system: [{ text: REPLY_SYSTEM }],
-          messages: [{ role: "user", content: `Наш пост: «${postText.slice(0, 500)}»\n\nКоментар @${conv.title ?? ""}: «${comment.slice(0, 800)}»` }],
+          system: [{ text: REPLY_SYSTEM }, ...extra],
+          messages: [{ role: "user", content: `Наш пост: «${postText.slice(0, 500)}»\n\nКоментар @${(ctx.username ?? conv.title ?? "").replace(/^@/, "")}: «${comment.slice(0, 800)}»` }],
         });
         const parsed = ReplySchema.parse(JSON.parse(res.text));
-        text = clipThreads(parsed.reply);
+        text = clipThreads(withReplyUtm(parsed.reply));
         by = "ai";
+        intent = parsed.intent;
+        confidence = parsed.confidence ?? null;
+        aiFlag = { handoff: parsed.handoff, reason: parsed.reason };
       } catch (e) {
         log.warn({ err: e instanceof Error ? e.message : String(e) }, "threads.draft_ai_failed");
       }
     }
-    text ??= templateReply(comment);
-    if (!text) return null;
+    if (!text) {
+      const tpl = templateReply(comment);
+      text = tpl ? withReplyUtm(tpl) : null;
+    }
+    // «Потрібен менеджер»: правила за словами важать більше за ІІ.
+    const contentHandoff = ruleReason ?? (by === "ai" ? aiHandoffReason({ intent, confidence, ...aiFlag }) : null);
+    const autoOn = !!ctx.fresh && !!this.d.settings && (await this.d.settings.get("threadsReplies.auto").catch(() => false));
+    let handoff: string | null = null;
+    let auto = false;
+    if (autoOn) {
+      if (contentHandoff) handoff = contentHandoff;
+      else if (by !== "ai" || !text) handoff = "ІІ не підключено — відповідь пише менеджер";
+      else {
+        const problem = replyProblem(text, { catalogPrices: this.catalogPrices(), recent: [] });
+        if (problem) handoff = `не надіслано автоматично: ${problem}`;
+        else auto = true;
+      }
+    } else if (contentHandoff && ruleReason) {
+      handoff = contentHandoff;
+    }
+    if (!text && !handoff) return null;
     await this.d.prisma.replyDraft.updateMany({ where: { conversationId: conv.id, status: "PENDING" }, data: { status: "REJECTED", error: "замінено новою чернеткою" } });
-    return this.d.prisma.replyDraft.create({ data: { conversationId: conv.id, replyToId, text, createdBy: by } });
+    const draft = await this.d.prisma.replyDraft.create({
+      data: { conversationId: conv.id, replyToId, text: text ?? "", createdBy: by, auto, handoff, intent, confidence },
+    });
+    // Сповіщаємо адмінів лише про те, що справді потребує людини (скарга, повернення, негатив…).
+    if (handoff && contentHandoff && ctx.fresh && this.d.handoff) {
+      await this.d.handoff
+        .handoff({ conversationId: conv.id, username: (ctx.username ?? conv.title ?? "").replace(/^@/, ""), comment, reason: handoff, draft: text, permalink: ctx.permalink ?? null })
+        .catch((e) => log.warn({ err: String(e) }, "threads.handoff_notify_failed"));
+      this.emit("handoff", `Threads: потрібен менеджер (${handoff})`, false);
+    }
+    return draft;
+  }
+
+  /** Ціни й старі ціни каталогу — дозволені в публічних відповідях. */
+  catalogPrices(): number[] {
+    const out: number[] = [];
+    for (const i of this.d.catalog?.all ?? []) {
+      out.push(i.price);
+      if (i.oldPrice) out.push(i.oldPrice);
+    }
+    return out;
   }
 
   /** Нова чернетка для діалогу на останній коментар клієнта (кнопка «Запропонувати відповідь»). */
