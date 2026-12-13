@@ -41,6 +41,18 @@ off). Hand-off → `ReplyDraft.handoff` + `TelegramAdminNotifier` (admin DMs onl
 terms (never stored / sent to AI), text is pasted by the owner; shared memory `threads/memory.ts`.
 Migration `7_threads_auto_links`. Test: `npm run test:stage8`.
 
+**Stage 9** (README «Етап 9», `server/INTEGRATIONS.md#етап-9-команда-склад-аналітика`): manager logins — `StaffService`
+(scrypt, lockout `failedLogins/lockedUntil`, DB sessions `CrmSession`, token `s2.*`; owner `s1` / `ADMIN_API_TOKEN`
+unchanged). Owner-only routes are enforced in the crm `onRequest` hook (`/settings*`, `/analytics*`, GET
+`/marketing/ads`, POST `/products`, `/products/import-site`, PATCH `/warehouse/settings`); a manager's PATCH
+`/products/:id` accepts only stock fields. Warehouse — `application/use-cases/warehouse/`: `StockService` + pure
+`stock-rules.ts` (`Order.stockState` RESERVED→RELEASED/SHIPPED→RETURNED, claimed with a conditional `updateMany`,
+journal `StockMovement`; NULL `stockQty` = untracked), `InventoryService` + `inventory-rules.ts` (monthly count on the
+1st 10:00 Kyiv, admin DMs only; posting to ПОСТАВКИ only if the option is on AND the owner set that chat ACTIVE).
+`infrastructure/telegram/AdminReach.ts` remembers admins who never pressed Start (CRM hint). Analytics —
+`application/use-cases/analytics/` (`AnalyticsService`, pure `analytics-rules.ts`, manual `CompetitorOffer`, no fetching).
+Migration `8_staff_stock_analytics`. Test: `npm run test:stage9`.
+
 ---
 
 ## `server/` — the hub
@@ -96,12 +108,13 @@ for f in $(find src -name '*.test.ts'); do npx tsx "$f"; done
 `npm run smoke:e2e` (`scripts/smoke-e2e.ts`) drives the real grammY handlers with a fake Telegram API
 (needs Postgres + Redis, NP in mock mode): text order → preview → TTN → idempotency, **and** site order →
 two groups → «Створити ТТН» (access check, COD amount, no double TTN). 24 assertions.
+Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm run smoke:e2e`).
 `npx tsc --noEmit` must stay clean.
 
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `7_threads_auto_links`. Schema change → `npx prisma migrate dev --name <desc>`.
+- Migrations: `prisma/migrations/0_init` … `8_staff_stock_analytics`. Schema change → `npx prisma migrate dev --name <desc>`.
 - COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff).
 - Courier delivery sends the address as text (`RecipientAddressName`) — not yet verified against the live NP API.
 

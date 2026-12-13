@@ -11,7 +11,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
-import { kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
+import { addDays, kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
 
 export const TRACK_EVENTS = ["page_view", "product_view", "add_to_cart", "checkout_start", "order_sent"] as const;
 export type TrackEvent = (typeof TRACK_EVENTS)[number];
@@ -111,6 +111,28 @@ export class SiteService {
       r.pfcount(`site:${day}:u:order_sent`),
     ]);
     return { day, views, visitors, products, carts, checkouts, orders };
+  }
+
+  /**
+   * Етап 9: воронка за період (до 40 днів — стільки живуть дані). Унікальні сесії — об'єднання HyperLogLog
+   * за всі дні (PFCOUNT кількох ключів), перегляди — сума; days[] — по днях для графіка.
+   */
+  async funnelRange(days: number): Promise<{ from: string; to: string; total: Omit<Funnel, "day">; days: Funnel[] }> {
+    const n = Math.min(Math.max(Math.round(days) || 1, 1), 40);
+    const to = kyivDate(this.now());
+    const list = Array.from({ length: n }, (_, i) => addDays(to, i - n + 1));
+    const r = this.d.redis;
+    const union = (e: TrackEvent) => r.pfcount(...(list.map((d) => `site:${d}:u:${e}`) as [string, ...string[]]));
+    const [perDay, visitors, products, carts, checkouts, orders] = await Promise.all([
+      Promise.all(list.map((d) => this.funnel(d))),
+      union("page_view"),
+      union("product_view"),
+      union("add_to_cart"),
+      union("checkout_start"),
+      union("order_sent"),
+    ]);
+    const views = perDay.reduce((s, f) => s + f.views, 0);
+    return { from: list[0]!, to, total: { views, visitors, products, carts, checkouts, orders }, days: perDay };
   }
 
   /** Замовлення з сайту за сьогодні (з бази — точніше за аналітику). */

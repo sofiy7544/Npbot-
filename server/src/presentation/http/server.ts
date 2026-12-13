@@ -44,6 +44,8 @@ import type { TelegramChatService } from "../../application/use-cases/admin/Tele
 import type { Catalog, CatalogItem } from "../../infrastructure/catalog/Catalog.js";
 import type { MarketingDeps } from "./marketing-routes.js";
 import type { ThreadsDepsHttp } from "./threads-routes.js";
+import type { WarehouseDepsHttp } from "./warehouse-routes.js";
+import type { AnalyticsService } from "../../application/use-cases/analytics/AnalyticsService.js";
 import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
 import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
@@ -81,6 +83,10 @@ export type HttpDeps = {
   stage5?: { integration: IntegrationDeps; live: LiveDeps; tokens: LiveTokens };
   /** Етап 7: Threads (статистика, спостерігач, чернетки відповідей). */
   threads?: ThreadsDepsHttp;
+  /** Етап 9: склад та інвентаризація («Товари» → «Склад»). */
+  warehouse?: WarehouseDepsHttp;
+  /** Етап 9: «Аналітика» (лише власник). */
+  analytics?: AnalyticsService;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -139,7 +145,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       if (cfg.NODE_ENV !== "production" && devOrigin.test(origin)) return cb(null, true);
       cb(null, false);
     },
-    methods: ["GET", "POST", "PATCH"],
+    methods: ["GET", "POST", "PATCH", "DELETE"],
     maxAge: 600,
   });
 

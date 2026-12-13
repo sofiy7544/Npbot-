@@ -52,6 +52,13 @@ export const SETTINGS_SCHEMA = {
    * Типово увімкнено (прохання власника). «⛔ Зупинити все» ставить false.
    */
   "threadsReplies.auto": z.boolean(),
+
+  // ── Етап 9: склад ──
+  /**
+   * Щомісячний запит інвентаризації також у групу ПОСТАВКИ. Діє ЛИШЕ коли власник сам перевів цей чат
+   * у режим ACTIVE (CRM → Налаштування → Telegram-чати); інакше — як і типово, в особисті адмінам.
+   */
+  "inventory.suppliesGroup": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -78,6 +85,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "threadsObs.everyMin": 30,
   "threadsObs.competitors": [],
   "threadsReplies.auto": true,
+  "inventory.suppliesGroup": false,
 };
 
 export const SettingsPatchSchema = z

@@ -10,6 +10,10 @@
  */
 import { InlineKeyboard, Keyboard, type Api, type Context } from "grammy";
 import type { ShopItem, ShopOrder } from "../../application/use-cases/bot/ShopBotQueries.js";
+import { errorText, isChatUnreachable } from "../../infrastructure/telegram/AdminReach.js";
+import { makeLogger } from "../../shared/logger.js";
+
+const log = makeLogger("tg.commands");
 
 export type Lang = "uk" | "ru" | "en";
 export const botLang = (code?: string | null): Lang => (code === "ru" ? "ru" : code?.startsWith("en") ? "en" : "uk");
@@ -44,21 +48,51 @@ export const ADMIN_COMMANDS: Cmd[] = [
   { command: "register", description: "Підключити групу до сповіщень" },
 ];
 /** Етап 8: лише в особистому чаті адміна (не в групах). */
-export const ADMIN_DM_COMMANDS: Cmd[] = [{ command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" }];
+export const ADMIN_DM_COMMANDS: Cmd[] = [
+  { command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" },
+  { command: "inventory", description: "Інвентаризація: залишки й підрахунок" },
+];
 
 type CommandsApi = Pick<Api, "setMyCommands">;
 
-/** Виставляє меню команд за областями. Повертає кількість викликів (для логів / тестів). */
-export async function syncBotCommands(api: CommandsApi, adminIds: readonly number[]): Promise<number> {
+export type CommandHooks = {
+  /** Адмін ще не натиснув Start у боті («chat not found») — тихо, без помилки старту. */
+  onUnreachable?: (chatId: number, reason: string) => unknown;
+  onReachable?: (chatId: number) => unknown;
+};
+
+/**
+ * Виставляє меню команд за областями. Повертає кількість успішних викликів (для логів / тестів).
+ * Етап 9: кожна область — окремо; помилка однієї (напр. адмін не натиснув Start → «chat not found»)
+ * не зупиняє решту й не валить старт бота.
+ */
+export async function syncBotCommands(api: CommandsApi, adminIds: readonly number[], hooks: CommandHooks = {}): Promise<number> {
   let n = 0;
-  const call = async (...args: Parameters<CommandsApi["setMyCommands"]>) => {
-    await api.setMyCommands(...args);
-    n++;
+  const call = async (...args: Parameters<CommandsApi["setMyCommands"]>): Promise<boolean> => {
+    try {
+      await api.setMyCommands(...args);
+      n++;
+      return true;
+    } catch (e) {
+      const scope = args[1]?.scope;
+      const chatId = scope && scope.type === "chat" ? Number(scope.chat_id) : null;
+      if (chatId !== null && isChatUnreachable(e)) {
+        if (hooks.onUnreachable) await Promise.resolve(hooks.onUnreachable(chatId, errorText(e))).catch(() => undefined);
+        else log.info({ chatId, err: errorText(e) }, "tg.commands.admin_not_started");
+      } else {
+        log.warn({ scope: scope?.type, chatId, err: errorText(e) }, "tg.commands.scope_failed");
+      }
+      return false;
+    }
   };
   await call(CUSTOMER_COMMANDS.uk, { scope: { type: "default" } });
   for (const lang of ["uk", "ru", "en"] as const) await call(CUSTOMER_COMMANDS[lang], { scope: { type: "default" }, language_code: lang });
   await call(ADMIN_COMMANDS, { scope: { type: "all_group_chats" } });
-  for (const id of adminIds) await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS, ...ADMIN_DM_COMMANDS], { scope: { type: "chat", chat_id: id } });
+  for (const id of adminIds) {
+    if (await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS, ...ADMIN_DM_COMMANDS], { scope: { type: "chat", chat_id: id } })) {
+      if (hooks.onReachable) await Promise.resolve(hooks.onReachable(id)).catch(() => undefined);
+    }
+  }
   return n;
 }
 

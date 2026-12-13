@@ -47,7 +47,11 @@ import { ProductService } from "./application/use-cases/admin/ProductService.js"
 import { SettingsService } from "./application/use-cases/admin/SettingsService.js";
 import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
 import { installSendGuard, ObservedMessageStore } from "./infrastructure/telegram/ChatModeGuard.js";
-import { StaffService } from "./application/use-cases/admin/StaffService.js";
+import { StaffService, describeActor } from "./application/use-cases/admin/StaffService.js";
+import { StockService } from "./application/use-cases/warehouse/StockService.js";
+import { InventoryService } from "./application/use-cases/warehouse/InventoryService.js";
+import { AnalyticsService } from "./application/use-cases/analytics/AnalyticsService.js";
+import { AdminReach } from "./infrastructure/telegram/AdminReach.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
 import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
 import { AdsService, type AdsCreds } from "./application/use-cases/marketing/AdsService.js";
@@ -177,9 +181,27 @@ export async function buildContainer() {
     },
   };
 
-  const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX);
-  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config);
-  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier);
+  // Етап 8: адміни (особисті чати, ADMIN_TG_IDS) — «потрібен менеджер», звіти; етап 9 — склад. Групи — ніколи.
+  // Етап 9: адмін ще не натиснув Start у боті → один запис у журнал і підказка в CRM (AdminReach).
+  const adminReach = new AdminReach(prisma);
+  const adminNotifier = new TelegramAdminNotifier(tgApi, () => config.ADMIN_TG_IDS, () => config.PUBLIC_URL, adminReach);
+
+  // ── Етап 9: склад ─────────────────────────────────────────
+  // eslint-disable-next-line prefer-const
+  let staff: StaffService;
+  // eslint-disable-next-line prefer-const
+  let catalogReload: () => Promise<void> = async () => undefined;
+  const actorName = async (actor: string) => describeActor(actor, await staff.names());
+  const stock = new StockService({
+    prisma,
+    alerts: () => (adminNotifier.targets().length ? adminNotifier : null),
+    onChanged: () => catalogReload(),
+    describe: actorName,
+  });
+
+  const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX, stock);
+  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config, stock);
+  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier, stock);
 
   // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
   // Етап 3: товари в базі (CRM → «Товари») — головне джерело каталогу; сайт/файл — запасне.
@@ -191,9 +213,25 @@ export async function buildContainer() {
     db: () => products.catalogItems(),
   });
   products = new ProductService(prisma, () => catalog.load());
+  catalogReload = () => catalog.load();
   const settings = new SettingsService(prisma);
-  const staff = new StaffService(prisma, config.ADMIN_API_TOKEN);
+  staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
   const dashboard = new DashboardService(prisma);
+  const inventory = new InventoryService({
+    prisma,
+    stock,
+    dm: () => adminNotifier,
+    // Група ПОСТАВКИ — лише через Api зі сторожею режимів: чат не в ACTIVE → відмова ще до мережі.
+    sendGroup: async (chatId, text) => {
+      const api = tgApi();
+      if (!api) throw new Error("Telegram-бот не підключений");
+      await api.sendMessage(chatId, text, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    },
+    chatMode: (chatId) => telegramChats.modeOf(chatId),
+    suppliesOption: () => settings.get("inventory.suppliesGroup"),
+    publicUrl: () => config.PUBLIC_URL,
+    describe: actorName,
+  });
 
   /**
    * Перший запуск: порожня таблиця товарів → імпорт із сайту. Ніколи не кидає.
@@ -331,8 +369,6 @@ export async function buildContainer() {
   const threadsClient = new ThreadsClient();
   const threadsLlm = () => (ai().provider ? { client: liveLlm, model: ai().model } : null);
   const threadsEvent = (kind: string, text: string, ok = true) => bus.emitEvent({ node: "threads", kind, text, ok, path: ["threads", "api"] });
-  // Етап 8: адміни (особисті чати, ADMIN_TG_IDS) — «потрібен менеджер» і щотижневий звіт. Групи — ніколи.
-  const adminNotifier = new TelegramAdminNotifier(tgApi, () => config.ADMIN_TG_IDS, () => config.PUBLIC_URL);
   threads = new ThreadsService({
     client: threadsClient,
     redis,
@@ -416,6 +452,8 @@ export async function buildContainer() {
 
   // ── Етап 5: сайт, інтеграції, «Схема» ─────────────────────
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
+  // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
+  const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days) });
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
   const botControl: { state: () => BotState; sync: () => Promise<void> } = {
@@ -583,6 +621,11 @@ export async function buildContainer() {
     threadsAuto,
     threadsLinks,
     adminNotifier,
+    // етап 9
+    adminReach,
+    stock,
+    inventory,
+    analytics,
   } as const;
 }
 

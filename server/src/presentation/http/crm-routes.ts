@@ -6,12 +6,17 @@
  *
  * Ролі: OWNER — усе; MANAGER — замовлення, діалоги, клієнти, товари; VIEWER — лише читання.
  * Налаштування, Telegram-групи та співробітників змінює лише OWNER.
+ *
+ * Етап 9: менеджери входять своїм логіном і паролем (власник створює їх у «Налаштування → Команда»).
+ * Менеджеру — замовлення, діалоги, склад товарів і підтвердження контенту; НЕ доступні: налаштування
+ * (навіть перегляд), інтеграції й ключі, витрати на рекламу, «Аналітика», ціни / створення / приховування
+ * товарів і повторне ввімкнення Threads після «⛔ Зупинити все». Вхід — з лімітом спроб і блокуванням.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { aiState } from "../../infrastructure/ai/provider.js";
 import type { HttpDeps } from "./server.js";
-import { actorOf, StaffError, type Principal } from "../../application/use-cases/admin/StaffService.js";
+import { actorOf, describeActor, StaffError, type Principal } from "../../application/use-cases/admin/StaffService.js";
 import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsService.js";
 import { codFee, shippingCost } from "../../domain/shop-rules.js";
 import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
@@ -19,6 +24,8 @@ import { MARKETING_OWNER_ONLY, registerMarketingRoutes } from "./marketing-route
 import { registerIntegrationRoutes } from "./integration-routes.js";
 import { registerThreadsRoutes, THREADS_OWNER_ONLY } from "./threads-routes.js";
 import { registerLiveCrmRoutes } from "./live-routes.js";
+import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-routes.js";
+import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import type { PrismaClient } from "@prisma/client";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
@@ -100,11 +107,16 @@ const ProductFields = {
   imageUrl: nullableStr(500),
   desc: z.string().trim().max(5000),
 };
+/** Етап 9: лише для PATCH — поріг «мало на складі» і причина зміни залишку (журнал руху). */
+const ProductStockFields = {
+  lowStockThreshold: z.number().int().min(0).max(100_000).nullable(),
+  stockReason: z.string().trim().max(300),
+};
 const ProductCreateSchema = z
   .object({ sku: z.string().trim().min(1).max(80).regex(/^[\w.-]+$/, "лише латиниця, цифри, - _ ."), ...ProductFields })
   .partial({ model: true, volume: true, color: true, category: true, oldPrice: true, inStock: true, stockQty: true, isActive: true, imageUrl: true, desc: true })
   .strict();
-const ProductPatchSchema = z.object(ProductFields).partial().strict();
+const ProductPatchSchema = z.object({ ...ProductFields, ...ProductStockFields }).partial().strict();
 
 function parseId(raw: string): bigint | null {
   return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
@@ -122,8 +134,26 @@ declare module "fastify" {
   }
 }
 
-/** Лише власник: налаштування, Telegram-групи, співробітники, інтеграції (етап 5). */
-const OWNER_ONLY = [/^\/api\/crm\/staff/, /^\/api\/crm\/telegram-chats/, /^\/api\/crm\/telegram\//, /^\/api\/crm\/integrations/];
+/**
+ * Лише власник: налаштування, Telegram-групи, співробітники, інтеграції (етап 5).
+ * Етап 9: також перегляд налаштувань і «Аналітика» (виручка, витрати, ROAS).
+ */
+const OWNER_ONLY = [
+  /^\/api\/crm\/staff/,
+  /^\/api\/crm\/telegram-chats/,
+  /^\/api\/crm\/telegram\//,
+  /^\/api\/crm\/integrations/,
+  /^\/api\/crm\/settings(\/|$)/,
+  /^\/api\/crm\/analytics(\/|$)/,
+];
+/** Етап 9: витрати на рекламу (Meta Ads), створення товарів та імпорт із сайту — лише власник. */
+const STAGE9_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
+  { method: "GET", path: /^\/api\/crm\/marketing\/ads$/ },
+  { method: "POST", path: /^\/api\/crm\/products$/ },
+  { method: "POST", path: /^\/api\/crm\/products\/import-site$/ },
+];
+/** Етап 9: що менеджер може змінити в товарі (лише склад). Ціни, назви, приховування — власник. */
+const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "inStock", "lowStockThreshold", "stockReason"]);
 
 // ── Етап 5: тема й мова CRM — для кожного користувача ──────────
 export const PrefsSchema = z
@@ -177,8 +207,12 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       .strict()
       .safeParse(req.body);
     if (!body.success) return reply.code(400).send({ ok: false, error: "Введіть пароль" });
-    const r = await staff.login(body.data.login, body.data.password);
-    if (!r) return reply.code(401).send({ ok: false, error: "Невірний логін або пароль" });
+    const r = await staff.login(body.data.login, body.data.password, { ip: req.ip, userAgent: String(req.headers["user-agent"] ?? "").slice(0, 300) });
+    if (!r.ok && r.locked) {
+      const min = Math.max(1, Math.ceil(r.retryAfterSec / 60));
+      return reply.code(429).header("retry-after", String(r.retryAfterSec)).send({ ok: false, locked: true, retryAfterSec: r.retryAfterSec, error: `Забагато невдалих спроб. Спробуйте через ${min} хв.` });
+    }
+    if (!r.ok) return reply.code(401).send({ ok: false, error: "Невірний логін або пароль" });
     return { ok: true, token: r.token, user: { ...publicPrincipal(r.user), prefs: await loadPrefs(deps.prisma, r.user) } };
   });
 
@@ -198,7 +232,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const path = req.url.split("?")[0]!;
       const ownerOnly =
         OWNER_ONLY.some((r) => r.test(path)) ||
-        (path === "/api/crm/settings" && req.method !== "GET") ||
+        STAGE9_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
+        WAREHOUSE_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
@@ -206,11 +241,21 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       }
     });
     const actor = (req: FastifyRequest) => actorOf(req.principal!);
+    /** Етап 9: службовий id («crm:olena», «manager:olena») → ім'я для журналу й «Діалогів». */
+    const withNames = async () => {
+      const names = await staff.names().catch(() => new Map<string, string>());
+      return (a: string | null | undefined) => describeActor(a, names);
+    };
+
+    crm.post("/logout", async (req) => ({ ok: true, revoked: await staff.logout(req.principal!) }));
 
     // ── Маркетинг (етап 4) ──────────────────────────────────
     if (deps.marketing) await registerMarketingRoutes(crm, deps.marketing, actor, (req) => req.principal!.name);
     // ── Етап 7: Threads ─────────────────────────────────────
     if (deps.threads) await registerThreadsRoutes(crm, deps.threads, actor, (req) => `manager:${req.principal!.login}`);
+    // ── Етап 9: склад та аналітика ──────────────────────────
+    if (deps.warehouse) await registerWarehouseRoutes(crm, deps.warehouse, actor);
+    if (deps.analytics) await registerAnalyticsRoutes(crm, deps.analytics, actor);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
@@ -247,12 +292,14 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       if (!q.success) return reply.code(400).send({ ok: false, error: "days: 1–365" });
       return { ok: true, ...(await admin.dashboard.sources(q.data.days)) };
     });
-    crm.get("/dashboard", async () => {
+    crm.get("/dashboard", async (req) => {
       const m = deps.marketing;
       const site = deps.stage5?.integration.site;
+      // Етап 9: витрати на рекламу — лише власнику.
+      const owner = req.principal!.role === "OWNER";
       const [base, adsToday, content, funnel, online, siteOrders] = await Promise.all([
         admin.dashboard.overview(),
-        m ? m.ads.today().catch(() => null) : null,
+        m && owner ? m.ads.today().catch(() => null) : null,
         m ? m.content.overview().catch(() => null) : null,
         site ? site.funnel().catch(() => null) : null,
         site ? site.online().catch(() => null) : null,
@@ -347,7 +394,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const id = idOf(req);
       const order = id ? await orders.get(id) : null;
       if (!order) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
-      return { ok: true, order };
+      const name = await withNames();
+      return { ok: true, order: { ...order, events: order.events.map((e) => ({ ...e, actorName: name(e.actor) })) } };
     });
 
     crm.patch("/orders/:id", async (req, reply) => {
@@ -401,7 +449,10 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const conversation = id ? await conversations.get(id) : null;
       if (!conversation || !id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
       if (conversation.unreadCount > 0 && req.principal!.role !== "VIEWER") await conversations.markRead(id);
-      return { ok: true, conversation, aiConfigured: await aiReady() };
+      const name = await withNames();
+      const msgs = (conversation as { messages?: Array<{ author: string }> }).messages;
+      const withAuthors = msgs ? { ...conversation, messages: msgs.map((m) => ({ ...m, authorName: name(m.author) })) } : conversation;
+      return { ok: true, conversation: withAuthors, aiConfigured: await aiReady() };
     });
 
     crm.post("/conversations/:id/messages", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
@@ -467,7 +518,26 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const id = idOf(req);
       const body = ProductPatchSchema.safeParse(req.body);
       if (!body.success) return badRequest(reply, body.error);
-      const product = id ? await admin.products.update(id, body.data) : null;
+      // Етап 9: менеджер змінює лише склад (залишок, «в наявності», поріг); ціни й видимість — власник.
+      if (req.principal!.role !== "OWNER") {
+        const denied = Object.keys(req.body as object).filter((k) => !MANAGER_PRODUCT_FIELDS.has(k));
+        if (denied.length) return reply.code(403).send({ ok: false, error: `Менеджер може змінювати лише залишки (не: ${denied.join(", ")})` });
+      }
+      if (!id || !(await admin.products.get(id))) return reply.code(404).send({ ok: false, error: "Товар не знайдено" });
+      const { stockQty, stockReason, lowStockThreshold, ...rest } = body.data;
+      const stock = deps.warehouse?.stock;
+      try {
+        // Залишок — через склад: рух у журналі з причиною й автором.
+        if (stockQty !== undefined) {
+          if (stock) await stock.setQty(id, stockQty, stockReason || "Зміна залишку в «Товарах»", actor(req));
+          else (rest as Record<string, unknown>).stockQty = stockQty;
+        }
+        if (lowStockThreshold !== undefined && stock) await stock.setThreshold(id, lowStockThreshold);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return reply.code((e as { status?: number }).status ?? 400).send({ ok: false, error: msg });
+      }
+      const product = Object.keys(rest).length ? await admin.products.update(id, rest) : await admin.products.get(id);
       if (!product) return reply.code(404).send({ ok: false, error: "Товар не знайдено" });
       return { ok: true, product };
     });
@@ -631,9 +701,31 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         .strict()
         .safeParse(req.body);
       if (!body.success) return badRequest(reply, body.error);
-      const user = id ? await staff.update(id, body.data) : null;
+      const user = id ? await staff.update(id, body.data, actor(req)) : null;
       if (!user) return reply.code(404).send({ ok: false, error: "Співробітника не знайдено" });
       return { ok: true, user };
+    });
+
+    // Етап 9: сесії співробітника — переглянути, завершити одну чи всі; зняти блокування входу.
+    crm.get("/staff/:id/sessions", async (req, reply) => {
+      const id = idOf(req);
+      if (!id) return reply.code(404).send({ ok: false, error: "Співробітника не знайдено" });
+      return { ok: true, items: await staff.sessions(id) };
+    });
+    crm.post("/staff/:id/sessions/revoke", async (req, reply) => {
+      const id = idOf(req);
+      if (!id) return reply.code(404).send({ ok: false, error: "Співробітника не знайдено" });
+      return { ok: true, revoked: await staff.revokeAll(id, actor(req)) };
+    });
+    crm.delete("/staff/sessions/:sid", async (req, reply) => {
+      const sid = (req.params as { sid: string }).sid;
+      if (!/^[\w-]{8,64}$/.test(sid) || !(await staff.revokeSession(sid, actor(req)))) return reply.code(404).send({ ok: false, error: "Сесію не знайдено" });
+      return { ok: true };
+    });
+    crm.post("/staff/:id/unlock", async (req, reply) => {
+      const id = idOf(req);
+      if (!id || !(await staff.unlock(id))) return reply.code(404).send({ ok: false, error: "Співробітника не знайдено" });
+      return { ok: true };
     });
   }, { prefix: "/api/crm" });
 }
@@ -646,6 +738,10 @@ function crmActionLabel(method: string, path: string): string {
     [/^orders/, "нове замовлення вручну"],
     [/^conversations/, "відповідь у діалозі"],
     [/^products/, "змінено товари"],
+    [/^warehouse\/inventory/, "інвентаризація"],
+    [/^warehouse/, "склад"],
+    [/^analytics/, "аналітика"],
+    [/^logout/, "вихід"],
     [/^marketing/, "маркетинг"],
     [/^threads/, "Threads"],
     [/^integrations/, "інтеграції"],

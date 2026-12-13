@@ -16,6 +16,7 @@ import type { TelegramChatService } from "../../application/use-cases/admin/Tele
 import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import type { ShopBotQueries } from "../../application/use-cases/bot/ShopBotQueries.js";
 import type { ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
+import type { InventoryService } from "../../application/use-cases/warehouse/InventoryService.js";
 import { splitLinkMessage, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
 import { ASK_TEXT, LINK_HELP, capNote, draftMessages, linkHeader } from "./threads-links-view.js";
 import { makeLogger } from "../../shared/logger.js";
@@ -62,6 +63,11 @@ export type Handlers = {
     /** Етап 8: пости Threads за посиланням — лише адміни (ADMIN_TG_IDS) в особистому чаті з ботом. */
     links?: ThreadsLinks | null;
   } | null;
+  /**
+   * Етап 9: інвентаризація — лише адміни в особистому чаті з ботом: /inventory і відповіді «q40-cream 5».
+   * Нічого не надсилає в групи.
+   */
+  inventory?: InventoryService | null;
 };
 
 export function registerHandlers(bot: Bot, deps: Handlers): void {
@@ -272,6 +278,21 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     }
   });
 
+  // ── Етап 9: інвентаризація (лише адміни, лише особистий чат) ──
+  bot.command("inventory", async (ctx) => {
+    if (!adminDm(ctx) || !deps.inventory) {
+      await ctx.reply(T.noAccess(langOf(ctx)));
+      return;
+    }
+    const arg = ctx.match?.toString().trim().toLowerCase() ?? "";
+    try {
+      const text = /^(new|start|нова|почати|відкрити)$/.test(arg) ? await deps.inventory.openFromBot(actorOf(ctx)) : await deps.inventory.statusText();
+      await ctx.reply(text, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    } catch (e) {
+      await ctx.reply(`⚠️ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
+
   bot.command("test", async (ctx) => {
     if (!isStaff(ctx)) {
       await ctx.reply(T.noAccess(langOf(ctx)));
@@ -303,6 +324,15 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
         } catch (e) {
           await ctx.reply(`⚠️ ${e instanceof Error ? e.message : String(e)}`, { reply_parameters: { message_id: ctx.message.message_id } });
         }
+        return;
+      }
+    }
+
+    // Етап 9: адмін в особистому чаті — підрахунок інвентаризації «q40-cream 5» / «готово».
+    if (deps.inventory && adminDm(ctx)) {
+      const reply = await deps.inventory.handleAdminText(ctx.message.text, actorOf(ctx)).catch((e) => `⚠️ ${e instanceof Error ? e.message : String(e)}`);
+      if (reply) {
+        await ctx.reply(reply, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
         return;
       }
     }

@@ -116,7 +116,7 @@ export class ThreadsAutoReply implements ThreadsAutoGate {
         draftId: String(dr.id),
         draftBy: dr.createdBy,
         auto: true,
-      });
+      }, { at: this.now() });
       if (r.ok) {
         await this.d.prisma.replyDraft.update({ where: { id: dr.id }, data: { status: "SENT", approvedBy: "auto", sentId: r.value[0]?.externalId ?? null, error: null } });
         await this.d.prisma.conversation.update({ where: { id: dr.conversationId }, data: { unreadCount: 0, status: "WAITING" } });

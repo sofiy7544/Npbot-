@@ -107,9 +107,9 @@ export class ConversationService {
     }
   }
 
-  async recordOutgoing(conversationId: bigint, author: string, text: string, externalId: string | null, meta: Record<string, unknown> = {}): Promise<Message> {
+  async recordOutgoing(conversationId: bigint, author: string, text: string, externalId: string | null, meta: Record<string, unknown> = {}, at?: Date): Promise<Message> {
     const message = await this.prisma.message.create({
-      data: { conversationId, direction: "OUT", author, text, externalId, meta: meta as Prisma.InputJsonValue },
+      data: { conversationId, direction: "OUT", author, text, externalId, meta: meta as Prisma.InputJsonValue, ...(at ? { createdAt: at } : {}) },
     });
     await this.prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
     return message;
@@ -167,7 +167,14 @@ export class ConversationService {
    * Відправляє текст клієнту в його канал і зберігає. Для Meta перевіряє 24-годинне вікно.
    * Повертає збережені повідомлення (довгий текст ріжеться на кілька).
    */
-  async sendToCustomer(conv: Conversation, author: string, text: string, meta: Record<string, unknown> = {}): Promise<Result<Message[]>> {
+  async sendToCustomer(
+    conv: Conversation,
+    author: string,
+    text: string,
+    meta: Record<string, unknown> = {},
+    /** at — час відправки за годинником виклику (ThreadsAutoReply рахує ліміти за своїм годинником). */
+    opts: { at?: Date } = {},
+  ): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
     // Етап 7: Threads — публічні відповіді. Надсилає лише людина (менеджер у CRM або «Підтвердити»
@@ -202,7 +209,7 @@ export class ConversationService {
         log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.send_failed");
         return saved.length ? ok(saved) : err(r.error);
       }
-      saved.push(await this.recordOutgoing(conv.id, author, part, r.value.externalId, { ...meta, live: this.sender.isLive(conv.channel) }));
+      saved.push(await this.recordOutgoing(conv.id, author, part, r.value.externalId, { ...meta, live: this.sender.isLive(conv.channel) }, opts.at));
     }
     return ok(saved);
   }

@@ -84,6 +84,17 @@ async function main() {
           threadsLive: () => container.threads.connected,
         },
         threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings, auto: container.threadsAuto, links: container.threadsLinks },
+        // Етап 9: склад, інвентаризація, аналітика.
+        warehouse: {
+          stock: container.stock,
+          inventory: container.inventory,
+          reach: container.adminReach,
+          settings: container.settings,
+          chats: container.telegramChats,
+          adminIds: () => cfg.ADMIN_TG_IDS,
+          botUsername: () => container.botControl.state().username || cfg.TG_BOT_USERNAME,
+        },
+        analytics: container.analytics,
         stage5: {
           integration: {
             prisma: container.prisma,
@@ -152,12 +163,18 @@ async function main() {
         content: container.content,
         shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL },
         threads: container.threadsBot,
+        inventory: container.inventory,
       });
       return b;
     },
     () => (cfg.TG_BOT_DISABLED ? "" : cfg.TG_BOT_TOKEN),
     async (b) => {
-      const n = await syncBotCommands(b.bot.api, cfg.ADMIN_TG_IDS);
+      // Етап 9: кожна область команд — окремо; адмін, що ще не натиснув Start («chat not found»),
+      // не зупиняє решту налаштування — лише один запис у журнал і підказка в CRM.
+      const n = await syncBotCommands(b.bot.api, cfg.ADMIN_TG_IDS, {
+        onUnreachable: (id, reason) => void container.adminReach.unreachable(id, reason, "commands"),
+        onReachable: (id) => void container.adminReach.reachable(id),
+      });
       log.info({ scopes: n }, "tg.commands_synced");
     },
   );
@@ -236,6 +253,18 @@ async function main() {
     threadsTimers.push(setInterval(autoReply, 60_000));
   }
 
+  // ── Етап 9: склад — щомісячна інвентаризація (1-го о 10:00 за Києвом, адмінам в особисті) ──
+  let warehouseTimer: NodeJS.Timeout | null = null;
+  if (cfg.WAREHOUSE_TICK_MINUTES > 0) {
+    const tick = () =>
+      void withLock("warehouse-monthly", 300, async () => {
+        const r = await container.inventory.monthlyIfDue();
+        if (r) log.info({ id: String(r.inventory.id), period: r.inventory.period, delivered: r.delivered.filter((x) => x.ok).length }, "inventory.monthly_sent");
+      });
+    warehouseTimer = setInterval(tick, cfg.WAREHOUSE_TICK_MINUTES * 60_000);
+    setTimeout(tick, 45_000).unref();
+  }
+
   log.info("app.ready");
 
   // ── Graceful shutdown ──────────────────────────────────────
@@ -247,6 +276,7 @@ async function main() {
     if (syncTimer) clearInterval(syncTimer);
     if (marketingTimer) clearInterval(marketingTimer);
     for (const t of threadsTimers) clearInterval(t);
+    if (warehouseTimer) clearInterval(warehouseTimer);
     await supervisor.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));

@@ -9,6 +9,7 @@
 import type { PrismaClient, ShipmentStatus, WarehouseType } from "@prisma/client";
 import type { NovaPoshtaClient, CreateTtnInput } from "../../ports/nova-poshta.js";
 import type { OrderNotifier } from "../../ports/notifier.js";
+import type { OrderStockHooks } from "./OrderService.js";
 import type { AppConfig } from "../../../shared/config.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -26,6 +27,8 @@ export class CreateTtnForOrderUseCase {
     private readonly np: NovaPoshtaClient,
     private readonly notifier: OrderNotifier,
     private readonly cfg: AppConfig,
+    /** Етап 9: ТТН створено → товар списується зі складу. */
+    private readonly stock?: OrderStockHooks,
   ) {}
 
   async execute(orderId: bigint, actor: string): Promise<Result<TtnResult>> {
@@ -164,6 +167,7 @@ export class CreateTtnForOrderUseCase {
     });
 
     log.info({ orderId, ttn: t.ttn, codAmount }, "order.ttn_created");
+    if (this.stock) await this.stock.orderStatus(orderId, "SHIPPED", actor);
     const cod = codAmount ? `, наложка ${codAmount} ₴` : "";
     void this.notifier
       .orderUpdate(order, `📦 ТТН <code>${t.ttn}</code> створено${cod}`)

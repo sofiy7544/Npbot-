@@ -80,6 +80,12 @@ export type OrderUpdate = Partial<{
   paymentType: PaymentType;
 }>;
 
+/** Етап 9: що OrderService повідомляє складу (StockService). Обидва методи ніколи не кидають. */
+export interface OrderStockHooks {
+  orderCreated(orderId: bigint, actor: string): Promise<void>;
+  orderStatus(orderId: bigint, status: OrderStatus, actor: string): Promise<void>;
+}
+
 /** Статуси, які менеджер може виставити вручну (решту рухає НП). */
 const MANUAL_STATUSES: readonly OrderStatus[] = ["NEW", "CONFIRMED", "CANCELLED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED"];
 
@@ -88,6 +94,8 @@ export class OrderService {
     private readonly prisma: PrismaClient,
     private readonly notifier: OrderNotifier,
     private readonly numberPrefix: string,
+    /** Етап 9: склад (резерв / списання). Необов'язково — без нього залишки не рухаються. */
+    private readonly stock?: OrderStockHooks,
   ) {}
 
   /** Створює замовлення. Ідемпотентно за externalId: повтор повертає існуюче (created=false). */
@@ -201,6 +209,7 @@ export class OrderService {
       });
 
       log.info({ orderId: order.id, number: order.number, source: order.source, total: order.total }, "order.created");
+      if (this.stock) await this.stock.orderCreated(order.id, actor);
       void this.notifier.orderCreated(order).catch((e) => log.warn({ err: String(e) }, "order.notify_failed"));
       return ok({ order, created: true });
     } catch (e) {
@@ -307,6 +316,7 @@ export class OrderService {
     data.events = { create: events };
 
     const order = await this.prisma.order.update({ where: { id }, data });
+    if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";
       void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}`).catch(() => {});

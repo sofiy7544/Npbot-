@@ -39,7 +39,8 @@ export function productToCatalogItem(p: Product): CatalogItem {
     category: p.category,
     price: p.price,
     // Залишок 0 при обліку залишків = немає в наявності, навіть якщо прапорець не зняли.
-    inStock: p.inStock && (p.stockQty == null || p.stockQty > 0),
+    // Етап 9: рахуємо вільний залишок (мінус резерв під відкриті замовлення).
+    inStock: p.inStock && (p.stockQty == null || p.stockQty - (p.reservedQty ?? 0) > 0),
     status: p.isActive ? "active" : "hidden",
     desc: p.desc,
     oldPrice: p.oldPrice,

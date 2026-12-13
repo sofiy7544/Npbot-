@@ -199,9 +199,11 @@ async function main() {
   const M = (await call("POST", "/api/crm/login", null, { login: "manager4", password: "manager4-pass-123" })).json.token as string;
   const V = (await call("POST", "/api/crm/login", null, { login: "viewer4", password: "viewer4-pass-123" })).json.token as string;
 
-  const adsDemo = await call("GET", "/api/crm/marketing/ads?period=30d", M);
-  assert(adsDemo.status === 200 && adsDemo.json.demo === true && adsDemo.json.campaigns.length === 3, "менеджер бачить рекламу (демо без акаунта)", adsDemo.json);
-  assert((await call("GET", "/api/crm/marketing/ads?period=year", M)).status === 400, "невірний період — 400");
+  // Етап 9: витрати на рекламу — лише власнику.
+  assert((await call("GET", "/api/crm/marketing/ads?period=30d", M)).status === 403, "менеджер НЕ бачить витрати на рекламу (етап 9)");
+  const adsDemo = await call("GET", "/api/crm/marketing/ads?period=30d", OWNER);
+  assert(adsDemo.status === 200 && adsDemo.json.demo === true && adsDemo.json.campaigns.length === 3, "власник бачить рекламу (демо без акаунта)", adsDemo.json);
+  assert((await call("GET", "/api/crm/marketing/ads?period=year", OWNER)).status === 400, "невірний період — 400");
   assert((await call("GET", "/api/crm/marketing/ads")).status === 401, "без входу — 401");
   const mPause = await call("POST", "/api/crm/marketing/ads/campaigns/demo-1/status", M, { status: "PAUSED" });
   assert(mPause.status === 403, "менеджер НЕ може ставити кампанію на паузу — 403", mPause.json);

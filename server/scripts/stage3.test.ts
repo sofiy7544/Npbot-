@@ -120,7 +120,8 @@ async function main() {
   const V = (await call("POST", "/api/crm/login", null, { login: "viewer", password: "viewer-pass-123" })).json.token as string;
   assert((await call("POST", "/api/crm/login", null, { login: "olena", password: "bad-pass-1234" })).status === 401, "невірний пароль менеджера — 401");
 
-  assert((await call("GET", "/api/crm/settings", M)).status === 200, "менеджер бачить налаштування");
+  // Етап 9: менеджеру налаштування не видно зовсім (раніше — лише читання).
+  assert((await call("GET", "/api/crm/settings", M)).status === 403, "менеджер НЕ бачить налаштування (етап 9)");
   assert((await call("PATCH", "/api/crm/settings", M, { "ai.enabled": false })).status === 403, "менеджер НЕ змінює налаштування");
   assert((await call("GET", "/api/crm/staff", M)).status === 403, "менеджер НЕ бачить співробітників");
   assert((await call("GET", "/api/crm/telegram-chats", M)).status === 403, "менеджер НЕ керує Telegram-групами");
@@ -136,8 +137,10 @@ async function main() {
   const list = await call("GET", "/api/crm/products?filter=active", M);
   assert(list.status === 200 && list.json.items.length === count, "менеджер бачить товари");
   const p0 = list.json.items.find((p: { sku: string }) => p.sku === "q40-ash") ?? list.json.items[0];
-  const upd = await call("PATCH", `/api/crm/products/${p0.id}`, M, { price: 1999, oldPrice: 2599 });
-  assert(upd.status === 200 && upd.json.product.price === 1999, "менеджер змінює ціну");
+  // Етап 9: ціни змінює лише власник; менеджер — тільки залишки.
+  assert((await call("PATCH", `/api/crm/products/${p0.id}`, M, { price: 1999 })).status === 403, "менеджер НЕ змінює ціну (етап 9)");
+  const upd = await call("PATCH", `/api/crm/products/${p0.id}`, T, { price: 1999, oldPrice: 2599 });
+  assert(upd.status === 200 && upd.json.product.price === 1999, "власник змінює ціну");
   assert(c.catalog.get(p0.sku)?.price === 1999, "нова ціна одразу в каталозі ІІ");
   const pub = await call("GET", "/api/catalog");
   const pubItem = pub.json.items.find((i: { id: string }) => i.id === p0.sku);
@@ -146,14 +149,17 @@ async function main() {
   assert(c.catalog.get(p0.sku)?.inStock === false, "залишок 0 → «немає в наявності» для ІІ");
   await call("PATCH", `/api/crm/products/${p0.id}`, M, { stockQty: null });
   const hideId = list.json.items.find((p: { sku: string }) => p.sku !== p0.sku).id;
-  const hidden = await call("PATCH", `/api/crm/products/${hideId}`, M, { isActive: false });
+  assert((await call("PATCH", `/api/crm/products/${hideId}`, M, { isActive: false })).status === 403, "менеджер НЕ приховує товари (етап 9)");
+  const hidden = await call("PATCH", `/api/crm/products/${hideId}`, T, { isActive: false });
   assert(!c.catalog.get(hidden.json.product.sku), "прихований товар зникає з каталогу ІІ");
   assert(!(await call("GET", "/api/catalog")).json.items.some((i: { id: string }) => i.id === hidden.json.product.sku), "…і з публічного каталогу");
-  const created = await call("POST", "/api/crm/products", M, { sku: "test-bottle-1", name: "Тестова пляшка", price: 990 });
+  assert((await call("POST", "/api/crm/products", M, { sku: "test-bottle-m", name: "Від менеджера", price: 990 })).status === 403, "менеджер НЕ створює товари (етап 9)");
+  const created = await call("POST", "/api/crm/products", T, { sku: "test-bottle-1", name: "Тестова пляшка", price: 990 });
   assert(created.status === 201 && c.catalog.get("test-bottle-1")?.price === 990, "новий товар доступний ІІ одразу");
-  assert((await call("POST", "/api/crm/products", M, { sku: "test-bottle-1", name: "Дубль", price: 1 })).status === 409, "дубль артикула — 409");
-  assert((await call("POST", "/api/crm/products", M, { sku: "bad sku!", name: "x", price: 1 })).status === 400, "невалідний артикул — 400");
-  const imp = await call("POST", "/api/crm/products/import-site", M);
+  assert((await call("POST", "/api/crm/products", T, { sku: "test-bottle-1", name: "Дубль", price: 1 })).status === 409, "дубль артикула — 409");
+  assert((await call("POST", "/api/crm/products", T, { sku: "bad sku!", name: "x", price: 1 })).status === 400, "невалідний артикул — 400");
+  assert((await call("POST", "/api/crm/products/import-site", M)).status === 403, "менеджер НЕ імпортує з сайту (етап 9)");
+  const imp = await call("POST", "/api/crm/products/import-site", T);
   assert(imp.status === 200 && imp.json.added === 0, "«Нові з сайту» не перезаписує існуючі", imp.json);
   assert((await prisma.product.findUnique({ where: { sku: p0.sku } }))?.price === 1999, "ціна з CRM збереглась після імпорту");
 
@@ -213,7 +219,7 @@ async function main() {
   const st = await call("PATCH", "/api/crm/settings", T, { "ai.enabled": false, "ai.instructions": "Знижка 10% до неділі" });
   assert(st.status === 200 && st.json.settings["ai.enabled"] === false, "власник вимикає ІІ");
   assert((await call("PATCH", "/api/crm/settings", T, { "ai.unknown": 1 })).status === 400, "невідомий ключ налаштувань — 400");
-  const gs = await call("GET", "/api/crm/settings", M);
+  const gs = await call("GET", "/api/crm/settings", T);
   assert(gs.json.integrations.meta.webhookUrl === "https://hub.example.com/webhooks/meta", "адреса вебхука Meta для вставки");
   assert(!JSON.stringify(gs.json).includes(OWNER), "секрети не віддаються в налаштуваннях");
   let agentCalls = 0;

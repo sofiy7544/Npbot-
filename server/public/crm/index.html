@@ -42,6 +42,7 @@
         <button class="tab" data-tab="customers">Клієнти</button>
         <button class="tab" data-tab="products">Товари</button>
         <button class="tab" data-tab="marketing">Маркетинг</button>
+        <button class="tab" data-tab="analytics" data-owner>Аналітика</button>
         <button class="tab" data-tab="schema">Схема</button>
         <button class="tab" data-tab="settings" data-owner>Налаштування</button>
       </nav>
@@ -86,17 +87,25 @@
 
     <!-- Товари -->
     <main id="tab-products" class="panel" hidden>
+      <div class="pills" id="prodSub" style="margin-bottom:10px"></div>
+      <div id="prodCatalog">
       <div class="toolbar">
         <div class="pills" id="productPills"></div>
         <div class="row-inline">
           <input id="productSearch" class="search" type="search" placeholder="Пошук: назва, колір, артикул">
-          <button class="btn btn--sm" id="importSite" data-write title="Додати товари, які є на сайті, але ще не в CRM">⟳ Нові з сайту</button>
-          <button class="btn btn--primary btn--sm" id="newProduct" data-write>+ Товар</button>
+          <button class="btn btn--sm" id="importSite" data-write data-owner title="Додати товари, які є на сайті, але ще не в CRM">⟳ Нові з сайту</button>
+          <button class="btn btn--primary btn--sm" id="newProduct" data-write data-owner>+ Товар</button>
         </div>
       </div>
       <p class="sub" id="productsNote"></p>
       <div id="productsList" class="list"></div>
+      </div>
+      <!-- Етап 9: склад та інвентаризація -->
+      <div id="prodWarehouse" hidden></div>
     </main>
+
+    <!-- Етап 9: аналітика (лише власник) -->
+    <main id="tab-analytics" class="panel panel--plain" hidden></main>
 
     <!-- Маркетинг: реклама, сторінки, автопілот -->
     <main id="tab-marketing" class="panel panel--plain" hidden>

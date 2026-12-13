@@ -6,6 +6,7 @@
 import type { PrismaClient, Shipment, ShipmentStatus } from "@prisma/client";
 import type { NovaPoshtaClient } from "../../ports/nova-poshta.js";
 import type { OrderNotifier } from "../../ports/notifier.js";
+import type { OrderStockHooks } from "./OrderService.js";
 import {
   ACTIVE_SHIPMENT_STATUSES,
   CLOSED_ORDER_STATUSES,
@@ -33,6 +34,8 @@ export class SyncOrderStatusesUseCase {
     private readonly prisma: PrismaClient,
     private readonly np: NovaPoshtaClient,
     private readonly notifier: OrderNotifier,
+    /** Етап 9: «Повернення» від НП повертає товар на склад. */
+    private readonly stock?: OrderStockHooks,
   ) {}
 
   /** Усі активні посилки (по черзі, щоб не впертись у ліміт НП). */
@@ -108,6 +111,7 @@ export class SyncOrderStatusesUseCase {
             },
           },
         });
+        if (this.stock && orderStatus && orderStatus !== order.status) await this.stock.orderStatus(order.id, orderStatus, actor);
         if (next === "RECEIVED" && order.status !== "DELIVERED" && order.customerId) {
           await this.prisma.customer.update({ where: { id: order.customerId }, data: { totalSpent: { increment: order.total } } });
         }

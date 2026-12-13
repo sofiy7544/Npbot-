@@ -192,6 +192,14 @@ const Schema = z.object({
   THREADS_EXPECTED_USERNAME: z.string().default("krismasdeyson"),
   // Як часто перевіряти відповіді під нашими постами (хв). 0 — вимкнено.
   THREADS_POLL_MINUTES: z.coerce.number().int().min(0).max(240).default(15),
+  // ─── Етап 9: логіни менеджерів і склад ──────────────────────
+  // Скільки невдалих спроб входу поспіль (логін співробітника) до блокування і на скільки хвилин.
+  LOGIN_MAX_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
+  LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  // Як часто перевіряти, чи час щомісячної інвентаризації (1-го числа о 10:00 за Києвом). 0 — вимкнено.
+  WAREHOUSE_TICK_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
+  // Ім'я бота для підказки «Натисніть Start у @…» (якщо бот ще не запущений і Telegram не назвав його сам).
+  TG_BOT_USERNAME: z.string().default("StanSmayBot").transform((s) => s.trim().replace(/^@/, "")),
   // Звідки брати каталог (ціни, наявність). Оновлюється щогодини; якщо недоступний —
   // береться локальний файл CATALOG_PATH або docs/catalog-data.json.
   CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json").transform(httpsSite),

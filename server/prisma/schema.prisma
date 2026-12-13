@@ -572,6 +572,8 @@ model Order {
   landing         String?
   /// «Передзвонити»: клієнт залишив лише ім'я й телефон — доставку уточнює менеджер.
   callback        Boolean       @default(false)
+  /// Етап 9: склад. null — замовлення до обліку (залишки не чіпаємо); RESERVED → RELEASED | SHIPPED → RETURNED.
+  stockState      String?
 
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -674,6 +676,11 @@ model Product {
   oldPrice   Int?                                   // закреслена ціна (акція)
   inStock    Boolean  @default(true)
   stockQty   Int?                                   // залишок, якщо ведеться облік; NULL — не ведеться
+  /// Етап 9: зарезервовано під відкриті замовлення (Нові / Підтверджені). Вільно = stockQty − reservedQty.
+  reservedQty       Int       @default(0)
+  /// Етап 9: «мало на складі» — сповіщення адмінам в особисті, коли вільно ≤ поріг. NULL — без сповіщень.
+  lowStockThreshold Int?
+  lowStockAlertedAt DateTime?
   isActive   Boolean  @default(true)                // false — прихований (ІІ не пропонує, в ручне замовлення не додається)
   imageUrl   String?
   desc       String   @default("") @db.Text
@@ -759,8 +766,31 @@ model StaffUser {
   isActive     Boolean   @default(true)
   prefs        Json      @default("{}")             // { theme, lang } — вибір у шапці CRM
   lastLoginAt  DateTime?
+  /// Етап 9: невдалі спроби входу поспіль і блокування після LOGIN_MAX_ATTEMPTS.
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  /// Етап 9: «Завершити всі сесії» — токени, видані раніше, недійсні.
+  sessionsRevokedAt DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+
+  sessions     CrmSession[]
+}
+
+/// Етап 9: сесія співробітника в CRM (токен s2.<id>…). Власник може завершити будь-яку.
+model CrmSession {
+  id         String    @id                          // випадковий id (base64url)
+  staffId    BigInt
+  staff      StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  revokedBy  String?
+
+  @@index([staffId, revokedAt])
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -989,4 +1019,96 @@ model ThreadsLink {
   @@index([shortcode])
   @@index([status, createdAt])
   @@index([usedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// ЕТАП 9: СКЛАД, ІНВЕНТАРИЗАЦІЯ, ЦІНИ КОНКУРЕНТІВ
+// ─────────────────────────────────────────────────────────────────────
+
+/// Рух товару: резерв / зняття резерву / відвантаження / повернення / ручна корекція / інвентаризація.
+model StockMovement {
+  id            BigInt   @id @default(autoincrement())
+  productId     BigInt
+  sku           String
+  /// reserve | release | ship | return | adjust | inventory
+  kind          String
+  /// Зміна фізичного залишку (stockQty): −2 при відвантаженні, +2 при поверненні.
+  qty           Int      @default(0)
+  /// Зміна резерву: +2 при новому замовленні, −2 при скасуванні / відвантаженні.
+  reserved      Int      @default(0)
+  stockAfter    Int?
+  reservedAfter Int      @default(0)
+  orderId       BigInt?
+  inventoryId   BigInt?
+  reason        String?
+  /// crm:<логін> | telegram:<id> | np-sync | site | system:…
+  actor         String
+  /// Ім'я для журналу («Олена»).
+  actorName     String?
+  createdAt     DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([orderId])
+  @@index([kind, createdAt])
+}
+
+/// Інвентаризація: щомісяця 1-го о 10:00 за Києвом (або вручну з CRM / бота).
+model InventoryCount {
+  id          BigInt          @id @default(autoincrement())
+  /// "monthly:2026-12" — захист від повторного щомісячного запиту; null — вручну.
+  key         String?         @unique
+  period      String                                 // YYYY-MM
+  /// OPEN → CLOSED | CANCELLED
+  status      String          @default("OPEN")
+  source      String                                 // monthly | manual
+  /// [{ chatId, kind: "dm"|"group", ok, error? }] — куди надіслано запит.
+  deliveredTo Json            @default("[]")
+  createdBy   String
+  closedAt    DateTime?
+  closedBy    String?
+  /// Підсумок: { counted, matched, plus, minus, diffUnits, diffValue }.
+  report      Json?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  lines       InventoryLine[]
+
+  @@index([status, createdAt])
+}
+
+model InventoryLine {
+  id          BigInt         @id @default(autoincrement())
+  inventoryId BigInt
+  inventory   InventoryCount @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  productId   BigInt
+  sku         String
+  name        String
+  price       Int            @default(0)
+  /// Залишок у системі на момент підрахунку (null — облік не вівся).
+  expected    Int?
+  counted     Int?
+  diff        Int?
+  countedBy   String?
+  countedAt   DateTime?
+
+  @@unique([inventoryId, productId])
+}
+
+/// Ціни конкурентів, які власник вносить вручну (жодного автоматичного збору з чужих сайтів).
+model CompetitorOffer {
+  id         BigInt   @id @default(autoincrement())
+  competitor String
+  url        String
+  price      Int
+  seenAt     DateTime
+  /// Наш артикул, з яким порівнюємо (необов'язково).
+  productSku String?
+  title      String?
+  note       String?
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([productSku])
+  @@index([seenAt])
 }
