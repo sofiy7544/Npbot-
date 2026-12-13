@@ -8,15 +8,16 @@
  *   Порожньо → замовлення не надсилаються (покупець побачить помилку з контактами).
  *
  * SITE_BRAND — назва магазину та контакти в одному місці.
- *   Щоб перейменувати магазин (напр. на «StanSmay»): змініть name тут. Сайт підставить
- *   нову назву в шапку, підвал, заголовки сторінок і тексти. Статичні мета-теги для
- *   соцмереж (<title>, og:*, twitter:*, JSON-LD) у <head> index.html прочитати JS не
- *   можуть — їх змініть пошуком-заміною «stanley_brand_ua» в index.html (лише <head>).
+ *   Сайт підставляє name у шапку, підвал, заголовки сторінок і тексти. Статичні мета-теги
+ *   (<title>, og:*, twitter:*, JSON-LD) у <head> index.html JS не змінює — їх правте там.
+ *   «Stanley» — це бренд товару, який ми перепродаємо, а не назва магазину.
  */
 window.STANLEY_API_BASE = "https://npbot-production.up.railway.app";
 
 window.SITE_BRAND = {
-  name: "stanley_brand_ua",      // назва магазину на сайті
+  name: "StanSmay",              // назва магазину на сайті
   telegramBot: "StanSmayBot",    // Telegram-бот магазину (без @)
   instagram: "stanley_brand_ua", // Instagram (без @)
+  viber: "380671242864",         // Viber (номер без +)
+  phone: "+380 67 124 28 64",    // телефон для дзвінків
 };
