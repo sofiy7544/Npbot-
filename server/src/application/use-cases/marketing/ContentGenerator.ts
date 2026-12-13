@@ -72,6 +72,33 @@ export class ContentGenerator {
     return { text: templateText(input.kind, input.product, input.avoid.length), by: "template" };
   }
 
+  /** Підпис для Threads (≤ 500 символів, розмовний, 0–2 хештеги). */
+  async threadsCaption(input: { product: ProductLite; notes: string }): Promise<{ text: string; by: "ai" | "template" }> {
+    const raw = this.llm();
+    if (raw) {
+      const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
+      try {
+        const p = input.product;
+        const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, p.desc && `Опис: ${p.desc.slice(0, 400)}`]
+          .filter(Boolean)
+          .join("\n");
+        const res = await ai.client.chat({
+          model: ai.model,
+          maxTokens: 2000,
+          effort: "low",
+          json: { name: "threads_post", schema: THREADS_JSON as unknown as Record<string, unknown> },
+          system: [{ text: THREADS_SYSTEM }],
+          messages: [{ role: "user", content: [card, input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`].filter(Boolean).join("\n\n") }],
+        });
+        const text = limitHashtags(ThreadsSchema.parse(JSON.parse(res.text)).text);
+        return { text: clip(text, 480), by: "ai" };
+      } catch (e) {
+        log.warn({ err: e instanceof Error ? e.message : String(e) }, "content.threads_gen_failed_fallback_template");
+      }
+    }
+    return { text: threadsTemplate(input.product), by: "template" };
+  }
+
   private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<ContentText> {
     const p = input.product;
     const card = [
@@ -109,6 +136,42 @@ export class ContentGenerator {
       caption: parsed.caption.trim(),
     };
   }
+}
+
+const THREADS_SYSTEM = `Ти ведеш Threads магазину оригінальних Stanley (stanleybrand.com.ua). Пишеш українською.
+
+Пост для Threads про конкретний товар — у стилі Threads: як людина пише другу, а не реклама.
+- 1–3 короткі речення, до 400 символів. Можна легке питання до читачів, щоб почати розмову.
+- 0–2 хештеги максимум (краще 0–1), без стіни тегів. Максимум 1 емодзі.
+- Ціну можна згадати один раз. Без «купуй зараз», без капслоку.
+- Лише факти з картки товару. Не вигадуй знижок, подарунків, термінів доставки.
+Поверни JSON {text}.`;
+
+const ThreadsSchema = z.object({ text: z.string().min(5).max(1500) });
+const THREADS_JSON = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: { text: { type: "string", description: "Текст поста для Threads, до 400 символів" } },
+} as const;
+
+/** Етап 7: Threads — до 500 символів, розмовно, 0–2 хештеги. */
+export function threadsTemplate(p: ProductLite): string {
+  const sale = p.oldPrice && p.oldPrice > p.price;
+  const what = [p.model || p.name, p.volume, p.color].filter(Boolean).join(", ");
+  return [
+    `${what} — тримає холод цілий день, а кава лишається гарячою до обіду.`,
+    sale ? `Зараз ${p.price} ₴ замість ${p.oldPrice} ₴.` : `${p.price} ₴, доставка Новою Поштою.`,
+    "Який колір обрали б ви? #stanley",
+  ].join(" ");
+}
+
+export function limitHashtags(text: string, max = 2): string {
+  let n = 0;
+  return text
+    .replace(/#[\p{L}\p{N}_]+/gu, (tag) => (++n <= max ? tag : ""))
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
 }
 
 function clip(s: string, max: number): string {

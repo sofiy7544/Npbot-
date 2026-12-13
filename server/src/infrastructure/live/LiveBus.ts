@@ -23,6 +23,7 @@ export const NODES = [
   "ads",
   "autopilot",
   "crm",
+  "threads",
 ] as const;
 export type NodeId = (typeof NODES)[number];
 export const isNode = (s: string): s is NodeId => (NODES as readonly string[]).includes(s);

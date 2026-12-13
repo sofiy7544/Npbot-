@@ -11,6 +11,7 @@ import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
 import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../infrastructure/meta/ContentPublisher.js";
 import type { MediaStore } from "../../../infrastructure/media/ContentRenderer.js";
 import { renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { clipThreads } from "../threads/ThreadsService.js";
 import { addDays, dayNumber, kyivDate, kyivMidnight, kyivTime } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
 
@@ -33,6 +34,15 @@ export interface ContentApprovalNotifier {
 }
 
 export type Slot = { kind: ContentKind; at: Date; key: string };
+
+/** Етап 7: канали публікації — Meta (Instagram, Facebook) + Threads (лише пости). */
+export type ContentChannel = PublishChannel | "THREADS";
+
+/** Публікація в Threads (ThreadsService). connected=false — mock, як і Meta без токена. */
+export type ThreadsPublisherPort = {
+  readonly connected: boolean;
+  publish(v: { text: string; imageUrl?: string | null }): Promise<{ id: string; permalink: string | null }>;
+};
 
 type AutopilotSettings = Pick<
   Settings,
@@ -82,6 +92,8 @@ export type ContentDeps = {
   publicUrl: () => string;
   notifier: ContentApprovalNotifier | null;
   now?: () => Date;
+  /** Етап 7: Threads (null — не налаштовано). */
+  threads?: ThreadsPublisherPort | null;
   /** Подія для живої схеми CRM (етап 5). */
   onEvent?: (type: string, data: Record<string, unknown>) => void;
 };
@@ -150,17 +162,20 @@ export class ContentService {
     status?: "DRAFT" | "SCHEDULED";
     scheduledAt?: Date | null;
     slotKey?: string | null;
-    channels?: PublishChannel[];
+    channels?: ContentChannel[];
   }): Promise<ContentPost> {
     const s = await this.d.settings.all();
     const product = await this.pickProduct({ sku: input.sku });
     const avoid = await this.recentHeadlines();
     const { text, by } = await this.d.generator.generate({ kind: input.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
+    const channels = contentChannels(input.kind, input.channels ?? [...s["autopilot.channels"], ...(s["autopilot.threads"] ? (["THREADS"] as const) : [])]);
+    const threadsCaption = channels.includes("THREADS") ? (await this.d.generator.threadsCaption({ product: lite(product), notes: s["autopilot.notes"] })).text : null;
     const imageFile = await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`);
     const post = await this.d.prisma.contentPost.create({
       data: {
         kind: input.kind,
-        channels: input.channels ?? s["autopilot.channels"],
+        channels,
+        threadsCaption,
         productSku: product.sku,
         headline: text.headline,
         subline: text.subline,
@@ -234,6 +249,7 @@ export class ContentService {
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [] });
     const avoid = [p.headline, ...(await this.recentHeadlines())];
     const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
+    const threadsCaption = p.channels.includes("THREADS") ? (await this.d.generator.threadsCaption({ product: lite(product), notes: s["autopilot.notes"] })).text : null;
     const imageFile = await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`);
     await this.d.media.remove(p.imageFile);
     let post = await this.d.prisma.contentPost.update({
@@ -243,6 +259,7 @@ export class ContentService {
         headline: text.headline,
         subline: text.subline,
         caption: text.caption,
+        threadsCaption,
         imageFile,
         status: "DRAFT",
         error: null,
@@ -256,10 +273,18 @@ export class ContentService {
     return post;
   }
 
-  async update(id: bigint, patch: { caption?: string; scheduledAt?: Date | null; channels?: PublishChannel[] }): Promise<ContentPost> {
+  async update(id: bigint, patch: { caption?: string; threadsCaption?: string | null; scheduledAt?: Date | null; channels?: ContentChannel[] }): Promise<ContentPost> {
     const p = await this.get(id);
     if (p.status === "PUBLISHED" || p.status === "PUBLISHING") throw new ContentError("Публікація вже вийшла — змінити не можна", 409);
-    return this.d.prisma.contentPost.update({ where: { id }, data: patch });
+    const data: Prisma.ContentPostUpdateInput = { ...patch };
+    if (patch.channels) {
+      data.channels = contentChannels(p.kind, patch.channels);
+      if (!data.channels.length) throw new ContentError("Оберіть хоча б один канал (Threads — лише для постів)");
+      // Додали Threads — підпис для нього з основного, якщо ще немає.
+      if (data.channels.includes("THREADS") && !p.threadsCaption && patch.threadsCaption === undefined) data.threadsCaption = clipThreads(p.caption);
+    }
+    if (typeof patch.threadsCaption === "string") data.threadsCaption = clipThreads(patch.threadsCaption);
+    return this.d.prisma.contentPost.update({ where: { id }, data });
   }
 
   async remove(id: bigint): Promise<void> {
@@ -396,15 +421,28 @@ export class ContentService {
       if (!this.d.publisher.isMock && !/^https:\/\//.test(base)) {
         throw new ContentError("Задайте PUBLIC_URL (https-адреса сервера) — Meta забирає картинку за посиланням");
       }
-      const r = await this.d.publisher.publish({
-        kind: post.kind,
-        caption: post.caption,
-        imageUrl: `${base}/media/${post.imageFile}`,
-        channels: post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK"),
-        done,
-      });
-      results = r.results;
-      errors = Object.entries(r.errors).map(([ch, m]) => `${ch === "INSTAGRAM" ? "Instagram" : "Facebook"}: ${m}`);
+      const imageUrl = `${base}/media/${post.imageFile}`;
+      const meta = post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK");
+      if (meta.length) {
+        const r = await this.d.publisher.publish({ kind: post.kind, caption: post.caption, imageUrl, channels: meta, done });
+        results = r.results;
+        errors = Object.entries(r.errors).map(([ch, m]) => `${ch === "INSTAGRAM" ? "Instagram" : "Facebook"}: ${m}`);
+      }
+      // Етап 7: Threads — лише пости; картинка за тим самим публічним посиланням.
+      if (post.kind === "POST" && post.channels.includes("THREADS") && !(done as Record<string, unknown>).THREADS) {
+        const th = this.d.threads;
+        try {
+          if (!th?.connected) {
+            (results as Record<string, PublishedRef>).THREADS = { id: `mock-th-${Date.now().toString(36)}`, permalink: null, mock: true };
+          } else {
+            if (!/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
+            const r = await th.publish({ text: post.threadsCaption || clipThreads(post.caption), imageUrl });
+            (results as Record<string, PublishedRef>).THREADS = { id: r.id, permalink: r.permalink };
+          }
+        } catch (e) {
+          errors.push(`Threads: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     } catch (e) {
       errors = [e instanceof Error ? e.message : String(e)];
     }
@@ -458,6 +496,17 @@ export class ContentService {
     ]);
     return { scheduled, awaiting, failed, publishedToday };
   }
+}
+
+/** Threads — лише для постів (сторіс у Threads немає). Без дублів. */
+export function contentChannels(kind: ContentKind, channels: readonly string[]): ContentChannel[] {
+  const ok: ContentChannel[] = [];
+  for (const c of channels) {
+    if (c !== "INSTAGRAM" && c !== "FACEBOOK" && c !== "THREADS") continue;
+    if (c === "THREADS" && kind !== "POST") continue;
+    if (!ok.includes(c)) ok.push(c);
+  }
+  return ok;
 }
 
 export function lite(p: Product): ProductLite {

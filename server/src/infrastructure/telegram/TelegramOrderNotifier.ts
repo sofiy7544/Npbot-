@@ -32,6 +32,7 @@ const SOURCE_LABEL: Record<string, string> = {
   INSTAGRAM: "Instagram",
   FACEBOOK: "Facebook",
   THREADS: "Threads",
+  TIKTOK: "TikTok",
   MANUAL: "вручну",
 };
 
@@ -46,6 +47,12 @@ const CHANNEL_ICON: Record<string, string> = {
 export function renderNewOrder(o: OrderWithItems): string {
   const lines: string[] = [];
   lines.push(`🛒 <b>Нове замовлення ${esc(o.number)}</b> · ${esc(SOURCE_LABEL[o.source] ?? o.source)}`);
+  const callback = (o as { callback?: boolean }).callback === true;
+  if (callback) lines.push("📞 <b>Передзвонити, уточнити доставку</b>");
+  const utm = (o as { utm?: unknown }).utm as Record<string, string> | null | undefined;
+  const landing = (o as { landing?: string | null }).landing;
+  const via = [utm?.campaign && `кампанія ${utm.campaign}`, utm?.medium, landing].filter(Boolean);
+  if (via.length) lines.push(`🔗 ${esc(via.join(" · "))}`);
   lines.push("");
   for (const it of o.items) {
     const color = it.color ? ` · ${esc(it.color)}` : "";
@@ -55,7 +62,8 @@ export function renderNewOrder(o: OrderWithItems): string {
   if (o.discount) lines.push(`Знижка: −${uah(o.discount)}`);
   if (o.shippingCost) lines.push(`Доставка: ${uah(o.shippingCost)}`);
   if (o.codFee) lines.push(`Комісія наложки: ${uah(o.codFee)}`);
-  lines.push(`<b>Разом: ${uah(o.total)}</b>`);
+  if (callback && !o.items.length) lines.push("Товар — уточнити в розмові");
+  else lines.push(`<b>Разом: ${uah(o.total)}</b>`);
   lines.push(`💳 ${esc(PAYMENT_LABEL[o.paymentType] ?? o.paymentType)}${o.paymentMethod ? ` (${esc(o.paymentMethod)})` : ""}`);
   lines.push("");
   lines.push(`👤 ${esc(o.lastName)} ${esc(o.firstName)}`);
@@ -67,7 +75,8 @@ export function renderNewOrder(o: OrderWithItems): string {
       : o.warehouseNumber
         ? `№${esc(o.warehouseNumber)}${o.warehouseText ? ` — ${esc(o.warehouseText)}` : ""}`
         : esc(o.warehouseText ?? "—");
-  lines.push(`🚚 ${esc(DELIVERY_LABEL[o.deliveryType] ?? o.deliveryType)}: ${esc(o.cityName)}, ${place}`);
+  if (callback) lines.push("🚚 Доставка: уточнить менеджер");
+  else lines.push(`🚚 ${esc(DELIVERY_LABEL[o.deliveryType] ?? o.deliveryType)}: ${esc(o.cityName)}, ${place}`);
   if (o.comment) lines.push(`💬 ${esc(o.comment)}`);
   return lines.join("\n");
 }
@@ -94,7 +103,8 @@ export class TelegramOrderNotifier implements OrderNotifier {
   }
 
   async orderCreated(order: OrderWithItems): Promise<void> {
-    const kb = new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
+    // «Передзвонити»: доставка ще невідома — ТТН створюють після дзвінка (в CRM).
+    const kb = (order as { callback?: boolean }).callback ? new InlineKeyboard() : new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
     if (/^https:\/\//.test(this.crmBase())) kb.url("Відкрити в CRM", `${this.crmBase()}/crm#order-${order.id}`);
     await this.broadcast(await this.targets.orders(), renderNewOrder(order), kb);
   }
@@ -121,7 +131,7 @@ export class TelegramOrderNotifier implements OrderNotifier {
           await api.sendMessage(chatId, text, {
             parse_mode: "HTML",
             link_preview_options: { is_disabled: true },
-            ...(kb ? { reply_markup: kb } : {}),
+            ...(kb && kb.inline_keyboard.some((row) => row.length) ? { reply_markup: kb } : {}),
           });
         } catch (e) {
           log.warn({ chatId, err: String(e) }, "notify.failed");

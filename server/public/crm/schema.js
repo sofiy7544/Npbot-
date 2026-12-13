@@ -19,11 +19,13 @@
     { id: "np", ico: "📦", c: 3, r: 3, cfg: "np" },
     { id: "ads", ico: "📈", c: 4, r: 3, cfg: "ads" },
     { id: "autopilot", ico: "🛸", c: 5, r: 3, cfg: "marketing" },
+    { id: "threads", ico: "🧵", c: 5, r: 2, cfg: "threads" },
   ];
   var EDGES = [
     ["site", "api"], ["instagram", "api"], ["facebook", "api"], ["tgbot", "api"], ["tggroups", "api"],
     ["ai", "api"], ["crm", "api"], ["api", "postgres"], ["api", "redis"], ["api", "np"], ["api", "ads"], ["api", "autopilot"],
     ["autopilot", "instagram"], ["autopilot", "facebook"], ["ads", "facebook"],
+    ["threads", "api"], ["autopilot", "threads"],
   ];
 
   var S = null; // стан змонтованої вкладки
@@ -158,6 +160,8 @@
     if (id === "site" && m.views != null) parts.push("<span>👁 <b>" + m.views + "</b></span><span>🟢 <b>" + (m.online || 0) + "</b></span>");
     if (id === "crm") parts.push("<span>🟢 <b>" + S.online.length + "</b></span>");
     if (id === "autopilot" && m.awaiting != null) parts.push("<span>⏳ <b>" + m.awaiting + "</b></span>");
+    if (id === "threads" && m.followers != null) parts.push("<span>👥 <b>" + m.followers + "</b></span>");
+    if (id === "threads" && m.drafts) parts.push("<span>⏳ <b>" + m.drafts + "</b></span>");
     return parts.join("");
   }
   function renderNode(id) {

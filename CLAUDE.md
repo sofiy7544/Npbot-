@@ -25,6 +25,12 @@ User-facing language is Ukrainian/Russian. Match it in new strings.
 search_catalog, np_find_city, np_find_warehouses, create_order → `OrderService.create()`,
 handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». Stage 3 — market analytics.
 
+**Stage 7**: order attribution (`Order.source/utm/landing/callback`, `site-order.ts` `attribution()`; landing `/go/`
+sends `order.mode: "callback"`). Threads: `infrastructure/threads/ThreadsClient.ts` (graph.threads.com),
+`application/use-cases/threads/` — `ThreadsService` (OAuth, token refresh, publish, replies → drafts; only a
+`manager:` author may send to THREADS — enforced in `ConversationService.sendToCustomer`), `ThreadsObserver` +
+pure `observer-rules.ts` (caps, spacing, skip rules, near-duplicate). Site links are always https (`shared/site-url.ts`).
+
 ---
 
 ## `server/` — the hub

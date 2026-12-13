@@ -40,7 +40,7 @@ export class DashboardService {
 
     const [
       today, week, month,
-      newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs,
+      newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks,
       outcomes, bySource, daily, top, recentOrders, recentDialogs, products,
     ] = await Promise.all([
       this.range(todayStart),
@@ -53,6 +53,7 @@ export class DashboardService {
       this.prisma.shipment.count({ where: { deletedAt: null, status: "ARRIVED", orderId: { not: null } } }),
       this.prisma.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } } }),
       this.prisma.conversation.count({ where: { status: "OPEN" } }),
+      this.prisma.order.count({ where: { callback: true, status: "NEW" } }),
       this.prisma.order.groupBy({
         by: ["status"],
         where: { closedAt: { gte: d30 }, status: { in: ["DELIVERED", "REFUSED", "RETURNED"] } },
@@ -118,7 +119,7 @@ export class DashboardService {
       week,
       month,
       avgCheck30d: month.orders ? Math.round(month.sum / month.orders) : 0,
-      attention: { newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs },
+      attention: { newOrders, confirmedNoTtn, atBranch, unreadDialogs, openDialogs, callbacks },
       outcomes30d: {
         delivered,
         refused: o.REFUSED?.n ?? 0,
@@ -135,5 +136,36 @@ export class DashboardService {
       recentDialogs,
       products: productCounts,
     };
+  }
+
+  /**
+   * Етап 7: замовлення й виручка за джерелами за `days` днів (для «Маркетингу», поруч із витратами
+   * на рекламу). revenue — сума доставлених (викуплених), sum — усіх, крім скасованих.
+   */
+  async sources(days = 30) {
+    const since = new Date(Date.now() - days * DAY);
+    const [all, delivered, callbacks, campaigns] = await Promise.all([
+      this.prisma.order.groupBy({ by: ["source"], where: { createdAt: { gte: since }, status: { not: "CANCELLED" } }, _count: { _all: true }, _sum: { total: true } }),
+      this.prisma.order.groupBy({ by: ["source"], where: { createdAt: { gte: since }, status: "DELIVERED" }, _count: { _all: true }, _sum: { total: true } }),
+      this.prisma.order.groupBy({ by: ["source"], where: { createdAt: { gte: since }, callback: true }, _count: { _all: true } }),
+      this.prisma.$queryRaw<{ source: string; campaign: string; orders: number; sum: number }[]>`
+        SELECT source::text AS source, utm->>'campaign' AS campaign, count(*)::int AS orders, coalesce(sum(total), 0)::int AS sum
+        FROM "Order"
+        WHERE "createdAt" >= ${since} AND status <> 'CANCELLED' AND utm ? 'campaign'
+        GROUP BY 1, 2 ORDER BY orders DESC LIMIT 20`,
+    ]);
+    const dMap = new Map(delivered.map((r) => [r.source, r]));
+    const cMap = new Map(callbacks.map((r) => [r.source, r._count._all]));
+    const rows = all
+      .map((r) => ({
+        source: r.source,
+        orders: r._count._all,
+        sum: r._sum.total ?? 0,
+        delivered: dMap.get(r.source)?._count._all ?? 0,
+        revenue: dMap.get(r.source)?._sum.total ?? 0,
+        callbacks: cMap.get(r.source) ?? 0,
+      }))
+      .sort((a, b) => b.orders - a.orders);
+    return { days, rows, campaigns };
   }
 }

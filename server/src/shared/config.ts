@@ -7,6 +7,7 @@
  */
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
+import { httpsSite } from "./site-url.js";
 
 loadDotenv();
 
@@ -166,7 +167,7 @@ const Schema = z.object({
   // Службові файли сервера (ключ шифрування, якщо SECRETS_KEY порожній).
   DATA_DIR: z.string().default("./data"),
   // Адреса сайту магазину — для картки «Сайт» і посилань у боті.
-  SITE_URL: z.string().default("https://stanleybrand.com.ua"),
+  SITE_URL: z.string().default("https://stanleybrand.com.ua").transform(httpsSite),
 
   // ─── Етап 2: ІІ-асистент продажів ─────────────────────────
   // Ключ Claude API. Порожньо — ІІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
@@ -178,9 +179,22 @@ const Schema = z.object({
   AI_PROVIDER: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(["", "openai", "anthropic"])).default(""),
   OPENAI_API_KEY: z.string().default(""),
   OPENAI_MODEL: z.string().default("gpt-5.5"),
+  // ─── Етап 7: Threads (Meta). Threads App ID/Secret — App Dashboard → App settings → Basic
+  // (можуть відрізнятися від App ID Facebook). Токен зазвичай отримується кнопкою «Підключити Threads» у CRM.
+  THREADS_APP_ID: z.string().default(""),
+  THREADS_APP_SECRET: z.string().default(""),
+  THREADS_TOKEN: z.string().default(""),
+  THREADS_USER_ID: z.string().default(""),
+  THREADS_USERNAME: z.string().default(""),
+  THREADS_TOKEN_ISSUED: z.string().default(""),
+  THREADS_TOKEN_EXPIRES: z.string().default(""),
+  // Очікуваний акаунт Threads (без @). Підключили інший — картка покаже попередження.
+  THREADS_EXPECTED_USERNAME: z.string().default("krismasdeyson"),
+  // Як часто перевіряти відповіді під нашими постами (хв). 0 — вимкнено.
+  THREADS_POLL_MINUTES: z.coerce.number().int().min(0).max(240).default(15),
   // Звідки брати каталог (ціни, наявність). Оновлюється щогодини; якщо недоступний —
   // береться локальний файл CATALOG_PATH або docs/catalog-data.json.
-  CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json"),
+  CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json").transform(httpsSite),
   CATALOG_PATH: z.string().default(""),
   // true → особисті повідомлення боту від клієнтів (не адмінів) обробляє ІІ-асистент.
   TG_CUSTOMER_CHAT: z

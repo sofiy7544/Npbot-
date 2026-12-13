@@ -15,6 +15,7 @@ import type { HandleIncomingMessageUseCase } from "../../application/use-cases/c
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import type { ShopBotQueries } from "../../application/use-cases/bot/ShopBotQueries.js";
+import type { ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
 import { makeLogger } from "../../shared/logger.js";
 import { T, langOf, phoneKeyboard, renderCatalog, renderOrders } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
@@ -48,6 +49,15 @@ export type Handlers = {
   content?: ContentService | null;
   /** Етап 5: клієнтські команди /catalog /order /help і /stats для адмінів. */
   shop?: { queries: ShopBotQueries; siteUrl: () => string } | null;
+  /**
+   * Етап 7: «Threads-спостерігач» — кнопки ✅ / ✏️ / ❌ під чернетками коментарів.
+   * askEdit — ForceReply-повідомлення; editTarget — id коментаря, якщо це відповідь на таке повідомлення.
+   */
+  threads?: {
+    observer: ThreadsObserver;
+    askEdit: (chatId: number, id: bigint) => Promise<void>;
+    editTarget: (chatId: number, replyToMessageId: number) => Promise<bigint | null>;
+  } | null;
 };
 
 export function registerHandlers(bot: Bot, deps: Handlers): void {
@@ -64,6 +74,12 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   /** Клієнт, чиї повідомлення обробляє ІІ-асистент (TG_CUSTOMER_CHAT=true). */
   const isCustomer = (ctx: Context): boolean => !!deps.customerChat && isShopper(ctx);
   const site = () => (deps.shop?.siteUrl() || "https://stanleybrand.com.ua").replace(/\/+$/, "");
+  /** Підтверджувати публікації: адмін або будь-хто в групі з увімкненим «Контент». */
+  const canApproveContent = async (ctx: Context): Promise<boolean> => {
+    if (ctx.from && deps.adminIds.includes(ctx.from.id)) return true;
+    const chatId = ctx.chat?.id;
+    return chatId !== undefined && ((await deps.chats?.content().catch(() => [] as number[])) ?? []).includes(chatId);
+  };
 
   // ── Commands ──────────────────────────────────────────────
   bot.command("start", async (ctx) => {
@@ -178,6 +194,26 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   // ── Main: incoming text → parse → preview ─────────────────
   bot.on("message:text", async (ctx) => {
     if (ctx.message.text.startsWith("/")) return;          // commands handled above
+
+    // Етап 7: ✏️ — новий текст коментаря Threads у відповідь на прохання бота.
+    const replyTo = ctx.message.reply_to_message;
+    if (deps.threads && replyTo && replyTo.from?.id === ctx.me.id) {
+      const target = await deps.threads.editTarget(ctx.chat.id, replyTo.message_id).catch(() => null);
+      if (target !== null) {
+        if (!(await canApproveContent(ctx))) return;
+        const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || String(ctx.from.id);
+        try {
+          await deps.threads.observer.edit(target, ctx.message.text, `telegram:${ctx.from.id}:${name}`);
+          const c = await deps.threads.observer.approve(target, `telegram:${ctx.from.id}:${name}`);
+          await ctx.reply(`✅ Текст змінено й підтверджено — коментар вийде з урахуванням лімітів.
+
+${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
+        } catch (e) {
+          await ctx.reply(`⚠️ ${e instanceof Error ? e.message : String(e)}`, { reply_parameters: { message_id: ctx.message.message_id } });
+        }
+        return;
+      }
+    }
 
     // Клієнт пише боту в особисті → ІІ-асистент / менеджер у CRM «Діалоги».
     if (isCustomer(ctx) && deps.customerChat) {
@@ -356,6 +392,31 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     const r = await deps.content.handleTelegramAction(action, id, `telegram:${ctx.from.id}:${name}`);
     await ctx.answerCallbackQuery({ text: r.text.slice(0, 190) }).catch(() => {});
     log.info({ action, id: String(id), by: ctx.from.id }, "content.tg_action");
+  });
+
+  // ── Threads-спостерігач: ✅ / ✏️ / ❌ ───────────────────────
+  bot.callbackQuery(/^thc_(ok|edit|skip):(\d+)$/, async (ctx) => {
+    if (!deps.threads) {
+      await ctx.answerCallbackQuery({ text: "Threads-спостерігач вимкнений на сервері", show_alert: true });
+      return;
+    }
+    if (!(await canApproveContent(ctx))) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу до публікацій", show_alert: true });
+      return;
+    }
+    const action = ctx.match[1] as "ok" | "edit" | "skip";
+    const id = BigInt(ctx.match[2]!);
+    if (action === "edit") {
+      const chatId = ctx.chat?.id;
+      if (chatId === undefined) return;
+      await deps.threads.askEdit(chatId, id).catch((e) => log.warn({ err: String(e) }, "threads.ask_edit_failed"));
+      await ctx.answerCallbackQuery({ text: "Надішліть новий текст у відповідь на повідомлення бота" }).catch(() => {});
+      return;
+    }
+    const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || String(ctx.from.id);
+    const text = await deps.threads.observer.handleTelegramAction(action, id, `telegram:${ctx.from.id}:${name}`);
+    await ctx.answerCallbackQuery({ text: text.slice(0, 190) }).catch(() => {});
+    log.info({ action, id: String(id), by: ctx.from.id }, "threads.tg_action");
   });
 
   bot.on("callback_query:data", async (ctx) => {

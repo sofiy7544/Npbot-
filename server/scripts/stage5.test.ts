@@ -319,7 +319,7 @@ async function main() {
 
   await c.runtime.set({ NP_API_KEY: NP_DB, ANTHROPIC_API_KEY: "sk-ant-test-0000000000000000000000000000-secretTAIL", META_APP_SECRET: "f".repeat(28) + "c3d4" }, "test");
   const cards = await call("GET", "/api/crm/integrations", OWNER);
-  assert(cards.status === 200 && Array.isArray(cards.json.cards) && cards.json.cards.length === 8, "8 карток інтеграцій", cards.json.cards?.map((x: { id: string }) => x.id));
+  assert(cards.status === 200 && Array.isArray(cards.json.cards) && cards.json.cards.length === 9 && cards.json.cards.some((x: { id: string }) => x.id === "threads"), "9 карток інтеграцій (етап 7: + Threads)", cards.json.cards?.map((x: { id: string }) => x.id));
   assert(!cards.body.includes(NP_DB) && !cards.body.includes("secretTAIL") && !cards.body.includes("f".repeat(28)), "у браузер не потрапляє жоден секрет");
   assert(cards.body.includes("••••a1b2") && cards.body.includes("••••c3d4"), "видно лише хвости ••••a1b2");
   assert(cards.json.secrets.keySource === "env" && cards.json.secrets.keyId === c.secretBox.keyId, "ключ шифрування зі змінної SECRETS_KEY");

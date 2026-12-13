@@ -17,6 +17,7 @@ import { codFee, shippingCost } from "../../domain/shop-rules.js";
 import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
 import { MARKETING_OWNER_ONLY, registerMarketingRoutes } from "./marketing-routes.js";
 import { registerIntegrationRoutes } from "./integration-routes.js";
+import { registerThreadsRoutes, THREADS_OWNER_ONLY } from "./threads-routes.js";
 import { registerLiveCrmRoutes } from "./live-routes.js";
 import type { PrismaClient } from "@prisma/client";
 
@@ -198,7 +199,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const ownerOnly =
         OWNER_ONLY.some((r) => r.test(path)) ||
         (path === "/api/crm/settings" && req.method !== "GET") ||
-        MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
+        MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
+        THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
@@ -207,6 +209,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
 
     // ── Маркетинг (етап 4) ──────────────────────────────────
     if (deps.marketing) await registerMarketingRoutes(crm, deps.marketing, actor, (req) => req.principal!.name);
+    // ── Етап 7: Threads ─────────────────────────────────────
+    if (deps.threads) await registerThreadsRoutes(crm, deps.threads, actor, (req) => `manager:${req.principal!.login}`);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
@@ -237,6 +241,12 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
 
     // ── Огляд ───────────────────────────────────────────────
     crm.get("/stats", async () => ({ ok: true, ...(await orders.stats()) }));
+    // Етап 7: замовлення й виручка за джерелами (utm_source) — «Маркетинг», поруч із витратами на рекламу.
+    crm.get("/marketing/sources", async (req, reply) => {
+      const q = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ ok: false, error: "days: 1–365" });
+      return { ok: true, ...(await admin.dashboard.sources(q.data.days)) };
+    });
     crm.get("/dashboard", async () => {
       const m = deps.marketing;
       const site = deps.stage5?.integration.site;
@@ -261,6 +271,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const q = z
         .object({
           status: OrderStatusEnum.optional(),
+          source: z.enum(["SITE", "TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS", "TIKTOK", "MANUAL"]).optional(),
+          callback: z.enum(["1", "0", "true", "false"]).transform((v) => v === "1" || v === "true").optional(),
           q: z.string().trim().max(100).optional(),
           page: z.coerce.number().int().min(1).optional(),
           pageSize: z.coerce.number().int().min(1).max(200).optional(),
@@ -635,6 +647,7 @@ function crmActionLabel(method: string, path: string): string {
     [/^conversations/, "відповідь у діалозі"],
     [/^products/, "змінено товари"],
     [/^marketing/, "маркетинг"],
+    [/^threads/, "Threads"],
     [/^integrations/, "інтеграції"],
     [/^settings/, "налаштування"],
     [/^staff/, "співробітники"],

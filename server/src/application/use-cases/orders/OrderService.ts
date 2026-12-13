@@ -54,6 +54,11 @@ export type OrderInput = {
   comment?: string | null;
   lang?: string | null;
   raw?: unknown;
+  /** Етап 7: сирі utm ({ source, medium, campaign }) і шлях сторінки ("/go/"). */
+  utm?: Record<string, string> | null;
+  landing?: string | null;
+  /** «Передзвонити»: лише ім'я й телефон, доставку уточнює менеджер. Може бути без товарів. */
+  callback?: boolean;
 };
 
 export type OrderUpdate = Partial<{
@@ -87,7 +92,7 @@ export class OrderService {
 
   /** Створює замовлення. Ідемпотентно за externalId: повтор повертає існуюче (created=false). */
   async create(input: OrderInput, actor: string): Promise<Result<{ order: OrderWithItems; created: boolean }>> {
-    if (!input.items.length) return err(new AppError("validation.missing_field", "Замовлення без товарів", { field: "items" }));
+    if (!input.items.length && !input.callback) return err(new AppError("validation.missing_field", "Замовлення без товарів", { field: "items" }));
 
     if (input.externalId) {
       const existing = await this.prisma.order.findUnique({ where: { externalId: input.externalId }, include: { items: true } });
@@ -107,6 +112,15 @@ export class OrderService {
       warnings.push({ kind: "total_mismatch", declared: input.declaredTotal, computed: total });
     }
     if (input.items.some((it) => !it.unitPrice)) warnings.push({ kind: "item_without_price" });
+    // Етап 7: артикул, якого немає в «Товарах» (напр. stanley-quencher-30 з лендингу) — приймаємо, але позначаємо.
+    const skus = [...new Set(input.items.map((it) => it.sku))];
+    if (skus.length) {
+      const known = new Set(
+        (await this.prisma.product.findMany({ where: { sku: { in: skus } }, select: { sku: true } }).catch(() => skus.map((sku) => ({ sku })))).map((p) => p.sku),
+      );
+      const unknown = skus.filter((s) => !known.has(s));
+      if (unknown.length) warnings.push({ kind: "unknown_product", skus: unknown });
+    }
 
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -157,6 +171,9 @@ export class OrderService {
             total,
             comment: input.comment ?? null,
             lang: input.lang ?? null,
+            utm: input.utm ? (input.utm as Prisma.InputJsonValue) : undefined,
+            landing: input.landing ?? null,
+            callback: input.callback ?? false,
             rawPayload: (input.raw ?? {}) as Prisma.InputJsonValue,
             items: {
               create: input.items.map((it) => ({
@@ -170,7 +187,7 @@ export class OrderService {
             },
             events: {
               create: [
-                { type: "created", actor, payload: { source: input.source } },
+                { type: "created", actor, payload: { source: input.source, ...(input.utm ? { utm: input.utm } : {}), ...(input.landing ? { landing: input.landing } : {}), ...(input.callback ? { callback: true } : {}) } },
                 ...warnings.map((w) => ({ type: "warning", actor: "system", payload: w as Prisma.InputJsonValue })),
               ],
             },
@@ -197,12 +214,14 @@ export class OrderService {
     }
   }
 
-  async list(opts: { status?: OrderStatus; q?: string; page?: number; pageSize?: number }) {
+  async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; q?: string; page?: number; pageSize?: number }) {
     const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
     const page = Math.max(opts.page ?? 1, 1);
     const q = opts.q?.trim();
     const where: Prisma.OrderWhereInput = {
       ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.source ? { source: opts.source } : {}),
+      ...(opts.callback !== undefined ? { callback: opts.callback } : {}),
       ...(q
         ? {
             OR: [
@@ -303,7 +322,8 @@ export class OrderService {
       this.prisma.order.aggregate({ where: { status: "DELIVERED", closedAt: { gte: since } }, _sum: { total: true } }),
     ]);
     const counts = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
-    return { byStatus: counts, ordersLast30d: last30, deliveredRevenueLast30d: revenue30._sum.total ?? 0 };
+    const callbacks = await this.prisma.order.count({ where: { callback: true, status: "NEW" } });
+    return { callbacksOpen: callbacks, byStatus: counts, ordersLast30d: last30, deliveredRevenueLast30d: revenue30._sum.total ?? 0 };
   }
 
   customers(opts: { q?: string; take?: number }) {

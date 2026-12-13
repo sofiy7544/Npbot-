@@ -489,6 +489,7 @@ enum OrderSource {
   FACEBOOK
   THREADS
   MANUAL      // менеджер створив вручну в CRM
+  TIKTOK      // етап 7: utm_source=tiktok
 }
 
 enum DeliveryType {
@@ -566,6 +567,12 @@ model Order {
   lang            String?
   rawPayload      Json          @default("{}")
 
+  // Етап 7: звідки прийшов покупець. utm — сирі utm_source/utm_medium/utm_campaign; landing — шлях сторінки ("/go/").
+  utm             Json?
+  landing         String?
+  /// «Передзвонити»: клієнт залишив лише ім'я й телефон — доставку уточнює менеджер.
+  callback        Boolean       @default(false)
+
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   confirmedAt     DateTime?
@@ -580,6 +587,8 @@ model Order {
   @@index([customerId])
   @@index([phone])
   @@index([createdAt(sort: Desc)])
+  @@index([source, createdAt])
+  @@index([callback, createdAt])
 }
 
 model OrderItem {
@@ -626,6 +635,7 @@ model Conversation {
 
   messages         Message[]
   orders           Order[]
+  drafts           ReplyDraft[]
 
   @@unique([channel, externalThreadId])
   @@index([status, lastMessageAt(sort: Desc)])
@@ -780,6 +790,8 @@ model ContentPost {
   headline      String        @default("")
   subline       String        @default("")
   caption       String        @db.Text
+  /// Етап 7: підпис для Threads (≤500 символів, розмовний, 0–2 хештеги). null — Threads не обрано.
+  threadsCaption String?      @db.Text
   imageFile     String?                                // файл у MEDIA_DIR (публічно: /media/<файл>)
   status        ContentStatus @default(DRAFT)
   slotKey       String?       @unique                  // слот автопілота, напр. STORY:2026-12-13T10:45 — без дублів
@@ -820,4 +832,110 @@ model IntegrationSecret {
   keyId     String                                     // відбиток ключа шифрування — щоб помітити зміну ключа
   updatedBy String?
   updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// ЕТАП 7: THREADS (відповіді під нашими постами + «Threads-спостерігач»)
+// ─────────────────────────────────────────────────────────────────────
+
+/// Чернетка публічної відповіді (Threads): ІІ лише пропонує текст, надсилає менеджер («Підтвердити»).
+model ReplyDraft {
+  id             BigInt       @id @default(autoincrement())
+  conversationId BigInt
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// id коментаря в Threads, на який відповідаємо (reply_to_id).
+  replyToId      String
+  text           String       @db.Text
+  /// PENDING — чекає менеджера; SENT — надіслано; REJECTED — відхилено; FAILED — Threads не прийняв.
+  status         String       @default("PENDING")
+  createdBy      String                                  // ai | template
+  approvedBy     String?
+  sentId         String?
+  error          String?      @db.Text
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([conversationId, status])
+  @@index([status, createdAt])
+}
+
+/// Чужі пости й відповіді, знайдені пошуком Threads (keyword_search). Текст — лише фрагмент, який віддає API.
+model ThreadsObserved {
+  id         BigInt    @id @default(autoincrement())
+  mediaId    String    @unique
+  /// POST — пост; REPLY — відповідь під постом.
+  kind       String    @default("POST")
+  rootId     String?
+  parentId   String?
+  username   String?
+  text       String    @default("") @db.Text
+  permalink  String?
+  postedAt   DateTime?
+  topic      String?
+  /// Місце у видачі TOP (1 — найпопулярніше). Threads не віддає лайки чужих постів — це замінник.
+  rank       Int?
+  hasReplies Boolean   @default(false)
+  likes      Int?
+  replies    Int?
+  /// Хто може відповідати (reply_audience), якщо API віддав.
+  audience   String?
+  /// NEW → SKIPPED | DRAFTED | COMMENTED | SEEN
+  status     String    @default("NEW")
+  skipReason String?
+  analyzedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([rootId])
+  @@index([kind, analyzedAt])
+}
+
+/// «Пам'ять Threads»: чому відповідь спрацювала (гумор, емпатія, порада…). Власник може вимкнути чи змінити.
+model ThreadsInsight {
+  id        BigInt   @id @default(autoincrement())
+  pattern   String
+  why       String   @db.Text
+  /// Короткий переказ прикладу (не повний чужий текст).
+  example   String   @default("")
+  tags      String[]
+  score     Float    @default(1)
+  uses      Int      @default(0)
+  sources   Int      @default(1)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, score])
+}
+
+/// Наш коментар під чужим постом: чернетка → підтвердження → публікація → лайки/відповіді (для навчання).
+model ThreadsComment {
+  id             BigInt    @id @default(autoincrement())
+  observedId     BigInt?
+  targetId       String                                 // id поста, під яким коментуємо (reply_to_id)
+  rootId         String                                 // id кореневого поста треду
+  targetUsername String
+  targetText     String    @default("") @db.Text
+  targetLink     String?
+  lang           String?
+  text           String    @db.Text
+  /// DRAFT → APPROVED → PUBLISHED; REJECTED; FAILED
+  status         String    @default("DRAFT")
+  insightIds     String[]
+  createdBy      String                                 // ai | manager:<login>
+  approvedBy     String?
+  mediaId        String?
+  permalink      String?
+  likes          Int       @default(0)
+  replies        Int       @default(0)
+  metricsAt      DateTime?
+  publishedAt    DateTime?
+  error          String?   @db.Text
+  tgMessages     Json      @default("[]")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([targetUsername, publishedAt])
+  @@index([rootId])
 }

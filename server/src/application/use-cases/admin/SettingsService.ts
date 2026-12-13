@@ -4,6 +4,7 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
+import { DEFAULT_TOPICS } from "../threads/observer-rules.js";
 
 export const SETTINGS_SCHEMA = {
   /** Глобальний вимикач ІІ-асистента (усі діалоги переходять до менеджера). */
@@ -28,6 +29,21 @@ export const SETTINGS_SCHEMA = {
   "autopilot.notes": z.string().max(2000),
   /** Які товари рекламувати (артикули). Порожньо — автоматично: акції й хіти з наявних. */
   "autopilot.skus": z.array(z.string().max(80)).max(200),
+  /** Етап 7: публікувати пости автопілота також у Threads (лише пости, Threads не має сторіс). */
+  "autopilot.threads": z.boolean(),
+
+  // ── Етап 7: «Threads-спостерігач» (CRM → «Маркетинг» → «Threads») ──
+  /** Головний вимикач (kill switch): false — нічого не шукає, не пише й не публікує. */
+  "threadsObs.enabled": z.boolean(),
+  /** approve — кожен коментар підтверджує людина (CRM або ✅ у Telegram); auto — публікує сам у межах лімітів. */
+  "threadsObs.mode": z.enum(["approve", "auto"]),
+  "threadsObs.topics": z.array(z.string().trim().min(2).max(60)).max(60),
+  /** Не більше стількох коментарів на день (абсолютна стеля — 50). */
+  "threadsObs.dailyCap": z.number().int().min(1).max(50),
+  /** Як часто шукати нові пости (хв). */
+  "threadsObs.everyMin": z.number().int().min(15).max(240),
+  /** Акаунти конкурентів (без @) — їхні пости пропускаються. */
+  "threadsObs.competitors": z.array(z.string().trim().max(60)).max(100),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -46,6 +62,13 @@ export const SETTINGS_DEFAULTS: Settings = {
   "autopilot.channels": ["INSTAGRAM", "FACEBOOK"],
   "autopilot.notes": "",
   "autopilot.skus": [],
+  "autopilot.threads": false,
+  "threadsObs.enabled": false,
+  "threadsObs.mode": "approve",
+  "threadsObs.topics": [...DEFAULT_TOPICS],
+  "threadsObs.dailyCap": 20,
+  "threadsObs.everyMin": 30,
+  "threadsObs.competitors": [],
 };
 
 export const SettingsPatchSchema = z

@@ -9,6 +9,8 @@
  *   - NP status sync every STATUS_SYNC_MINUTES
  *   - Маркетинг (етап 4): автопілот сторіс/постів і знімок витрат на рекламу — кожні MARKETING_TICK_MINUTES,
  *     у цьому ж процесі (Railway запускає один сервіс), з Redis-замком від подвійного запуску.
+ *   - Threads (етап 7): коментарі під нашими постами (THREADS_POLL_MINUTES), подовження токена,
+ *     «Threads-спостерігач» (пошук, чернетки, публікація з лімітами) і навчання — теж із замками.
  *
  * Separate process (optional): `npm run worker` — BullMQ jobs (draft sweeper, weekly NP warehouse sync).
  */
@@ -78,7 +80,9 @@ async function main() {
           media: container.media,
           publishLive: () => Boolean(cfg.META_PAGE_ACCESS_TOKEN),
           aiLive: () => Boolean(container.ai().provider),
+          threadsLive: () => container.threads.connected,
         },
+        threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings },
         stage5: {
           integration: {
             prisma: container.prisma,
@@ -88,6 +92,7 @@ async function main() {
             site: container.site,
             bus: container.bus,
             graph: container.graph,
+            threads: container.threads,
           },
           live: { bus: container.bus, status: container.liveStatus },
           tokens: new LiveTokens(),
@@ -145,6 +150,7 @@ async function main() {
         chats: container.telegramChats,
         content: container.content,
         shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL },
+        threads: container.threadsBot,
       });
       return b;
     },
@@ -194,6 +200,33 @@ async function main() {
     setTimeout(() => void tick().catch(() => undefined), 30_000);
   }
 
+  // ── Етап 7: Threads ───────────────────────────────────────
+  // Коментарі під нашими постами — кожні THREADS_POLL_MINUTES; токен — перевірка подовження раз на 6 год;
+  // «спостерігач» — кожні 5 хв (пошук раз на threadsObs.everyMin, публікація з лімітами), навчання — щогодини.
+  const threadsTimers: NodeJS.Timeout[] = [];
+  const withLock = async (name: string, ttl: number, fn: () => Promise<unknown>) => {
+    const locked = await container.redis.set(`lock:${name}`, String(process.pid), "EX", ttl, "NX").catch(() => null);
+    if (!locked) return;
+    try {
+      await fn();
+    } catch (e) {
+      log.warn({ err: String(e), job: name }, "threads.job_failed");
+    } finally {
+      await container.redis.del(`lock:${name}`).catch(() => 0);
+    }
+  };
+  if (cfg.THREADS_POLL_MINUTES > 0) {
+    const poll = () => void withLock("threads-replies", 600, () => container.threads.pollReplies());
+    threadsTimers.push(setInterval(poll, cfg.THREADS_POLL_MINUTES * 60_000));
+    const refresh = () => void withLock("threads-refresh", 300, () => container.threads.refreshIfDue());
+    threadsTimers.push(setInterval(refresh, 6 * 3_600_000));
+    setTimeout(refresh, 60_000).unref();
+    const observe = () => void withLock("threads-observer", 290, () => container.threadsObserver.tick());
+    threadsTimers.push(setInterval(observe, 5 * 60_000));
+    const learn = () => void withLock("threads-learn", 1800, () => container.threadsObserver.hourly());
+    threadsTimers.push(setInterval(learn, 60 * 60_000));
+  }
+
   log.info("app.ready");
 
   // ── Graceful shutdown ──────────────────────────────────────
@@ -204,6 +237,7 @@ async function main() {
     log.info({ signal }, "app.shutdown.start");
     if (syncTimer) clearInterval(syncTimer);
     if (marketingTimer) clearInterval(marketingTimer);
+    for (const t of threadsTimers) clearInterval(t);
     await supervisor.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));

@@ -9,6 +9,8 @@ export type ChannelTarget = {
   channel: Channel;
   /** PSID (Messenger), IGSID (Instagram), chat id (Telegram). */
   externalThreadId: string;
+  /** Threads: id коментаря, на який відповідаємо (reply_to_id). */
+  replyTo?: string | null;
 };
 
 export interface ChannelSender {

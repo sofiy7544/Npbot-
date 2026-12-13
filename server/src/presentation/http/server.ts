@@ -31,7 +31,7 @@ import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
 import type { OrderService } from "../../application/use-cases/orders/OrderService.js";
 import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import type { SyncOrderStatusesUseCase } from "../../application/use-cases/orders/SyncOrderStatusesUseCase.js";
-import { OrderBodySchema, siteOrderToInput } from "./site-order.js";
+import { isCallbackOrder, OrderBodySchema, siteOrderToInput } from "./site-order.js";
 import { registerCrmRoutes } from "./crm-routes.js";
 import { registerMetaWebhook } from "./meta-routes.js";
 import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
@@ -43,6 +43,7 @@ import type { DashboardService } from "../../application/use-cases/admin/Dashboa
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { Catalog, CatalogItem } from "../../infrastructure/catalog/Catalog.js";
 import type { MarketingDeps } from "./marketing-routes.js";
+import type { ThreadsDepsHttp } from "./threads-routes.js";
 import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
 import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
@@ -78,6 +79,8 @@ export type HttpDeps = {
   marketing?: MarketingDeps & { media: MediaStore };
   /** Етап 5: інтеграції з CRM, «Схема» в реальному часі, сайт (каталог, аналітика). */
   stage5?: { integration: IntegrationDeps; live: LiveDeps; tokens: LiveTokens };
+  /** Етап 7: Threads (статистика, спостерігач, чернетки відповідей). */
+  threads?: ThreadsDepsHttp;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -175,9 +178,11 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       log.warn({ actor }, "order.honeypot");
       return { code: 200, body: { ok: true } }; // бот — мовчки ігноруємо
     }
+    // Етап 7: order.mode / shipping.method = "callback" — «Передзвонити» (лендинг /go/).
+    const isCallback = isCallbackOrder(parsed.data.order);
     const r = await deps.orders.create(siteOrderToInput(parsed.data), actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
-    return { code: r.value.created ? 201 : 200, body: { ok: true, number: r.value.order.number, duplicate: !r.value.created } };
+    return { code: r.value.created ? 201 : 200, body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}) } };
   };
 
   app.post("/api/orders", orderRoute, async (req, reply) => {

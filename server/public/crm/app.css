@@ -117,6 +117,8 @@ a { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
 .box { background: var(--card); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
 .box h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.box--warn { background: var(--warn-bg); color: var(--warn-ink); }
+#callbackFilter.is-active { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
 .kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-word; }
@@ -418,3 +420,16 @@ textarea.cp__cap { resize: vertical; }
 .obs__item { border-top: 1px solid var(--line); padding: 8px 0; }
 .obs__meta { font-size: 12px; color: var(--muted); }
 .obs__text { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+
+/* Етап 7: Threads */
+.tcs, .mems { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.tc { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.tc__head { display: flex; justify-content: space-between; align-items: center; }
+.tc__target { border-left: 3px solid var(--line, #ddd); padding-left: 8px; }
+.tc__target p { margin: 4px 0 0; white-space: pre-wrap; }
+.tc__text { margin: 0; white-space: pre-wrap; }
+.mem { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.mem--off { opacity: .55; }
+.notice ul { margin: 4px 0 0; padding-left: 18px; }
+.ig__links { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.th-draft { border: 1px dashed var(--line, #ccc); border-radius: 10px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }

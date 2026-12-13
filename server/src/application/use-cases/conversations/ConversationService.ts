@@ -103,6 +103,15 @@ export class ConversationService {
   }
 
   /** Останні `limit` повідомлень у хронологічному порядку. */
+  private async lastIncomingExternalId(conversationId: bigint): Promise<string | null> {
+    const m = await this.prisma.message.findFirst({
+      where: { conversationId, direction: "IN", externalId: { not: null } },
+      orderBy: { createdAt: "desc" },
+      select: { externalId: true },
+    });
+    return m?.externalId ?? null;
+  }
+
   async history(conversationId: bigint, limit = 30): Promise<Message[]> {
     const rows = await this.prisma.message.findMany({
       where: { conversationId },
@@ -148,6 +157,16 @@ export class ConversationService {
   async sendToCustomer(conv: Conversation, author: string, text: string, meta: Record<string, unknown> = {}): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
+    // Етап 7: Threads — публічні відповіді. Надсилає лише людина (менеджер у CRM або «Підтвердити»
+    // чернетку ІІ); ІІ, автопілот і система — ніколи.
+    if (conv.channel === "THREADS" && !requiresNoApproval(author)) {
+      return err(new AppError("channel.approval_required", "Відповіді в Threads публічні — їх надсилає менеджер після перевірки"));
+    }
+    let replyTo: string | null = null;
+    if (conv.channel === "THREADS") {
+      replyTo = typeof meta.replyToId === "string" ? meta.replyToId : await this.lastIncomingExternalId(conv.id);
+      if (!replyTo) return err(new AppError("channel.send_failed", "Немає коментаря, на який відповідати"));
+    }
     if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) {
       return err(
         new AppError(
@@ -158,7 +177,7 @@ export class ConversationService {
     }
     const saved: Message[] = [];
     for (const part of splitMessage(body, MAX_MESSAGE_LEN[conv.channel])) {
-      const r = await this.sender.send({ channel: conv.channel, externalThreadId: conv.externalThreadId }, part);
+      const r = await this.sender.send({ channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo }, part);
       if (!r.ok) {
         log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.send_failed");
         return saved.length ? ok(saved) : err(r.error);
@@ -240,4 +259,9 @@ export class ConversationService {
     const r = await this.prisma.conversation.aggregate({ _sum: { unreadCount: true } });
     return r._sum.unreadCount ?? 0;
   }
+}
+
+/** Хто може надсилати в канали з обов'язковим підтвердженням (Threads): лише людина. */
+export function requiresNoApproval(author: string): boolean {
+  return /^manager(:|$)/.test(author);
 }

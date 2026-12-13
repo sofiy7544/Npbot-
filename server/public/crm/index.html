@@ -62,6 +62,12 @@
         <div class="pills" id="statusPills"></div>
         <div class="row-inline">
           <input id="search" class="search" type="search" placeholder="Пошук: №, телефон, прізвище, місто, ТТН">
+          <select id="sourceFilter" class="inp inp--sm" aria-label="Джерело" title="Звідки замовлення">
+            <option value="">Усі джерела</option><option value="SITE">🌐 Сайт</option><option value="INSTAGRAM">📸 Instagram</option>
+            <option value="FACEBOOK">📘 Facebook</option><option value="THREADS">🧵 Threads</option><option value="TIKTOK">🎵 TikTok</option>
+            <option value="TELEGRAM">✈️ Telegram</option><option value="MANUAL">✍️ Вручну</option>
+          </select>
+          <button class="btn btn--sm" id="callbackFilter" aria-pressed="false" title="Лише заявки «Передзвонити»">📞 Передзвонити</button>
           <button class="btn btn--sm" id="exportCsv" title="Завантажити поточний список у таблицю">⬇︎ CSV</button>
           <button class="btn btn--primary btn--sm" id="newOrder" data-write>+ Замовлення</button>
         </div>

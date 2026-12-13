@@ -67,6 +67,7 @@ export type ErrorCode =
   // Channels (Meta / Telegram customer chats)
   | "channel.send_failed"
   | "channel.window_closed"
+  | "channel.approval_required"
 
   // AI assistant
   | "ai.api_error"

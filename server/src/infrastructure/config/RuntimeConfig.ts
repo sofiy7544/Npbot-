@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { SecretBox } from "../security/SecretBox.js";
 import type { AppConfig } from "../../shared/config.js";
 import { makeLogger } from "../../shared/logger.js";
+import { httpsSite } from "../../shared/site-url.js";
 
 const log = makeLogger("runtime-config");
 
@@ -58,7 +59,16 @@ export const INTEGRATION_KEYS = {
   OPENAI_API_KEY: { secret: true, schema: z.string().trim().regex(/^(sk-[\w-]{20,})?$/, "ключ OpenAI починається з sk-") },
   OPENAI_MODEL: { secret: false, schema: z.string().trim().regex(/^(gpt-[a-z0-9.-]{1,60})?$/i, "назва моделі, напр. gpt-5.5") },
 
-  SITE_URL: { secret: false, schema: z.string().trim().regex(/^(https?:\/\/[^\s/]+(\/[^\s]*)?)?$/, "адреса сайту з https://").transform((s) => s.replace(/\/+$/, "")) },
+  // Етап 7: Threads. Токен — довгостроковий (60 днів), сервер подовжує його щодня.
+  THREADS_APP_ID: { secret: false, schema: digits },
+  THREADS_APP_SECRET: { secret: true, schema: z.string().trim().regex(/^([0-9a-f]{32})?$/i, "Threads App Secret — 32 символи 0-9a-f") },
+  THREADS_TOKEN: { secret: true, schema: token },
+  THREADS_USER_ID: { secret: false, schema: digits },
+  THREADS_USERNAME: { secret: false, schema: z.string().trim().regex(/^([\w.]{1,60})?$/, "імʼя користувача Threads") },
+  THREADS_TOKEN_ISSUED: { secret: false, schema: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2}T[\d:.]+Z)?$/, "дата ISO") },
+  THREADS_TOKEN_EXPIRES: { secret: false, schema: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2}T[\d:.]+Z)?$/, "дата ISO") },
+
+  SITE_URL: { secret: false, schema: z.string().trim().regex(/^(https?:\/\/[^\s/]+(\/[^\s]*)?)?$/, "адреса сайту з https://").transform((s) => httpsSite(s).replace(/\/+$/, "")) },
   SITE_ORIGINS: {
     secret: false,
     schema: text(2000).refine(
@@ -150,6 +160,7 @@ export class RuntimeConfig extends EventEmitter {
     if (key === "AI_EFFORT" && !v) return undefined;
     if ((key === "AI_PROVIDER" || key === "OPENAI_MODEL") && !v) return undefined;
     if (key === "SITE_URL" && !v) return undefined;
+    if (key === "SITE_URL") return httpsSite(v).replace(/\/+$/, "");
     return spec.parse ? spec.parse(v) : v;
   }
 

@@ -69,6 +69,10 @@ import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
 import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
 import type { NodeStatus } from "./presentation/http/live-routes.js";
 import type { NovaPoshtaClient } from "./application/ports/nova-poshta.js";
+import { ThreadsClient } from "./infrastructure/threads/ThreadsClient.js";
+import { ThreadsSender, ThreadsService } from "./application/use-cases/threads/ThreadsService.js";
+import { ThreadsObserver } from "./application/use-cases/threads/ThreadsObserver.js";
+import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
 
 const log = makeLogger("container");
 
@@ -149,7 +153,7 @@ export async function buildContainer() {
     config.ALLOWED_CHAT_IDS,
   );
   const observed = new ObservedMessageStore(prisma);
-  const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "instagram", TELEGRAM: "tgbot", MANUAL: "crm" };
+  const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "threads", TIKTOK: "site", TELEGRAM: "tgbot", MANUAL: "crm" };
   const notifier: OrderNotifier = new TelegramOrderNotifier(tgApi, telegramChats, () => config.PUBLIC_URL);
   // Події для «Схеми»: нове замовлення пробігає джерело → сервер → база → групи.
   const liveNotifier: OrderNotifier = {
@@ -213,10 +217,14 @@ export async function buildContainer() {
     pageId: config.META_PAGE_ID,
     graphVersion: config.META_GRAPH_VERSION,
   }));
+  // Етап 7: Threads — відповіді на коментарі (лише менеджер; див. ConversationService).
+  // eslint-disable-next-line prefer-const
+  let threads: ThreadsService;
   const channelSender = new RoutingChannelSender({
     FACEBOOK: meta,
     INSTAGRAM: meta,
     TELEGRAM: new TelegramCustomerSender(tgApi),
+    THREADS: new ThreadsSender(() => threads ?? null),
   });
   const conversationService = new ConversationService(prisma, channelSender);
   // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
@@ -270,7 +278,7 @@ export async function buildContainer() {
     notifier: liveNotifier,
     instructions: () => settings.get("ai.instructions"),
   });
-  const CH_NODE: Record<string, NodeId> = { INSTAGRAM: "instagram", FACEBOOK: "facebook", TELEGRAM: "tgbot", THREADS: "instagram" };
+  const CH_NODE: Record<string, NodeId> = { INSTAGRAM: "instagram", FACEBOOK: "facebook", TELEGRAM: "tgbot", THREADS: "threads" };
   const handleIncomingRaw = new HandleIncomingMessageUseCase({
     conversations: conversationService,
     notifier: liveNotifier,
@@ -311,6 +319,45 @@ export async function buildContainer() {
     webhookConfigured: () => Boolean(config.META_VERIFY_TOKEN && config.META_APP_SECRET),
   });
   const media = new MediaStore(config.MEDIA_DIR);
+
+  // ── Етап 7: Threads ───────────────────────────────────────
+  const threadsClient = new ThreadsClient();
+  const threadsLlm = () => (ai().provider ? { client: liveLlm, model: ai().model } : null);
+  const threadsEvent = (kind: string, text: string, ok = true) => bus.emitEvent({ node: "threads", kind, text, ok, path: ["threads", "api"] });
+  threads = new ThreadsService({
+    client: threadsClient,
+    redis,
+    runtime,
+    prisma,
+    conversations: conversationService,
+    publicUrl: () => config.PUBLIC_URL,
+    llm: threadsLlm,
+    onEvent: threadsEvent,
+  });
+  const threadsObserver = new ThreadsObserver({
+    prisma,
+    redis,
+    client: threadsClient,
+    threads,
+    settings,
+    llm: threadsLlm,
+    notifier: new TelegramThreadsNotifier(tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
+    onEvent: threadsEvent,
+  });
+  const threadsBot = {
+    observer: threadsObserver,
+    askEdit: async (chatId: number, id: bigint) => {
+      const api = tgApi();
+      const c = await prisma.threadsComment.findUnique({ where: { id } });
+      if (!api || !c) return;
+      await askEdit(api, redis, chatId, id, c.text);
+    },
+    editTarget: async (chatId: number, messageId: number) => {
+      const v = await redis.get(editKey(chatId, messageId));
+      return v && /^\d+$/.test(v) ? BigInt(v) : null;
+    },
+  };
+
   const content = new ContentService({
     prisma,
     settings,
@@ -320,12 +367,13 @@ export async function buildContainer() {
     loadPhoto: makePhotoLoader(() => siteBase(config)),
     publicUrl: () => config.PUBLIC_URL,
     notifier: new TelegramContentNotifier(tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
+    threads,
     onEvent: (type, data) => {
       const kind = String(data.kind ?? "") === "STORY" ? "сторіс" : "пост";
       if (type === "content.created") bus.emitEvent({ node: "autopilot", kind: type, text: `Нова чернетка: ${kind} #${data.id}`, path: ["autopilot", "api", "tggroups"] });
       else if (type === "content.published") {
         const chans = (data.channels as string[]) ?? [];
-        const targets = chans.map((c) => (c === "INSTAGRAM" ? "instagram" : "facebook")) as NodeId[];
+        const targets = chans.map((c) => (c === "INSTAGRAM" ? "instagram" : c === "THREADS" ? "threads" : "facebook")) as NodeId[];
         bus.emitEvent({ node: "autopilot", kind: type, text: `Опубліковано ${kind} #${data.id}`, path: ["autopilot", ...targets] });
       } else if (type === "content.failed") bus.emitEvent({ node: "autopilot", kind: type, text: `Не вдалося опублікувати ${kind} #${data.id}`, ok: false, path: ["autopilot"] });
     },
@@ -352,6 +400,8 @@ export async function buildContainer() {
     adminIds: config.ADMIN_TG_IDS,
     publicUrl: () => config.PUBLIC_URL,
     npUrl: () => config.NP_API_URL,
+    threads,
+    threadsExpected: () => config.THREADS_EXPECTED_USERNAME,
   });
   const shopQueries = new ShopBotQueries(prisma);
 
@@ -419,6 +469,13 @@ export async function buildContainer() {
           : "вимкнено",
         metrics: contentOv ? { scheduled: contentOv.scheduled, awaiting: contentOv.awaiting, failed: contentOv.failed, publishedToday: contentOv.publishedToday } : undefined,
       },
+      threads: {
+        ...fromCard("threads"),
+        metrics: {
+          followers: (card("threads").extra?.followers as number | null) ?? null,
+          drafts: (await prisma.threadsComment.count({ where: { status: "DRAFT" } }).catch(() => 0)) + (await prisma.replyDraft.count({ where: { status: "PENDING" } }).catch(() => 0)),
+        },
+      },
       crm: { state: managers.length ? "ok" : "off", note: managers.length ? `онлайн: ${managers.map((m) => m.name).join(", ")}` : "ніхто не онлайн", metrics: { online: managers.length } },
     };
     statusCache = { at: Date.now(), value };
@@ -478,6 +535,10 @@ export async function buildContainer() {
     botControl,
     shopQueries,
     liveStatus,
+    // етап 7
+    threads,
+    threadsObserver,
+    threadsBot,
   } as const;
 }
 

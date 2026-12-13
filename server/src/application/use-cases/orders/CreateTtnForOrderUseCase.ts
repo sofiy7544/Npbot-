@@ -56,6 +56,9 @@ export class CreateTtnForOrderUseCase {
 
     // ── Місто ───────────────────────────────────────────────
     let cityRef = order.cityRef;
+    if (!cityRef && !order.cityName.trim()) {
+      return fail(new AppError("np.city_not_found", "Місто доставки ще не вказано (замовлення «Передзвонити») — уточніть у клієнта й впишіть у замовлення."));
+    }
     if (!cityRef) {
       const c = await this.np.findCity(order.cityName);
       if (!c.ok) return fail(c.error);

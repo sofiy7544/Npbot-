@@ -17,7 +17,7 @@
   };
   var DELIVERY = { NP_BRANCH: "НП · відділення", NP_POSTOMAT: "НП · поштомат", NP_COURIER: "НП · кур'єр" };
   var PAYMENT = { COD: "Накладений платіж", PREPAID: "Передоплата", ONLINE: "Онлайн" };
-  var SOURCE = { SITE: "сайт", TELEGRAM: "Telegram", INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads", MANUAL: "вручну" };
+  var SOURCE = { SITE: "сайт", TELEGRAM: "Telegram", INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads", TIKTOK: "TikTok", MANUAL: "вручну" };
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
     paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
@@ -26,6 +26,7 @@
     total_mismatch: "Сума на сайті не збігається з перерахунком",
     phone_invalid: "Телефон не схожий на український мобільний",
     item_without_price: "Є товар без ціни — перевірте суму",
+    unknown_product: "Невідомий товар — артикула немає в «Товарах»",
   };
 
   var ROLE = { OWNER: "власник", MANAGER: "менеджер", VIEWER: "перегляд" };
@@ -158,6 +159,14 @@
     document.querySelectorAll("#statusPills .pill").forEach(function (x) { x.classList.toggle("is-active", x === b); });
     loadOrders();
   });
+  $("#sourceFilter").addEventListener("change", function (e) { state.source = e.target.value; state.page = 1; loadOrders(); });
+  $("#callbackFilter").addEventListener("click", function (e) {
+    state.callback = !state.callback;
+    e.currentTarget.setAttribute("aria-pressed", String(state.callback));
+    e.currentTarget.classList.toggle("is-active", state.callback);
+    state.page = 1;
+    loadOrders();
+  });
   var searchTimer;
   $("#search").addEventListener("input", function (e) {
     clearTimeout(searchTimer);
@@ -169,6 +178,8 @@
     var qs = new URLSearchParams({ page: String(state.page), pageSize: "50" });
     if (state.status) qs.set("status", state.status);
     if (state.q) qs.set("q", state.q);
+    if (state.source) qs.set("source", state.source);
+    if (state.callback) qs.set("callback", "1");
     return api("/orders?" + qs).then(renderOrders).catch(function (e) { toast(e.message, true); });
   }
   function renderOrders(d) {
@@ -184,10 +195,12 @@
         var ship = o.shipments && o.shipments[0];
         var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
         return '<tr class="row" data-id="' + esc(o.id) + '">' +
-          '<td data-l="№"><b>' + esc(o.number) + '</b><div class="sub">' + esc(SOURCE[o.source] || o.source) + "</div></td>" +
+          '<td data-l="№"><b>' + esc(o.number) + '</b><div class="sub">' + esc(SOURCE[o.source] || o.source) +
+            (o.utm && o.utm.campaign ? " · " + esc(o.utm.campaign) : "") + "</div>" +
+            (o.callback ? '<span class="tag tag--warn" title="Передзвонити, уточнити доставку">📞 передзвонити</span>' : "") + "</td>" +
           '<td data-l="Дата" class="num">' + esc(dt(o.createdAt)) + "</td>" +
           '<td data-l="Клієнт">' + esc(o.lastName + " " + o.firstName) + '<div class="sub num">' + esc(o.phone) + "</div></td>" +
-          '<td data-l="Доставка">' + esc(o.cityName) + '<div class="sub">' + esc(DELIVERY[o.deliveryType] || "") + "</div></td>" +
+          '<td data-l="Доставка">' + (o.callback && !o.cityName ? '<span class="sub">уточнить менеджер</span>' : esc(o.cityName) + '<div class="sub">' + esc(DELIVERY[o.deliveryType] || "") + "</div>") + "</td>" +
           '<td data-l="Сума" class="num"><b>' + uah(o.total) + '</b><div class="sub">' + qty + " шт · " + esc(PAYMENT[o.paymentType] || "") +
             (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</div></td>" +
           '<td data-l="Статус">' + badge(o.status) + "</td>" +
@@ -226,6 +239,18 @@
   $("#drawerBackdrop").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDrawer(); });
 
+  function utmLine(o) {
+    var u = o.utm || {};
+    var parts = [];
+    if (u.source) parts.push("utm_source=" + u.source);
+    if (u.medium) parts.push("medium=" + u.medium);
+    if (u.campaign) parts.push("campaign=" + u.campaign);
+    if (u.content) parts.push("content=" + u.content);
+    if (o.landing) parts.push("сторінка " + o.landing);
+    if (u.fbclid) parts.push("fbclid");
+    if (u.ttclid) parts.push("ttclid");
+    return parts.length ? '<div class="sub mono" title="Мітки реклами">🔗 ' + esc(parts.join(" · ")) + "</div>" : "";
+  }
   function liveShipment(o) {
     return (o.shipments || []).filter(function (s) { return s.status !== "CANCELLED"; })[0] || null;
   }
@@ -238,7 +263,8 @@
 
     var actions = [];
     if (o.status === "NEW") actions.push('<button class="btn btn--primary" data-act="confirm">✅ Підтвердити</button>');
-    if (!ship && !closed) actions.push('<button class="btn' + (o.status === "CONFIRMED" ? " btn--primary" : "") + '" data-act="ttn">📦 Створити ТТН</button>');
+    var needAddress = o.callback && !o.cityName && !o.cityRef;
+    if (!ship && !closed && !needAddress) actions.push('<button class="btn' + (o.status === "CONFIRMED" ? " btn--primary" : "") + '" data-act="ttn">📦 Створити ТТН</button>');
     if (ship) actions.push('<button class="btn" data-act="refresh">🔄 Оновити статус</button>');
     actions.push('<button class="btn" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
     if (!closed && !ship) actions.push('<button class="btn btn--danger" data-act="cancel">Скасувати</button>');
@@ -269,9 +295,13 @@
       '<div class="drawer__head"><h2>' + esc(o.number) + "</h2>" + badge(o.status) +
       '<button class="btn btn--ghost" data-act="close" title="Закрити">✕</button></div>' +
       '<div class="sub">' + esc(dt(o.createdAt)) + " · джерело: " + esc(SOURCE[o.source] || o.source) + "</div>" +
+      utmLine(o) +
+      (o.callback ? '<div class="box box--warn"><b>📞 Передзвонити, уточнити доставку.</b> <span class="sub">Клієнт залишив лише ім\'я й телефон.' +
+        (needAddress ? " Заповніть місто й відділення нижче («Виправити доставку»), тоді з'явиться «Створити ТТН»." : "") + "</span></div>" : "") +
       (warnings.length ? '<div class="box">' + warnings.map(function (w) {
         return '<div><span class="tag tag--warn">⚠</span> ' + esc(WARN[w.payload.kind] || w.payload.kind) +
-          (w.payload.kind === "total_mismatch" ? " (сайт: " + uah(w.payload.declared) + ", сервер: " + uah(w.payload.computed) + ")" : "") + "</div>";
+          (w.payload.kind === "total_mismatch" ? " (сайт: " + uah(w.payload.declared) + ", сервер: " + uah(w.payload.computed) + ")" : "") +
+          (w.payload.kind === "unknown_product" && w.payload.skus ? ": " + esc(w.payload.skus.join(", ")) : "") + "</div>";
       }).join("") + "</div>" : "") +
       '<div class="actions">' + actions.join("") + "</div>" +
 
@@ -297,12 +327,12 @@
       "</dl></div>" +
 
       '<div class="box"><h3>Доставка</h3><dl class="kv">' +
-        "<dt>Спосіб</dt><dd>" + esc(DELIVERY[o.deliveryType] || o.deliveryType) + "</dd>" +
+        "<dt>Спосіб</dt><dd>" + (needAddress ? "уточнити в розмові" : esc(DELIVERY[o.deliveryType] || o.deliveryType)) + "</dd>" +
         "<dt>Місто</dt><dd>" + esc(o.cityName) + (o.cityRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "") + "</dd>" +
         "<dt>Куди</dt><dd>" + (place || "—") + (o.warehouseRef ? ' <span class="tag tag--ok">з довідника НП</span>' : "") + "</dd>" +
         "<dt>Посилка</dt><dd>" + shipments + "</dd>" +
       "</dl>" +
-      (ship ? "" : '<details style="margin-top:8px"><summary class="sub">Виправити доставку / отримувача</summary>' + editForm(o) + "</details>") +
+      (ship ? "" : '<details style="margin-top:8px"' + (needAddress ? " open" : "") + '><summary class="sub">Виправити доставку / отримувача</summary>' + editForm(o) + "</details>") +
       "</div>" +
 
       '<div class="box"><h3>Нотатка менеджера</h3><textarea id="note" class="inp" placeholder="Домовленості з клієнтом, нагадування…">' +
@@ -529,6 +559,7 @@
     var orders = (c.orders || []).map(function (o) {
       return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
     }).join("<br>");
+    var isThreads = c.channel === "THREADS";
     var warn = "";
     if (!c.windowOpen) warn = '<p class="notice">Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
     else if (!c.live) warn = '<p class="notice">Відправка в ' + esc(CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel) + " не налаштована на сервері — відповідь збережеться лише в CRM.</p>";
@@ -537,8 +568,9 @@
       '<div class="dv__head">' +
       '<button class="btn btn--ghost btn--sm dv__back" data-act="back">← Діалоги</button>' +
       '<h2 class="dv__title">' + chan(c.channel) + " " + esc(who(c)) + "</h2>" +
+      (isThreads ? '<span class="tag" title="У Threads відповідь публічна — ІІ лише пропонує, надсилає людина">ІІ лише пропонує</span>' :
       '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
-      '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>" +
+      '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
       '<button class="btn btn--sm" data-act="order" data-write>🧾 Оформити замовлення</button>' +
       (c.status === "CLOSED"
         ? '<button class="btn btn--sm" data-act="reopen" data-write>Відкрити</button>'
@@ -546,19 +578,50 @@
       "</div>" +
       (orders ? '<div class="dv__orders"><span class="sub">Замовлення:</span> ' + orders + "</div>" : "") +
       '<div class="dv__msgs" id="dvMsgs">' + renderMessages(c) + "</div>" +
+      (isThreads ? '<div id="dvDrafts"></div>' : "") +
       warn +
       '<form class="dv__compose" id="dvCompose">' +
       '<textarea id="dvText" class="inp" rows="2" maxlength="4000" placeholder="Відповідь клієнту… (Ctrl+Enter — надіслати)"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
       '<button class="btn btn--primary" type="submit"' + (c.windowOpen ? "" : " disabled") + ">Надіслати</button>" +
       "</form>" +
-      '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>';
+      (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціну публічно не називаємо — запрошуємо в Direct, Telegram або на https://stanleybrand.com.ua/go/.</p>'
+        : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>');
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
+    if (isThreads) loadDrafts(c.id);
+  }
+  function loadDrafts(id) {
+    return api("/conversations/" + id + "/drafts").then(function (d) {
+      var el = $("#dvDrafts");
+      if (!el || !dlg.current || String(dlg.current.id) !== String(id)) return;
+      var pending = d.items.filter(function (x) { return x.status === "PENDING" || x.status === "FAILED"; });
+      el.innerHTML = pending.map(function (x) {
+        return '<div class="th-draft" data-draft="' + esc(x.id) + '"><span class="sub">💡 Чернетка ІІ — надішлеться лише після вашого підтвердження' +
+          (x.error ? ' · <span class="cp__err">' + esc(x.error) + "</span>" : "") + "</span>" +
+          '<textarea class="inp" rows="2" maxlength="500" data-draft-text>' + esc(x.text) + "</textarea>" +
+          '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-draft-act="approve">Надіслати</button>' +
+          '<button class="btn btn--sm btn--ghost" data-draft-act="reject">Відхилити</button></div></div>';
+      }).join("") +
+        '<div class="row-inline" data-write><button class="btn btn--sm" data-draft-act="new">💡 Запропонувати відповідь</button></div>';
+    }).catch(function () {});
   }
 
   $("#dialogView").addEventListener("click", function (e) {
     var a = e.target.closest("[data-order]");
     if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
+    var da = e.target.closest("[data-draft-act]");
+    if (da && dlg.current) {
+      var cid = dlg.current.id, box = da.closest("[data-draft]"), act = da.dataset.draftAct;
+      da.disabled = true;
+      var req = act === "new" ? api("/conversations/" + cid + "/drafts", { method: "POST" })
+        : act === "approve" ? api("/conversations/" + cid + "/drafts/" + box.dataset.draft + "/approve", { method: "POST", body: { text: box.querySelector("[data-draft-text]").value.trim() } })
+        : api("/conversations/" + cid + "/drafts/" + box.dataset.draft + "/reject", { method: "POST" });
+      req.then(function () {
+        toast(act === "approve" ? "Надіслано в Threads" : act === "reject" ? "Відхилено" : "Чернетка готова");
+        return act === "approve" ? openDialog(cid).then(loadDialogs) : loadDrafts(cid);
+      }).catch(function (ex) { da.disabled = false; toast(ex.message, true); });
+      return;
+    }
     var b = e.target.closest("[data-act]");
     if (!b || !dlg.current) return;
     var id = dlg.current.id;
@@ -640,7 +703,7 @@
   function onOff(v) { return v ? '<span class="tag tag--ok">так</span>' : '<span class="tag">ні</span>'; }
 
   // ── Огляд ──────────────────────────────────────────────────
-  var SOURCE_ICON = { SITE: "🌐", TELEGRAM: "✈️", INSTAGRAM: "📸", FACEBOOK: "💙", THREADS: "🧵", MANUAL: "✍️" };
+  var SOURCE_ICON = { SITE: "🌐", TELEGRAM: "✈️", INSTAGRAM: "📸", FACEBOOK: "💙", THREADS: "🧵", TIKTOK: "🎵", MANUAL: "✍️" };
   function loadOverview() {
     return api("/dashboard").then(renderOverview).catch(function (e) { toast(e.message, true); });
   }
@@ -684,6 +747,7 @@
         attn(a.confirmedNoTtn, "підтверджені без ТТН — відправити", "orders:CONFIRMED", "violet") +
         attn(a.atBranch, "посилок чекають у відділенні — нагадати клієнту", "orders:SHIPPED", "amber") +
         attn(a.unreadDialogs, "діалогів з непрочитаними", "dialogs", "red") +
+        (a.callbacks ? attn(a.callbacks, "заявок «Передзвонити» — уточнити доставку", "orders:NEW:callback", "amber") : "") +
       "</div>" +
       marketingRow(d.marketing) +
       siteRow(d.site) +
@@ -698,7 +762,8 @@
       '<div class="grid-2">' +
         '<section class="box"><h3>Замовлення за 14 днів</h3><div class="bars">' + bars + "</div>" +
           '<p class="sub">Висота — сума замовлень за день (без скасованих), число — кількість.</p></section>' +
-        '<section class="box"><h3>Звідки замовлення (30 дн.)</h3>' + sources + "</section>" +
+        '<section class="box"><h3>Звідки замовлення (30 дн.)</h3>' + sources +
+          '<button class="btn btn--sm" data-go="marketing:sources" style="margin-top:8px">Джерела й кампанії →</button></section>' +
         '<section class="box"><h3>Останні замовлення</h3><div class="lis">' + recent + "</div></section>" +
         '<section class="box"><h3>Непрочитані діалоги</h3><div class="lis">' + dialogs + "</div></section>" +
         '<section class="box"><h3>Топ товарів (30 дн.)</h3>' + (top ? '<table class="table items"><tbody>' + top + "</tbody></table>" : '<p class="sub">Ще немає продажів.</p>') + "</section>" +
@@ -728,7 +793,10 @@
       var parts = g.dataset.go.split(":");
       if (parts[0] === "orders") {
         state.status = parts[1] || "";
+        state.callback = parts[2] === "callback";
         state.page = 1;
+        var cb = $("#callbackFilter");
+        if (cb) { cb.classList.toggle("is-active", state.callback); cb.setAttribute("aria-pressed", String(state.callback)); }
       }
       if (parts[0] === "marketing" && parts[1]) mk.sub = parts[1];
       showTab(parts[0]);
@@ -745,11 +813,13 @@
     var qs = new URLSearchParams({ page: "1", pageSize: "200" });
     if (state.status) qs.set("status", state.status);
     if (state.q) qs.set("q", state.q);
+    if (state.source) qs.set("source", state.source);
+    if (state.callback) qs.set("callback", "1");
     api("/orders?" + qs).then(function (d) {
-      var rows = [["Номер", "Дата", "Джерело", "Статус", "Прізвище", "Ім'я", "Телефон", "Місто", "Доставка", "Відділення/адреса", "Товари", "Сума", "Оплата", "Оплачено", "ТТН"]];
+      var rows = [["Номер", "Дата", "Джерело", "Кампанія", "Передзвонити", "Статус", "Прізвище", "Ім'я", "Телефон", "Місто", "Доставка", "Відділення/адреса", "Товари", "Сума", "Оплата", "Оплачено", "ТТН"]];
       d.items.forEach(function (o) {
         var ship = o.shipments && o.shipments[0];
-        rows.push([o.number, new Date(o.createdAt).toLocaleString("uk-UA"), SOURCE[o.source] || o.source, STATUS_ONE[o.status] || o.status,
+        rows.push([o.number, new Date(o.createdAt).toLocaleString("uk-UA"), SOURCE[o.source] || o.source, (o.utm && o.utm.campaign) || "", o.callback ? "так" : "", STATUS_ONE[o.status] || o.status,
           o.lastName, o.firstName, o.phone, o.cityName, DELIVERY[o.deliveryType] || o.deliveryType,
           o.deliveryType === "NP_COURIER" ? o.courierAddress || "" : o.warehouseText || o.warehouseNumber || "",
           o.items.map(function (it) { return it.name + " ×" + it.qty; }).join("; "), o.total, PAYMENT[o.paymentType] || o.paymentType,
@@ -1332,8 +1402,8 @@
 
   // ── Інтеграції (етап 5): підключення з CRM, без Railway ────
   var IG = { cards: null, secrets: null, open: {}, res: {}, assets: null, senders: null, np: { cities: [], cityRef: "", whs: [] }, key: null };
-  var IG_ORDER = ["telegram", "facebook", "instagram", "ads", "np", "ai", "site", "groups"];
-  var IG_ICON = { telegram: "✈️", facebook: "💙", instagram: "📸", ads: "📈", np: "📦", ai: "🤖", site: "🌐", groups: "👥" };
+  var IG_ORDER = ["telegram", "facebook", "instagram", "threads", "ads", "np", "ai", "site", "groups"];
+  var IG_ICON = { telegram: "✈️", facebook: "💙", instagram: "📸", threads: "🧵", ads: "📈", np: "📦", ai: "🤖", site: "🌐", groups: "👥" };
   var AI_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
   // Етап 6: GPT (OpenAI) — список моделей приходить із /v1/models (лише gpt-*), поки не завантажено — ці.
   var GPT_DEFAULT = "gpt-5.5", GPT_FAST = "gpt-5.4-mini";
@@ -1393,6 +1463,20 @@
           '<label>' + esc(t("ig.meta.token")) + '<textarea class="inp" name="token" rows="3" spellcheck="false"></textarea></label>' +
           '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.connect")) + "</button></div></form></details>" +
         '<div id="igPick"></div></div>';
+    }
+    if (id === "threads") {
+      return '<div class="ig__form">' +
+        '<form class="ig__form" data-ig-form="threadsApp" style="border:0;padding:0">' +
+          inp("appId", t("ig.threads.appId"), { value: val("threads", "THREADS_APP_ID"), ph: "1234567890123456" }) +
+          inp("appSecret", t("ig.threads.appSecret"), { type: "password", ph: t("ig.keepSecret") }) +
+          '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>" +
+        '<p class="sub">' + esc(t("ig.threads.redirect")) + ' <code class="mono sel">' + esc(x.redirectUri || "") + "</code></p>" +
+        '<div class="ig__acts"><button class="btn btn--primary btn--sm" data-th-oauth' + (x.oauthReady ? "" : " disabled") + ">" + esc(t("ig.threads.oauth")) + "</button></div>" +
+        (x.oauthReady ? "" : '<p class="sub">' + esc(t("ig.threads.needApp")) + "</p>") +
+        '<p class="sub">' + esc(t("ig.threads.scopes")) + ' <span class="mono">' + esc((x.scopes || []).join(", ")) + "</span>. " + esc(t("ig.threads.searchScope")) + ' <span class="mono">' + esc(x.searchScope || "") + "</span></p>" +
+        '<details><summary class="sub">' + esc(t("ig.threads.manual")) + '</summary><form class="ig__form" data-ig-form="threadsToken" style="border:0">' +
+          "<label>" + esc(t("ig.threads.token")) + '<textarea class="inp" name="token" rows="3" spellcheck="false"></textarea></label>' +
+          '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.connect")) + "</button></div></form></details></div>";
     }
     if (id === "ads") {
       return '<form class="ig__form" data-ig-form="ads">' + inp("adAccountId", t("ig.ads.account"), { value: val("ads", "META_AD_ACCOUNT_ID"), ph: "act_1234567890" }) +
@@ -1494,6 +1578,7 @@
         (c.id === "facebook" && x.webhookUrl ? '<p class="sub">' + esc(t("ig.meta.webhook")) + ' <code class="mono sel">' + esc(x.webhookUrl) + '</code> <button class="btn btn--sm btn--ghost" data-ig-verify>' + esc(t("ig.meta.showVerify")) + '</button></p><p class="sub" id="igVerify"></p>' : "") +
         (c.id === "telegram" && x.admins != null ? '<p class="sub">' + esc(t("ig.telegram.admins")) + " " + esc(x.admins) + "</p>" : "") +
         (c.id === "site" ? siteExtra(x) : "") +
+        (c.id === "threads" ? threadsExtra(x) : "") +
         (c.fields.length ? '<div class="ig__fields">' + c.fields.map(fieldTag).join("") + "</div>" : "") +
         (res ? '<p class="ig__res ' + (res.ok ? "is-ok" : "is-bad") + '">' + (res.ok ? "✓ " : "✗ ") + esc(res.message) + "</p>" : "") +
         '<div class="ig__acts">' + acts + "</div>" +
@@ -1502,6 +1587,27 @@
     }).join("");
     w.innerHTML = banners + '<div class="ig-grid">' + cards + "</div>";
     if (IG.open.facebook || IG.open.instagram || IG.open.ads) renderPick();
+  }
+  function threadsExtra(x) {
+    var out = "";
+    if (x.username) {
+      out += '<div class="pg__head">' + (x.picture ? '<img class="pg__ava" src="' + esc(x.picture) + '" alt="">' : "") +
+        "<div><b>@" + esc(x.username) + "</b>" + (x.name ? ' <span class="sub">' + esc(x.name) + "</span>" : "") +
+        (x.followers != null ? '<div class="sub">' + esc(t("ig.threads.followers")) + " " + esc(x.followers) + "</div>" : "") + "</div></div>";
+    }
+    if (x.wrongAccount) out += '<p class="ig__res is-bad">⚠ ' + esc(t("ig.threads.wrong")) + " @" + esc(x.expected) + "</p>";
+    else if (!x.username && x.expected) out += '<p class="sub">' + esc(t("ig.threads.expected")) + " @" + esc(x.expected) + "</p>";
+    if (x.lastPost) {
+      out += '<p class="sub">' + esc(t("ig.threads.lastPost")) + " " + (x.lastPost.timestamp ? esc(dt(x.lastPost.timestamp)) + " · " : "") +
+        (x.lastPost.permalink ? '<a href="' + esc(x.lastPost.permalink) + '" target="_blank" rel="noopener">' + esc((x.lastPost.text || "↗").slice(0, 80)) + "</a>" : esc((x.lastPost.text || "").slice(0, 80))) + "</p>";
+    }
+    if (x.expiresAt) out += '<p class="sub">' + esc(t("ig.threads.expires")) + " " + esc(dt(x.expiresAt)) + "</p>";
+    if (x.links && x.links.length) {
+      out += '<p class="sub" style="margin-bottom:0">' + esc(t("ig.threads.links")) + '</p><ul class="ig__links">' + x.links.map(function (l) {
+        return "<li>" + esc(l.label) + ': <code class="mono sel">' + esc(l.url) + "</code></li>";
+      }).join("") + "</ul>";
+    }
+    return out;
   }
   function renderPick() {
     var el = $("#igPick");
@@ -1588,7 +1694,15 @@
         IG.aiProvider = null;
         return igDone("ai", t("ig.ai.ok") + " " + (r.provider === "openai" ? "GPT " : "Claude ") + r.model)(r);
       }, igFail("ai"));
-    } else if (kind === "site") req = api("/integrations/site", { method: "POST", body: { siteUrl: String(f.get("siteUrl") || "").trim(), origins: String(f.get("origins") || "").trim() } }).then(igDone("site"), igFail("site"));
+    } else if (kind === "threadsApp") {
+      var tb = {};
+      var tai = String(f.get("appId") || "").trim(), tas = String(f.get("appSecret") || "").trim();
+      if (tai) tb.appId = tai;
+      if (tas) tb.appSecret = tas;
+      req = api("/integrations/threads/app", { method: "POST", body: tb }).then(function () { IG.res.threads = { ok: true, message: t("ig.saved") }; return loadIntegrations().then(function () { IG.open.threads = true; renderIntegrations(); }); }, igFail("threads"));
+    } else if (kind === "threadsToken") req = api("/integrations/threads/token", { method: "POST", body: { token: String(f.get("token") || "").trim() } })
+      .then(function (r) { return igDone("threads", t("ig.threads.ok") + " @" + r.username)(r); }, igFail("threads"));
+    else if (kind === "site") req = api("/integrations/site", { method: "POST", body: { siteUrl: String(f.get("siteUrl") || "").trim(), origins: String(f.get("origins") || "").trim() } }).then(igDone("site"), igFail("site"));
     if (req) req.then(function () { if (btn) btn.disabled = false; }, function () { if (btn) btn.disabled = false; });
     return true;
   }
@@ -1635,6 +1749,10 @@
     }
     if (e.target.closest("[data-ig-oauth]")) {
       api("/integrations/meta/start", { method: "POST" }).then(function (r) { location.href = r.url; }, igFail("facebook"));
+      return true;
+    }
+    if (e.target.closest("[data-th-oauth]")) {
+      api("/integrations/threads/start", { method: "POST" }).then(function (r) { location.href = r.url; }, igFail("threads"));
       return true;
     }
     if (e.target.closest("[data-ig-pick]")) { openPick(); return true; }
@@ -1705,6 +1823,13 @@
   /** Повернення з Facebook: #settings/meta-pick або #settings/meta-error/<текст>. */
   function metaReturn() {
     var h = location.hash;
+    if (h.indexOf("#settings/threads-") === 0) {
+      history.replaceState(null, "", location.pathname + location.search);
+      showTab("settings");
+      if (h === "#settings/threads-ok") { IG.res.threads = { ok: true, message: t("ig.threads.ok") }; toast(t("ig.threads.ok")); }
+      else { var tm = decodeURIComponent(h.slice("#settings/threads-error/".length)); IG.res.threads = { ok: false, message: tm }; IG.open.threads = true; toast(tm, true); }
+      return true;
+    }
     if (h.indexOf("#settings/meta-") !== 0) return false;
     history.replaceState(null, "", location.pathname + location.search);
     showTab("settings");
@@ -1714,13 +1839,13 @@
   }
 
   // ── Маркетинг: реклама, сторінки, автопілот ────────────────
-  var mk = { sub: "ads", period: "7d", products: null };
-  var MK_SUB = { ads: "📈 Реклама", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот" };
+  var mk = { sub: "ads", period: "7d", products: null, srcDays: 30, th: "observer" };
+  var MK_SUB = { ads: "📈 Реклама", sources: "🧭 Джерела", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот", threads: "🧵 Threads" };
   var PERIOD = { today: "Сьогодні", "7d": "7 днів", "30d": "30 днів" };
   var C_STATUS = { DRAFT: "Чекає підтвердження", SCHEDULED: "Заплановано", PUBLISHING: "Публікується", PUBLISHED: "Опубліковано", FAILED: "Помилка", REJECTED: "Пропущено" };
   var C_TONE = { DRAFT: "s-NEW", SCHEDULED: "s-CONFIRMED", PUBLISHING: "s-SHIPPED", PUBLISHED: "s-DELIVERED", FAILED: "s-REFUSED", REJECTED: "s-CANCELLED" };
   var C_KIND = { STORY: "📱 Сторіс", POST: "🖼 Пост" };
-  var CH_NAME = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook" };
+  var CH_NAME = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads" };
   var CAMP = { ACTIVE: ["Активна", "s-DELIVERED"], PAUSED: ["На паузі", "s-CANCELLED"], CAMPAIGN_PAUSED: ["На паузі", "s-CANCELLED"], WITH_ISSUES: ["Є проблеми", "s-REFUSED"], IN_PROCESS: ["Обробка", "s-SHIPPED"] };
 
   function num(n, d) { return (Number(n) || 0).toLocaleString(loc(), { maximumFractionDigits: d == null ? 0 : d }); }
@@ -1739,6 +1864,8 @@
     }).join("");
     if (mk.sub === "ads") return loadAds();
     if (mk.sub === "pages") return loadPages();
+    if (mk.sub === "sources") return loadSources();
+    if (mk.sub === "threads") return loadThreads();
     return loadAutopilot();
   }
   $("#mkSub").addEventListener("click", function (e) {
@@ -1827,6 +1954,169 @@
       '<div class="grid-3">' + cards + "</div>";
   }
 
+  // Джерела замовлень (етап 7): звідки приходять замовлення й скільки коштує реклама
+  var SRC_DAYS = { 7: "7 днів", 30: "30 днів", 90: "90 днів" };
+  function loadSources() {
+    var box = $("#mkBody");
+    box.innerHTML = '<p class="sub">Рахую джерела…</p>';
+    var period = mk.srcDays === 7 ? "7d" : "30d";
+    return Promise.all([
+      api("/marketing/sources?days=" + mk.srcDays),
+      api("/marketing/ads?period=" + period).catch(function () { return null; }),
+    ]).then(function (r) { renderSources(r[0], r[1]); }).catch(function (e) { toast(e.message, true); });
+  }
+  function renderSources(d, ads) {
+    var pills = Object.keys(SRC_DAYS).map(function (k) {
+      return '<button class="pill' + (String(mk.srcDays) === k ? " is-active" : "") + '" data-src-days="' + k + '">' + SRC_DAYS[k] + "</button>";
+    }).join("");
+    var total = d.rows.reduce(function (a, x) { return a + x.orders; }, 0);
+    var meta = d.rows.filter(function (x) { return x.source === "INSTAGRAM" || x.source === "FACEBOOK"; });
+    var metaOrders = meta.reduce(function (a, x) { return a + x.orders; }, 0);
+    var metaRevenue = meta.reduce(function (a, x) { return a + x.revenue; }, 0);
+    var spend = ads && ads.totals && !ads.demo ? ads.totals.spend : null;
+    var cur = ads && ads.account ? ads.account.currency : "UAH";
+    var rows = d.rows.map(function (x) {
+      var isMeta = x.source === "INSTAGRAM" || x.source === "FACEBOOK";
+      return "<tr><td>" + (SOURCE_ICON[x.source] || "") + " <b>" + esc(SOURCE[x.source] || x.source) + "</b></td>" +
+        '<td class="num">' + x.orders + ' <span class="sub">' + (total ? Math.round((x.orders / total) * 100) : 0) + "%</span></td>" +
+        '<td class="num">' + uah(x.sum) + "</td>" +
+        '<td class="num">' + x.delivered + " · " + uah(x.revenue) + "</td>" +
+        '<td class="num">' + (x.callbacks || "—") + "</td>" +
+        '<td class="num">' + (isMeta && spend != null && metaOrders ? money(spend / metaOrders, cur) : "—") + "</td></tr>";
+    }).join("");
+    var camps = (d.campaigns || []).map(function (c) {
+      return "<tr><td>" + (SOURCE_ICON[c.source] || "") + " " + esc(SOURCE[c.source] || c.source) + "</td><td><b>" + esc(c.campaign) + '</b></td><td class="num">' + c.orders + '</td><td class="num">' + uah(c.sum) + "</td></tr>";
+    }).join("");
+    $("#mkBody").innerHTML =
+      '<div class="toolbar"><div class="pills">' + pills + "</div></div>" +
+      '<div class="stats stats--big">' +
+        '<div class="stat stat--big stat--accent"><b>' + total + "</b><span>замовлень за " + esc(SRC_DAYS[mk.srcDays]) + "</span></div>" +
+        '<div class="stat stat--big"><b>' + (spend == null ? "—" : money(spend, cur)) + "</b><span>витрати на рекламу Meta</span>" +
+          (mk.srcDays === 90 ? '<div class="sub">за 30 днів — Meta віддає не більше</div>' : "") + "</div>" +
+        '<div class="stat stat--big"><b>' + metaOrders + "</b><span>замовлень з Instagram / Facebook</span><div class=\"sub\">викуплено на " + uah(metaRevenue) + "</div></div>" +
+        '<div class="stat stat--big"><b>' + (spend != null && metaRevenue ? "×" + num(metaRevenue / spend, 1) : "—") + "</b><span>окупність реклами (викуп / витрати)</span></div>" +
+      "</div>" +
+      '<section class="box"><h3>Джерела</h3>' +
+        (rows ? '<table class="table"><thead><tr><th>Джерело</th><th>Замовлень</th><th>Сума</th><th>Викуплено</th><th>📞 Передзвонити</th><th>Реклама на 1 замовл.</th></tr></thead><tbody>' + rows + "</tbody></table>"
+          : '<p class="sub">Замовлень за цей період ще немає.</p>') +
+        '<p class="sub">Джерело визначається за міткою посилання (utm_source=instagram / facebook / threads / tiktok / telegram), а без неї — «сайт». ' +
+          "Додавайте мітку до посилань у біо й рекламі: <span class=\"mono\">https://stanleybrand.com.ua/go/?utm_source=instagram&amp;utm_campaign=…</span></p></section>" +
+      '<section class="box"><h3>Кампанії (utm_campaign)</h3>' +
+        (camps ? '<table class="table"><thead><tr><th>Джерело</th><th>Кампанія</th><th>Замовлень</th><th>Сума</th></tr></thead><tbody>' + camps + "</tbody></table>"
+          : '<p class="sub">Замовлень із міткою utm_campaign ще не було.</p>') + "</section>";
+  }
+
+  // Threads (етап 7): статистика постів, спостерігач, пам'ять
+  var TH_VIEW = { observer: "👀 Спостерігач", memory: "🧠 Пам'ять Threads", posts: "📊 Наші пости" };
+  var TC_STATUS = { DRAFT: ["Чекає ✅", "s-NEW"], APPROVED: ["У черзі на публікацію", "s-CONFIRMED"], PUBLISHING: ["Публікується", "s-SHIPPED"], PUBLISHED: ["Опубліковано", "s-DELIVERED"], REJECTED: ["Пропущено", "s-CANCELLED"], FAILED: ["Помилка", "s-REFUSED"] };
+  function loadThreads() {
+    var box = $("#mkBody");
+    var pills = Object.keys(TH_VIEW).map(function (k) {
+      return '<button class="pill' + (mk.th === k ? " is-active" : "") + '" data-th-view="' + k + '">' + esc(TH_VIEW[k]) + "</button>";
+    }).join("");
+    box.innerHTML = '<div class="toolbar"><div class="pills">' + pills + '</div></div><div id="thBody"><p class="sub">Завантажую…</p></div>';
+    if (mk.th === "memory") return api("/threads/memory").then(renderMemory).catch(function (e) { toast(e.message, true); });
+    if (mk.th === "posts") return loadThreadsPosts();
+    return api("/threads/observer").then(renderObserver).catch(function (e) { toast(e.message, true); });
+  }
+  function loadThreadsPosts(refresh) {
+    return api("/threads/insights" + (refresh ? "?refresh=1" : "")).then(function (d) {
+      var rows = d.posts.map(function (p) {
+        return "<tr><td>" + (p.permalink ? '<a href="' + esc(p.permalink) + '" target="_blank" rel="noopener">' + esc(p.text || "(без тексту)") + " ↗</a>" : esc(p.text)) +
+          '<div class="sub">' + esc(p.timestamp ? dt(p.timestamp) : "") + "</div></td>" +
+          '<td class="num">' + num(p.views) + '</td><td class="num">' + num(p.likes) + '</td><td class="num">' + num(p.replies) + '</td><td class="num">' + num(p.reposts + p.quotes) + "</td></tr>";
+      }).join("");
+      $("#thBody").innerHTML =
+        (!d.connected ? '<p class="notice">Threads не підключено. Налаштування → Threads → «Підключити Threads».</p>' : "") +
+        (d.error ? '<p class="notice notice--bad">' + esc(d.error) + "</p>" : "") +
+        '<section class="box"><h3>Наші пости в Threads</h3>' +
+          (rows ? '<table class="table"><thead><tr><th>Пост</th><th>Перегляди</th><th>Лайки</th><th>Відповіді</th><th>Репости й цитати</th></tr></thead><tbody>' + rows + "</tbody></table>"
+            : '<p class="sub">Постів ще немає.</p>') +
+          '<button class="btn btn--sm" data-th-refresh>⟳ Оновити</button> <span class="sub">Дані оновлюються раз на 15 хв.</span></section>';
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  function commentCard(c, kind) {
+    var st = TC_STATUS[c.status] || [c.status, "s-CANCELLED"];
+    var target = '<div class="tc__target"><b>@' + esc(c.targetUsername || "?") + "</b> " +
+      (c.targetLink ? '<a href="' + esc(c.targetLink) + '" target="_blank" rel="noopener">відкрити ↗</a>' : "") +
+      '<p class="sub">' + esc((c.targetText || "").slice(0, 280)) + "</p></div>";
+    var body = kind === "queue"
+      ? '<textarea class="inp" rows="3" maxlength="500" data-tc-text>' + esc(c.text) + "</textarea>" +
+        '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-tc="approve">✅ Опублікувати</button>' +
+        '<button class="btn btn--sm" data-tc="edit">✏️ Зберегти правку</button>' +
+        '<button class="btn btn--sm btn--ghost" data-tc="reject">❌ Пропустити</button></div>'
+      : '<p class="tc__text">' + esc(c.text) + "</p>";
+    var foot = kind === "published"
+      ? '<div class="sub">' + esc(dt(c.publishedAt)) + " · ❤️ " + num(c.likes) + " · 💬 " + num(c.replies) +
+        (c.permalink ? ' · <a href="' + esc(c.permalink) + '" target="_blank" rel="noopener">наш коментар ↗</a>' : "") + "</div>"
+      : '<div class="sub">' + esc(c.lang || "") + (c.createdBy === "ai" ? " · текст ІІ" : "") + (c.approvedBy ? " · підтвердив " + esc(c.approvedBy) : "") + "</div>";
+    return '<article class="box tc" data-tc-id="' + esc(c.id) + '"><div class="tc__head"><span class="badge ' + st[1] + '">' + esc(st[0]) + "</span></div>" +
+      target + (c.error ? '<p class="cp__err">' + esc(c.error) + "</p>" : "") + body + foot + "</article>";
+  }
+  function renderObserver(d) {
+    var s = d.settings, owner = isOwner(), dis = owner ? "" : " disabled";
+    var L = d.limits || {};
+    var limits = [];
+    if (L.searchOwnOnly) limits.push("Пошук Threads повертає лише наші власні пости: у застосунку Meta немає схваленого дозволу threads_keyword_search (потрібен App Review). Поки його немає, спостерігач не бачить чужих постів.");
+    if (L.searchBlocked) limits.push("Meta відхилила пошук за ключовими словами (немає дозволу threads_keyword_search).");
+    if (L.repliesBlocked) limits.push("Відповіді під чужими постами API не віддає — вчимося лише з самих постів і з метрик наших коментарів.");
+    if (L.noLikeCounts) limits.push("API не показує лайки чужих коментарів — «круті» відповіді визначаються за місцем у видачі TOP і тим, що під ними розгорілась розмова.");
+    var skipped = (d.skipped || []).map(function (x) { return '<span class="tag">' + esc(x.reason) + " · " + x.count + "</span>"; }).join(" ");
+    var queue = d.drafts.map(function (c) { return commentCard(c, "queue"); }).join("");
+    var approved = d.approved.map(function (c) { return commentCard(c, "approved"); }).join("");
+    var published = d.published.map(function (c) { return commentCard(c, "published"); }).join("");
+    $("#thBody").innerHTML =
+      '<div class="stats stats--big">' +
+        '<div class="stat stat--big' + (s.enabled ? " stat--accent" : "") + '"><b>' + (s.enabled ? "Увімкнено" : "Вимкнено") + "</b><span>спостерігач · " +
+          (s.mode === "auto" ? "публікує сам" : "з підтвердженням") + "</span></div>" +
+        kpi(d.today.published + " / " + d.today.cap, "коментарів сьогодні (ліміт)") +
+        kpi(d.drafts.length, "чекають ✅") +
+        kpi(d.today.observed, "постів знайдено за добу") +
+        kpi(d.insightsEnabled, "записів у пам'яті") +
+      "</div>" +
+      '<p class="sub">' + chip(d.connected, d.connected ? "Threads підключено" : "Threads не підключено (Налаштування → Threads)") + " " +
+        chip(d.ai, d.ai ? "коментарі пише ІІ" : "ІІ не підключено — чернеток не буде") + "</p>" +
+      (limits.length ? '<div class="notice"><b>Обмеження Threads API:</b><ul>' + limits.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "") +
+      '<div class="grid-2">' +
+      '<form class="box" id="thObsForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
+        '<label class="switch full"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + dis + "> Спостерігач увімкнено — шукає пости на наші теми й готує коментарі</label>" +
+        '<div class="grid2">' +
+          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s.mode === "approve" ? " selected" : "") + ">З підтвердженням (✅ тут і в Telegram)</option>" +
+            '<option value="auto"' + (s.mode === "auto" ? " selected" : "") + ">Авто — публікує сам (обережно)</option></select></label>" +
+          '<label class="field">Коментарів на день (макс. 50)<input class="inp inp--num" type="number" min="1" max="50" name="dailyCap" value="' + s.dailyCap + '"' + dis + "></label>" +
+          '<label class="field">Шукати кожні, хв<input class="inp inp--num" type="number" min="15" max="240" name="everyMin" value="' + s.everyMin + '"' + dis + "></label>" +
+        "</div>" +
+        '<label class="field">Теми (через кому)<textarea class="inp" name="topics" rows="3"' + dis + ">" + esc(s.topics.join(", ")) + "</textarea></label>" +
+        '<label class="field">Конкуренти — їх пропускаємо (через кому, без @)<input class="inp" name="competitors" value="' + esc(s.competitors.join(", ")) + '"' + dis + "></label>" +
+        '<p class="sub">Запобіжники: не частіше ніж раз на 3 хв (з випадковою паузою), лише 9:00–22:00 за Києвом, одному автору — раз на 7 днів, в одній гілці — один раз, ' +
+          "пости старші за 48 год, чутливі теми (здоров'я, політика, війна, трагедії), негатив, діти й конкуренти — пропускаємо. Без посилань і нав'язливого продажу.</p>" +
+        '<div class="row-inline">' + (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button><button class="btn btn--sm" type="button" data-th-run>🔎 Знайти зараз</button>' : "") +
+          '<button class="btn btn--sm btn--danger" type="button" data-th-stop data-write>⛔ Зупинити все</button></div>' +
+      "</form>" +
+      '<section class="box"><h3>Чому пропускаємо (7 днів)</h3>' + (skipped || '<p class="sub">Поки нічого.</p>') + "</section>" +
+      "</div>" +
+      '<h2 class="h">Чекають підтвердження</h2>' + (queue ? '<div class="tcs">' + queue + "</div>" : '<p class="sub">Немає чернеток.</p>') +
+      (approved ? '<h2 class="h">У черзі на публікацію</h2><div class="tcs">' + approved + "</div>" : "") +
+      '<h2 class="h">Опубліковані коментарі</h2>' + (published ? '<div class="tcs">' + published + "</div>" : '<p class="sub">Ще нічого не опубліковано.</p>');
+  }
+  function renderMemory(d) {
+    var rows = d.items.map(function (x) {
+      return '<article class="box mem' + (x.enabled ? "" : " mem--off") + '" data-mem="' + esc(x.id) + '">' +
+        '<div class="row-inline"><label class="switch"><input type="checkbox" data-mem-toggle' + (x.enabled ? " checked" : "") + "> використовувати</label>" +
+          '<span class="sub">оцінка ' + num(x.score, 2) + " · використано " + x.uses + " · джерел " + x.sources + "</span></div>" +
+        '<label class="field">Прийом<input class="inp" name="pattern" maxlength="120" value="' + esc(x.pattern) + '"></label>' +
+        '<label class="field">Чому працює<textarea class="inp" name="why" rows="2" maxlength="600">' + esc(x.why) + "</textarea></label>" +
+        '<label class="field">Приклад (переказ)<input class="inp" name="example" maxlength="160" value="' + esc(x.example || "") + '"></label>' +
+        '<label class="field">Теги<input class="inp" name="tags" value="' + esc((x.tags || []).join(", ")) + '"></label>' +
+        '<div class="row-inline" data-write><button class="btn btn--sm btn--primary" data-mem-save>Зберегти</button><button class="btn btn--sm btn--ghost btn--danger" data-mem-del>Видалити</button></div>' +
+        "</article>";
+    }).join("");
+    $("#thBody").innerHTML =
+      '<p class="sub">Щогодини ІІ переглядає найкращі відповіді під знайденими постами й записує, <b>чому</b> вони спрацювали. Коментарі пишуться з опорою на ці записи; ' +
+        "оцінка росте, коли наші коментарі отримують лайки й відповіді. Вимкніть запис, якщо прийом вам не подобається.</p>" +
+      (rows ? '<div class="mems">' + rows + "</div>" : '<p class="sub">Пам\'ять ще порожня — з\'явиться після першого аналізу.</p>');
+  }
+
   // Автопілот
   function loadAutopilot() {
     return api("/marketing/autopilot").then(renderAutopilot).catch(function (e) { toast(e.message, true); });
@@ -1857,6 +2147,10 @@
         (links ? '<div class="cp__links">' + links + "</div>" : "") +
         (p.error ? '<p class="cp__err">' + esc(p.error) + "</p>" : "") +
         (history ? '<p class="cp__cap">' + esc(p.caption) + "</p>" : '<textarea class="inp cp__cap" rows="5" maxlength="2200" data-cap>' + esc(p.caption) + "</textarea>") +
+        ((p.channels || []).indexOf("THREADS") >= 0 && p.threadsCaption != null
+          ? (history ? '<p class="cp__cap sub">🧵 ' + esc(p.threadsCaption) + "</p>"
+            : '<label class="sub">🧵 Текст для Threads (до 500 символів)<textarea class="inp cp__cap" rows="3" maxlength="500" data-th-cap>' + esc(p.threadsCaption) + "</textarea></label>")
+          : "") +
         btns +
       "</div></article>";
   }
@@ -1879,7 +2173,8 @@
         kpi(o.awaiting, "чекають підтвердження") + kpi(o.scheduled, "заплановано") + kpi(o.publishedToday, "опубліковано сьогодні", o.failed ? o.failed + " з помилкою" : "") +
       "</div>" +
       '<p class="sub">' + chip(d.live.publish, d.live.publish ? "публікує в Instagram / Facebook" : "тестовий режим: публікація лише в CRM (немає токена сторінки)") + " " +
-        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (ІІ не підключено)") + "</p>" +
+        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (ІІ не підключено)") +
+        (s["autopilot.threads"] ? " " + chip(d.live.threads, d.live.threads ? "публікує в Threads" : "Threads не підключено — пост піде лише в CRM") : "") + "</p>" +
       '<div class="grid-2">' +
       '<form class="box" id="apForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
         '<label class="switch full"><input type="checkbox" name="enabled"' + (s["autopilot.enabled"] ? " checked" : "") + dis + "> Автопілот увімкнено — сам готує сторіс і пости на 2 дні вперед</label>" +
@@ -1890,7 +2185,8 @@
           '<label class="field">Постів на тиждень<input class="inp inp--num" type="number" min="0" max="21" name="ppw" value="' + s["autopilot.postsPerWeek"] + '"' + dis + "></label>" +
           '<label class="field">Публікувати з … до …<span class="hours">' + hours("from", s["autopilot.hourFrom"], true) + "<span>—</span>" + hours("to", s["autopilot.hourTo"], false) + "</span></label>" +
         "</div>" +
-        '<div class="row-inline">' + ch("INSTAGRAM") + ch("FACEBOOK") + "</div>" +
+        '<div class="row-inline">' + ch("INSTAGRAM") + ch("FACEBOOK") +
+          '<label class="switch" title="Лише пости: текст до 500 символів у стилі Threads"><input type="checkbox" name="threads"' + (s["autopilot.threads"] ? " checked" : "") + dis + "> Threads (пости)</label></div>" +
         '<label class="field">Вказівки для ІІ: тон, акції, про що писати' +
           '<textarea class="inp" name="notes" rows="3" maxlength="2000"' + dis + ' placeholder="Напр.: до неділі −10% на Quencher 40oz; більше про IceFlow; без слова «дешево».">' + esc(s["autopilot.notes"]) + "</textarea></label>" +
         (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button>' : "") +
@@ -1922,6 +2218,50 @@
     if ((t = e.target.closest("[data-period]"))) { mk.period = t.dataset.period; loadAds(); return; }
     if (e.target.closest("[data-ads-refresh]")) { loadAds(true).then(function () { toast("Оновлено"); }); return; }
     if (e.target.closest("[data-pages-refresh]")) { loadPages(true); return; }
+    if ((t = e.target.closest("[data-src-days]"))) { mk.srcDays = Number(t.dataset.srcDays); loadSources(); return; }
+    if ((t = e.target.closest("[data-th-view]"))) { mk.th = t.dataset.thView; loadThreads(); return; }
+    if (e.target.closest("[data-th-refresh]")) { loadThreadsPosts(true); return; }
+    if ((t = e.target.closest("[data-th-stop]"))) {
+      if (!confirm("Зупинити спостерігача Threads? Нічого не публікуватиметься, доки власник не ввімкне знову.")) return;
+      api("/threads/observer/stop", { method: "POST" }).then(function () { toast("Спостерігача зупинено"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
+    if ((t = e.target.closest("[data-th-run]"))) {
+      t.disabled = true;
+      api("/threads/observer/run", { method: "POST" })
+        .then(function (r) { toast("Знайдено постів: " + r.found + ", чернеток: " + r.drafted); loadThreads(); })
+        .catch(function (ex) { t.disabled = false; toast(ex.message, true); });
+      return;
+    }
+    if ((t = e.target.closest("[data-tc]"))) {
+      var tc = t.closest("[data-tc-id]"), tid = tc.dataset.tcId, tact = t.dataset.tc;
+      var txt = (tc.querySelector("[data-tc-text]") || {}).value;
+      t.disabled = true;
+      var req = tact === "edit" ? api("/threads/comments/" + tid, { method: "PATCH", body: { text: txt } })
+        : tact === "approve" ? api("/threads/comments/" + tid + "/approve", { method: "POST", body: txt ? { text: txt } : {} })
+        : api("/threads/comments/" + tid + "/reject", { method: "POST" });
+      req.then(function () { toast({ edit: "Збережено", approve: "Підтверджено — вийде з дотриманням лімітів", reject: "Пропущено" }[tact]); loadThreads(); })
+        .catch(function (ex) { t.disabled = false; toast(ex.message, true); });
+      return;
+    }
+    if ((t = e.target.closest("[data-mem-save],[data-mem-del],[data-mem-toggle]"))) {
+      var mem = t.closest("[data-mem]"), mid = mem.dataset.mem;
+      if (t.hasAttribute("data-mem-del")) {
+        if (!confirm("Видалити цей запис пам'яті?")) return;
+        api("/threads/memory/" + mid, { method: "DELETE" }).then(function () { toast("Видалено"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+        return;
+      }
+      var body = t.hasAttribute("data-mem-toggle") ? { enabled: t.checked } : {
+        pattern: mem.querySelector("[name=pattern]").value,
+        why: mem.querySelector("[name=why]").value,
+        example: mem.querySelector("[name=example]").value,
+        tags: mem.querySelector("[name=tags]").value.split(",").map(function (x) { return x.trim(); }).filter(Boolean),
+      };
+      api("/threads/memory/" + mid, { method: "PATCH", body: body })
+        .then(function () { toast("Збережено"); mem.classList.toggle("mem--off", body.enabled === false); })
+        .catch(function (ex) { toast(ex.message, true); if (body.enabled !== undefined) t.checked = !t.checked; });
+      return;
+    }
     if ((t = e.target.closest("[data-camp-status]"))) {
       var id = t.closest("[data-camp]").dataset.camp, st = t.dataset.campStatus;
       if (st === "PAUSED" && !confirm("Поставити кампанію на паузу? Реклама перестане показуватись.")) return;
@@ -1961,7 +2301,10 @@
       }
       t.disabled = true;
       var cap = card.querySelector("[data-cap]");
-      var save = cap && act !== "regenerate" ? api("/marketing/content/" + cid, { method: "PATCH", body: { caption: cap.value } }) : Promise.resolve();
+      var thCap = card.querySelector("[data-th-cap]");
+      var patchBody = cap ? { caption: cap.value } : null;
+      if (patchBody && thCap && thCap.value.trim()) patchBody.threadsCaption = thCap.value;
+      var save = patchBody && act !== "regenerate" ? api("/marketing/content/" + cid, { method: "PATCH", body: patchBody }) : Promise.resolve();
       var msg = { approve: "Підтверджено", publish: "Публікую…", regenerate: "Новий варіант готовий", reject: "Пропущено" }[act];
       save.then(function () { return api("/marketing/content/" + cid + "/" + act, { method: "POST" }); })
         .then(function (r) {
@@ -1972,6 +2315,17 @@
     }
   });
   $("#tab-marketing").addEventListener("submit", function (e) {
+    if (e.target.id === "thObsForm") {
+      e.preventDefault();
+      var g = e.target;
+      var list = function (v) { return v.split(",").map(function (x) { return x.trim(); }).filter(Boolean); };
+      if (g.mode.value === "auto" && !confirm("Режим «Авто»: коментарі виходитимуть без вашого підтвердження (з усіма лімітами). Увімкнути?")) return;
+      api("/threads/observer", { method: "PATCH", body: {
+        enabled: g.enabled.checked, mode: g.mode.value, dailyCap: Number(g.dailyCap.value), everyMin: Number(g.everyMin.value),
+        topics: list(g.topics.value), competitors: list(g.competitors.value),
+      } }).then(function () { toast("Збережено"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
     if (e.target.id !== "apForm") return;
     e.preventDefault();
     var f = e.target;
@@ -1985,6 +2339,7 @@
       "autopilot.hourFrom": Number(f.from.value),
       "autopilot.hourTo": Number(f.to.value),
       "autopilot.channels": chs,
+      "autopilot.threads": f.threads.checked,
       "autopilot.notes": f.notes.value,
     } }).then(function () { toast("Збережено"); setTimeout(loadAutopilot, f.enabled.checked ? 1500 : 0); }).catch(function (ex) { toast(ex.message, true); });
   });

@@ -12,12 +12,14 @@ import type { IntegrationKey, KeyInfo, RuntimeConfig } from "../../../infrastruc
 import { RuntimeConfigError } from "../../../infrastructure/config/RuntimeConfig.js";
 import type { BotState } from "../../../infrastructure/telegram/BotSupervisor.js";
 import type { MetaConnect } from "./MetaConnect.js";
+import { THREADS_EXPECTED_USERNAME, THREADS_PROFILE_LINKS, type ThreadsService } from "../threads/ThreadsService.js";
+import { THREADS_SCOPES, THREADS_SEARCH_SCOPE } from "../../../infrastructure/threads/ThreadsClient.js";
 import type { SiteService } from "../site/SiteService.js";
 import { OpenAIClient, OpenAIError } from "../../../infrastructure/ai/OpenAIClient.js";
 import { aiState } from "../../../infrastructure/ai/provider.js";
 
-export type CardId = "telegram" | "instagram" | "facebook" | "ads" | "np" | "ai" | "site" | "groups";
-export const CARD_IDS: CardId[] = ["telegram", "instagram", "facebook", "ads", "np", "ai", "site", "groups"];
+export type CardId = "telegram" | "instagram" | "facebook" | "threads" | "ads" | "np" | "ai" | "site" | "groups";
+export const CARD_IDS: CardId[] = ["telegram", "instagram", "facebook", "threads", "ads", "np", "ai", "site", "groups"];
 export type CardState = "ok" | "warn" | "off" | "bad";
 
 export type Card = {
@@ -46,6 +48,7 @@ const CARD_KEYS: Record<CardId, IntegrationKey[]> = {
   telegram: ["TG_BOT_TOKEN"],
   instagram: ["META_IG_USER_ID"],
   facebook: ["META_APP_ID", "META_APP_SECRET", "META_VERIFY_TOKEN", "META_USER_TOKEN", "META_PAGE_ACCESS_TOKEN", "META_PAGE_ID"],
+  threads: ["THREADS_APP_ID", "THREADS_APP_SECRET", "THREADS_TOKEN", "THREADS_USER_ID"],
   ads: ["META_AD_ACCOUNT_ID", "META_ADS_TOKEN"],
   np: ["NP_API_KEY", "NP_SENDER_REF", "NP_SENDER_CONTACT_REF", "NP_SENDER_CITY_REF", "NP_SENDER_WAREHOUSE_REF", "NP_SENDER_PHONE"],
   ai: ["AI_PROVIDER", "OPENAI_API_KEY", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "AI_MODEL", "AI_EFFORT"],
@@ -59,6 +62,7 @@ const DISCONNECT: Partial<Record<CardId, Partial<Record<IntegrationKey, string>>
   instagram: { META_IG_USER_ID: "off" },
   facebook: { META_PAGE_ACCESS_TOKEN: "", META_PAGE_ID: "", META_USER_TOKEN: "" },
   ads: { META_AD_ACCOUNT_ID: "", META_ADS_TOKEN: "" },
+  threads: { THREADS_TOKEN: "", THREADS_USER_ID: "", THREADS_USERNAME: "", THREADS_TOKEN_ISSUED: "", THREADS_TOKEN_EXPIRES: "" },
   np: { NP_API_KEY: "" },
   ai: { ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" },
 };
@@ -92,6 +96,10 @@ export class IntegrationService {
       npUrl: () => string;
       fetchImpl?: typeof fetch;
       aiProbe?: AiProbe;
+      /** Етап 7: Threads (картка, підключення, перевірка). */
+      threads?: ThreadsService | null;
+      /** Очікуваний нік Threads (THREADS_EXPECTED_USERNAME). */
+      threadsExpected?: () => string;
     },
   ) {}
 
@@ -156,6 +164,8 @@ export class IntegrationService {
       hint: !pageToken ? "Instagram підключається разом зі сторінкою Facebook" : ig === "off" ? "Увімкніть, обравши сторінку з Instagram" : null,
       fields: this.fields("instagram"),
     });
+    cards.push(await this.threadsCard());
+
     const adAcc = rt.get("META_AD_ACCOUNT_ID");
     const adsToken = rt.get("META_ADS_TOKEN") || pageToken;
     cards.push({
@@ -242,6 +252,65 @@ export class IntegrationService {
             : "Ключ шифрування створено на сервері автоматично. На Railway диск тимчасовий: після передеплою ключ зникне і збережені токени доведеться вводити знову. Натисніть «Показати ключ» і збережіть його в Railway → Variables як SECRETS_KEY.",
       },
     };
+  }
+
+  // ── Threads (етап 7) ─────────────────────────────────────
+  private async threadsCard(): Promise<Card> {
+    const rt = this.d.runtime;
+    const th = this.d.threads;
+    const token = rt.get("THREADS_TOKEN");
+    const appReady = !!rt.get("THREADS_APP_ID") && !!rt.get("THREADS_APP_SECRET");
+    const expiresAt = rt.get("THREADS_TOKEN_EXPIRES") || null;
+    const left = expiresAt ? Date.parse(expiresAt) - Date.now() : null;
+    const profile = token && th ? await th.profile().catch(() => null) : null;
+    const username = profile?.username || rt.get("THREADS_USERNAME") || null;
+    const expected = (this.d.threadsExpected?.() ?? THREADS_EXPECTED_USERNAME).replace(/^@/, "").toLowerCase();
+    const wrongAccount = !!(token && username && expected && username.toLowerCase() !== expected);
+    const state: CardState = !token
+      ? "off"
+      : (left !== null && left <= 0) || profile?.error
+        ? "bad"
+        : wrongAccount || (left !== null && left < 3 * 86_400_000)
+          ? "warn"
+          : "ok";
+    return {
+      id: "threads",
+      state,
+      summary: token ? (username ? `@${username}` : "токен задано") : "не підключено",
+      hint: !token
+        ? appReady
+          ? "Натисніть «Підключити Threads» або вставте токен"
+          : "Вкажіть Threads App ID і App Secret (App Dashboard → App settings → Basic), потім «Підключити Threads»"
+        : left !== null && left <= 0
+          ? "Токен прострочено — підключіть Threads знову"
+          : profile?.error ??
+            (wrongAccount
+              ? `Підключено @${username}, а очікується @${expected} — увійдіть у Threads під акаунтом магазину й підключіть знову`
+              : left !== null && left < 3 * 86_400_000
+                ? "Токен скоро закінчиться — сервер спробує подовжити"
+                : null),
+      fields: this.fields("threads"),
+      extra: {
+        redirectUri: th?.redirectUri() ?? null,
+        oauthReady: appReady && /^https:\/\//.test(this.d.publicUrl()),
+        username,
+        expected,
+        wrongAccount,
+        name: profile?.name ?? null,
+        picture: profile?.picture ?? null,
+        followers: profile?.followers ?? null,
+        lastPost: profile?.lastPost ?? null,
+        expiresAt,
+        scopes: [...THREADS_SCOPES],
+        searchScope: THREADS_SEARCH_SCOPE,
+        links: THREADS_PROFILE_LINKS,
+      },
+    };
+  }
+
+  async testThreads(): Promise<TestResult> {
+    if (!this.d.threads) return { ok: false, message: "Threads не налаштовано на сервері" };
+    return this.d.threads.test();
   }
 
   // ── Telegram ─────────────────────────────────────────────

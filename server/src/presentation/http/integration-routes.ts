@@ -14,6 +14,9 @@
  *   POST   /integrations/meta/select          { pageId, instagram?, adAccountId? }
  *   POST   /integrations/meta/token           { token } — ручне підключення (токен сторінки або користувача)
  *   POST   /integrations/meta/verify-token    показати Verify token (для налаштування вебхука; пишеться в журнал)
+ *   POST   /integrations/threads/app          { appId?, appSecret? }   (етап 7)
+ *   POST   /integrations/threads/start        → посилання «Підключити Threads»
+ *   POST   /integrations/threads/token        { token } — токен вручну (короткий подовжується до 60 днів)
  *   POST   /integrations/ads                  { adAccountId }
  *   POST   /integrations/site                 { siteUrl?, origins? }
  *   POST   /integrations/site/check           site-config.js + пробне замовлення (лише перевірка, нічого не зберігається)
@@ -24,6 +27,7 @@
  *
  * Публічно:
  *   GET  /api/integrations/meta/callback      повернення з Facebook (state — захист від CSRF)
+ *   GET  /api/integrations/threads/callback   повернення з Threads (етап 7, state — захист від CSRF)
  *   GET  /api/public/catalog                  ціни/наявність/видимість товарів для сайту (CORS, кеш 60 с)
  *   POST /api/public/track                    анонімні події сайту, ліміт запитів
  */
@@ -39,6 +43,8 @@ import type { LiveBus } from "../../infrastructure/live/LiveBus.js";
 import { OrderBodySchema, siteOrderToInput } from "./site-order.js";
 import { Phone } from "../../domain/value-objects/Phone.js";
 import { makeLogger } from "../../shared/logger.js";
+import { ThreadsError, explainThreadsError, type ThreadsService } from "../../application/use-cases/threads/ThreadsService.js";
+import { ThreadsApiError } from "../../infrastructure/threads/ThreadsClient.js";
 
 const log = makeLogger("http.integrations");
 
@@ -50,6 +56,8 @@ export type IntegrationDeps = {
   site: SiteService;
   bus: LiveBus;
   graph: MetaGraphClient;
+  /** Етап 7. */
+  threads?: ThreadsService | null;
 };
 
 const isCard = (s: string): s is CardId => (CARD_IDS as string[]).includes(s);
@@ -59,6 +67,8 @@ function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof IntegrationError) return reply.code(e.status).send({ ok: false, error: e.message, field: e.field ?? null });
   if (e instanceof MetaConnectError) return reply.code(e.status).send({ ok: false, error: e.message });
   if (e instanceof MetaApiError) return reply.code(502).send({ ok: false, error: explainMetaError(e) });
+  if (e instanceof ThreadsError) return reply.code(e.status).send({ ok: false, error: e.message });
+  if (e instanceof ThreadsApiError) return reply.code(502).send({ ok: false, error: explainThreadsError(e) });
   throw e;
 }
 
@@ -264,6 +274,44 @@ export async function registerIntegrationRoutes(
     return { ok: true, passed: ok, config, cors, order: dry };
   });
 
+  // ── Threads (етап 7) ──────────────────────────────────────
+  const threads = () => {
+    if (!d.threads) throw new IntegrationError("Threads не налаштовано на сервері", 503);
+    return d.threads;
+  };
+  crm.post("/integrations/threads/app", async (req, reply) => {
+    const b = z.object({ appId: str(30).optional(), appSecret: str(64).optional() }).strict().safeParse(req.body);
+    if (!b.success) return bad(reply, b.error);
+    const patch: Record<string, string> = {};
+    if (b.data.appId !== undefined) patch.THREADS_APP_ID = b.data.appId;
+    if (b.data.appSecret) patch.THREADS_APP_SECRET = b.data.appSecret;
+    try {
+      const keys = await svc.set(patch, actor(req));
+      changed("threads", "Збережено дані застосунку Threads");
+      return { ok: true, keys };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+  crm.post("/integrations/threads/start", async (req, reply) => {
+    try {
+      return { ok: true, ...(await threads().start(actor(req))) };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+  crm.post("/integrations/threads/token", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const b = z.object({ token: str(2000).min(20) }).strict().safeParse(req.body);
+    if (!b.success) return bad(reply, b.error);
+    try {
+      const r = await threads().manualToken(b.data.token, actor(req));
+      changed("threads", `Threads @${r.username} підключено`);
+      return { ok: true, ...r };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
   crm.post("/integrations/:id/test", async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!isCard(id)) return reply.code(404).send({ ok: false, error: "Невідома інтеграція" });
@@ -271,6 +319,7 @@ export async function registerIntegrationRoutes(
     if (id === "telegram") r = await svc.testTelegram();
     else if (id === "np") r = await svc.testNp();
     else if (id === "ai") r = await svc.testAi();
+    else if (id === "threads") r = await svc.testThreads();
     else if (id === "site") {
       const c = await d.site.checkConfig();
       r = { ok: c.ok, message: c.message };
@@ -323,6 +372,20 @@ export async function registerPublicStage5Routes(app: FastifyInstance, d: Integr
     }
   });
 
+  app.get("/api/integrations/threads/callback", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const q = req.query as Record<string, string | undefined>;
+    try {
+      if (!d.threads) throw new ThreadsError("Threads не налаштовано на сервері");
+      const r = await d.threads.callback({ code: q.code, state: q.state, error: q.error, error_reason: q.error_reason, error_description: q.error_description });
+      d.bus.emitEvent({ node: "threads", kind: "integration", text: `Threads @${r.username} підключено`, path: ["threads", "api", "crm"] });
+      return reply.redirect("/crm#settings/threads-ok", 302);
+    } catch (e) {
+      const msg = e instanceof ThreadsError ? e.message : e instanceof ThreadsApiError ? explainThreadsError(e) : "Помилка підключення Threads";
+      if (!(e instanceof ThreadsError || e instanceof ThreadsApiError)) log.error({ err: String(e) }, "threads.oauth_failed");
+      return reply.redirect(`/crm#settings/threads-error/${encodeURIComponent(msg.slice(0, 200))}`, 302);
+    }
+  });
+
   app.get("/api/public/catalog", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (_req, reply) => {
     const items = await d.site.publicCatalog();
     return reply.header("cache-control", "public, max-age=60").send({ ok: true, updatedAt: new Date().toISOString(), items });
@@ -358,7 +421,7 @@ async function audit(prisma: PrismaClient, action: string, after: Record<string,
   await prisma.auditLog.create({ data: { action, entityType: "Integration", after: after as object } }).catch(() => undefined);
 }
 
-function cardNode(card: string): "tgbot" | "instagram" | "facebook" | "ads" | "np" | "ai" | "site" | "tggroups" {
+function cardNode(card: string): "tgbot" | "instagram" | "facebook" | "threads" | "ads" | "np" | "ai" | "site" | "tggroups" {
   return ({ telegram: "tgbot", groups: "tggroups" } as Record<string, "tgbot" | "tggroups">)[card] ?? (card as "instagram");
 }
 

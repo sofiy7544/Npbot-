@@ -30,6 +30,8 @@ export type MarketingDeps = {
   publishLive: () => boolean;
   /** Чи є ключ Claude (тексти від ІІ) чи шаблони. */
   aiLive: () => boolean;
+  /** Етап 7: Threads підключено (пости йдуть насправді, а не mock). */
+  threadsLive?: () => boolean;
 };
 
 /** Маршрути, які змінює лише власник (перевіряє хук CRM). */
@@ -53,6 +55,7 @@ const AUTOPILOT_KEYS = [
   "autopilot.channels",
   "autopilot.notes",
   "autopilot.skus",
+  "autopilot.threads",
 ] as const;
 
 /** Для CRM: картинка за публічним шляхом /media/<файл>. */
@@ -109,7 +112,7 @@ export async function registerMarketingRoutes(
     return {
       ok: true,
       settings: s,
-      live: { publish: deps.publishLive(), ai: deps.aiLive() },
+      live: { publish: deps.publishLive(), ai: deps.aiLive(), threads: deps.threadsLive?.() ?? false },
       overview,
       queue: list.queue.map(view),
       history: list.history.map(view),
@@ -141,7 +144,7 @@ export async function registerMarketingRoutes(
       .object({
         kind: z.enum(["STORY", "POST"]),
         sku: z.string().trim().max(80).nullable().optional(),
-        channels: z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2).optional(),
+        channels: z.array(z.enum(["INSTAGRAM", "FACEBOOK", "THREADS"])).min(1).max(3).optional(),
       })
       .strict()
       .safeParse(req.body);
@@ -160,8 +163,9 @@ export async function registerMarketingRoutes(
     const body = z
       .object({
         caption: z.string().trim().min(1).max(2200),
+        threadsCaption: z.string().trim().min(1).max(600),
         scheduledAt: z.string().datetime({ offset: true }).nullable(),
-        channels: z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2),
+        channels: z.array(z.enum(["INSTAGRAM", "FACEBOOK", "THREADS"])).min(1).max(3),
       })
       .partial()
       .strict()
