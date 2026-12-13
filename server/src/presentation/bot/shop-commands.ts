@@ -217,4 +217,9 @@ export function renderOrders(orders: ShopOrder[], l: Lang): string {
 
 export const phoneKeyboard = (l: Lang) => new Keyboard().requestContact(T.sharePhone(l)).resized().oneTime();
 
-export const langOf = (ctx: Context): Lang => botLang(ctx.from?.language_code);
+/**
+ * Етап 13: бот говорить із клієнтами українською (як магазин в Instagram; 95% клієнтів пишуть українською),
+ * незалежно від мови інтерфейсу Telegram — інакше привітання російською, а товари й умови з CRM українською.
+ * Описи команд у меню (syncBotCommands) й далі за language_code — вони повні для uk/ru/en.
+ */
+export const langOf = (_ctx: Context): Lang => "uk";

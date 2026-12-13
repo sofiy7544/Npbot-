@@ -334,6 +334,15 @@ button,input{font:inherit;color:inherit}
 .np[open] .np__sum::after{transform:rotate(-135deg);margin-top:-2px}
 .np__sum small{font-weight:400;color:var(--muted);font-size:13px}
 .np__body{padding:4px 0 2px}
+
+/* ---------- Етап 13: оплата й коментар ---------- */
+.pay{border:0;padding:0;margin:0 0 18px;min-width:0}
+.pay__opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1.5px solid rgba(31,31,31,.14);border-radius:14px;margin-top:8px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pay__opt:has(input:checked){border-color:var(--accent);background:rgba(28,58,46,.04)}
+.pay__opt input{margin:3px 0 0;width:20px;height:20px;accent-color:var(--accent);flex:none}
+.pay__opt b{display:block;font-size:15px}
+.pay__opt small{display:block;color:var(--muted);font-size:13px;line-height:1.4;margin-top:2px}
+.input--area{min-height:64px;resize:vertical;line-height:1.4;padding-top:12px;font:inherit}
 .np-wrap{position:relative}
 .np-list{
   position:absolute;left:0;right:0;top:100%;z-index:40;margin:4px 0 0;padding:4px;list-style:none;

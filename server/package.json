@@ -17,7 +17,7 @@
     "test:agent": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/application/use-cases/conversations/agent.test.ts",
     "test:stage2": "npm run test:meta && npm run test:agent",
     "test:stage3": "tsx scripts/stage3.test.ts",
-    "test:all": "npm run test:orders && npm run test:stage2 && npm run test:stage3 && npm run test:stage4 && npm run test:stage5 && npm run test:stage6 && npm run test:stage7 && npm run test:stage8 && npm run test:stage9 && npm run test:stage10 && npm run test:stage11 && npm run test:stage12",
+    "test:all": "npm run test:orders && npm run test:stage2 && npm run test:stage3 && npm run test:stage4 && npm run test:stage5 && npm run test:stage6 && npm run test:stage7 && npm run test:stage8 && npm run test:stage9 && npm run test:stage10 && npm run test:stage11 && npm run test:stage12 && npm run test:stage13",
     "test:parser:legacy": "tsx src/parser.test.ts && tsx src/parser.stress.test.ts && tsx src/parser.mass.test.ts && tsx src/parser.real.test.ts",
     "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",
@@ -40,7 +40,8 @@
     "test:stage9": "tsx scripts/stage9.test.ts",
     "test:stage10": "tsx scripts/stage10.test.ts",
     "test:stage11": "tsx scripts/stage11.test.ts",
-    "test:stage12": "tsx scripts/stage12.test.ts"
+    "test:stage12": "tsx scripts/stage12.test.ts",
+    "test:stage13": "tsx scripts/stage13.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

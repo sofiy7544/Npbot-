@@ -37,6 +37,7 @@ import { signWebAppData, verifiedContactPhone, verifyWebAppData } from "../src/s
 import { groupCatalog, miniAppConfirmation, miniAppUrl, statusMessage } from "../src/domain/miniapp.js";
 import { thermoClaimIssue } from "../src/domain/product-specs.js";
 import { REQUISITES_BY_MANAGER } from "../src/domain/sales-playbook.js";
+import { isSellable } from "../src/domain/stock.js";
 
 let passed = 0;
 let failed = 0;
@@ -140,6 +141,7 @@ async function main() {
     await prisma.orderItem.deleteMany({ where: { orderId: { in: oids } } });
     await prisma.shipmentEvent.deleteMany({ where: { shipment: { orderId: { in: oids } } } }).catch(() => undefined);
     await prisma.shipment.deleteMany({ where: { orderId: { in: oids } } });
+    await prisma.shipment.deleteMany({ where: { ttn: "20450000012345" } }); // залишок від перерваного прогону
     await prisma.stockMovement.deleteMany({ where: { orderId: { in: oids } } }).catch(() => undefined);
     await prisma.order.deleteMany({ where: { id: { in: oids } } });
     await prisma.message.deleteMany({ where: { conversationId: { in: ids } } });
@@ -201,7 +203,9 @@ async function main() {
   const priceOf = new Map(dbProducts.map((p) => [p.sku, p]));
   const allColors = models.flatMap((m) => m.colors);
   assert(cat.status === 200 && models.length >= 3 && allColors.length >= 10, "вітрина: моделі з кольорами з каталогу CRM", { models: models.length, colors: allColors.length });
-  assert(allColors.every((x) => priceOf.get(x.sku)?.price === x.price && priceOf.get(x.sku)?.inStock === x.inStock), "ціни й наявність — з CRM (Товари)");
+  // Етап 13: наявність — одне правило isSellable (прапорець + вільний залишок), як на сайті й у ІІ.
+  assert(allColors.every((x) => { const p = priceOf.get(x.sku); return p?.price === x.price && !!p && isSellable(p) === x.inStock; }), "ціни й наявність — з CRM (Товари)",
+    allColors.filter((x) => { const p = priceOf.get(x.sku); return !(p?.price === x.price && !!p && isSellable(p) === x.inStock); }).map((x) => ({ sku: x.sku, price: x.price, inStock: x.inStock, db: priceOf.get(x.sku) && { price: priceOf.get(x.sku)!.price, f: priceOf.get(x.sku)!.inStock, q: priceOf.get(x.sku)!.stockQty, r: priceOf.get(x.sku)!.reservedQty } })).slice(0, 5));
   assert(allColors.every((x) => !x.oldPrice || priceOf.get(x.sku)?.oldPriceVerified === true), "закреслена ціна — лише підтверджена власником");
   assert(models.every((m) => !thermoClaimIssue(m.specs.map((s) => `${s.label} ${s.value}`).join(". ") + ". " + m.desc, { name: m.title, volume: m.title })), "характеристики й опис — лише перевірені цифри (product-specs)");
   assert(allColors.every((x) => x.images.every((u) => u.startsWith("https://stanleybrand.com.ua/"))), "фото — https-адреси сайту");

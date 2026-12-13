@@ -7,7 +7,7 @@
 import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
-import { paymentState, prepayRequired } from "../../../domain/shop-rules.js";
+import { orderTerms, paymentState, prepayRequired } from "../../../domain/shop-rules.js";
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -91,7 +91,8 @@ export type OrderUpdate = Partial<{
 
 /** Етап 10: підпис стану оплати (CRM, Telegram). */
 export function withPayment<T extends Order>(o: T): T & { payment: { code: string; label: string } } {
-  return { ...o, payment: paymentState(o) };
+  // Етап 13: terms — готові суми для CRM (передоплата, наложка на пошті = сума − передоплата, орієнтовна комісія НП).
+  return { ...o, payment: paymentState(o), terms: orderTerms(o) };
 }
 
 /** Етап 9: що OrderService повідомляє складу (StockService). Обидва методи ніколи не кидають. */

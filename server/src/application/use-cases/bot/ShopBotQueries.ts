@@ -3,6 +3,7 @@
  * Жодних персональних даних інших клієнтів: замовлення шукаються лише за Telegram-id користувача
  * або за номером, який Telegram підтвердив як його власний (request_contact).
  */
+import { isSellable } from "../../../domain/stock.js";
 import type { OrderStatus, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
@@ -35,9 +36,11 @@ export class ShopBotQueries {
     const score = new Map(sold.map((s) => [s.sku, s._sum.qty ?? 0]));
     const products = await this.prisma.product.findMany({
       where: { isActive: true, inStock: true },
-      select: { sku: true, name: true, price: true, oldPrice: true, oldPriceVerified: true },
+      select: { sku: true, name: true, price: true, oldPrice: true, oldPriceVerified: true, inStock: true, stockQty: true, reservedQty: true },
     });
     return products
+      .filter((p) => isSellable(p))
+      .map(({ inStock: _i, stockQty: _s, reservedQty: _r, ...p }) => p)
       .map(({ oldPriceVerified, ...p }) => ({ ...p, oldPrice: shownOldPrice({ ...p, oldPriceVerified }) }))
       .map((p) => ({ ...p, s: (score.get(p.sku) ?? 0) * 10 + (p.oldPrice ? 1 : 0) }))
       .sort((a, b) => b.s - a.s || a.price - b.price)

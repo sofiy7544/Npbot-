@@ -89,6 +89,14 @@ no TTN in NP mock mode). Grouping/texts: `domain/miniapp.ts`. Bot: menu button s
 (`tg.menu_button_synced`), short `/start` with one web_app button, first AI reply gets `shopButton`. No migration.
 Test: `npm run test:stage12`.
 
+**Stage 13** (README «Етап 13»): availability is one rule everywhere — `domain/stock.ts isSellable` (inStock flag AND
+free stock = stockQty − reservedQty > 0 when tracked); used by `productToCatalogItem`, `SiteService.publicCatalog`,
+`ShopBotQueries`, `ContentService`, the integration dry-run. `StockService.setQty` turns `inStock` back on when free
+stock becomes > 0 (migration `10_stock_flag` did it once for existing rows). NP lookups: `domain/np-warehouses.ts`
+(`rankWarehouses`: exact number, then prefix, then address; restricted «тільки для мешканців» last; `/api/np/warehouses`
+returns `restricted`). `withPayment` adds `terms` (orderTerms) for the CRM card. Customer-facing bot texts are Ukrainian
+(`langOf` → "uk"; menu descriptions still per language_code); Mini App is Ukrainian-only.
+
 ---
 
 ## `server/` — the hub

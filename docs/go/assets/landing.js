@@ -118,6 +118,14 @@
     $("npWh").placeholder = T.warehousePh || "";
     setText("npTitle", T.deliveryTitle);
     setText("npOptional", T.deliveryOptional);
+    setText("payLabel", T.payTitle || "Оплата");
+    setText("payCod", T.payCod || "Накладений платіж");
+    setText("payCodSub", String(T.payCodSub || "").replace("{prepay}", money(SHIP.prepay || 200)).replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
+    setText("payFull", T.payFull || "Повна оплата на рахунок ФОП");
+    setText("payFullSub", T.payFullSub || "");
+    setText("commentLabel", T.comment || "Коментар");
+    setText("commentOpt", T.commentOpt || "");
+    $("comment").placeholder = T.commentPh || "";
     setText("summaryTitle", T.summaryTitle);
     setText("totalLbl", T.total);
     setText("sumSaveLbl", T.discount);
@@ -380,11 +388,18 @@
   $("qtyMinus").addEventListener("click", function () { setQty(state.qty - 1); });
   $("qtyPlus").addEventListener("click", function () { setQty(state.qty + 1); });
 
+  /** Етап 13: обраний спосіб оплати — "cod" (наложка з передоплатою) або "card" (повна оплата на ФОП). */
+  function payment() {
+    var el = document.querySelector('input[name="pay"]:checked');
+    return el && el.value === "card" ? "card" : "cod";
+  }
+  document.querySelectorAll('input[name="pay"]').forEach(function (r) { r.addEventListener("change", function () { updateSummary(); }); });
+
   function totals() {
     var p = P(), c = C(), unit = priceOf(p, c);
     var subtotal = unit * state.qty;
     // Доставка (тариф НП) і комісія НП за наложку в суму не входять — їх сплачують пошті при отриманні.
-    var prepay = Math.min(SHIP.prepay || 200, subtotal);
+    var prepay = payment() === "cod" ? Math.min(SHIP.prepay || 200, subtotal) : 0;
     return { unit: unit, subtotal: subtotal, shipping: 0, cod: 0, prepay: prepay, total: subtotal };
   }
 
@@ -394,7 +409,11 @@
     setText("sumLinePrice", money((old || t.unit) * state.qty));
     if (old) setText("sumSave", "−" + money((old - t.unit) * state.qty));
     setText("sumShip", T.shippingFree || "за тарифами НП");
-    setText("sumCod", money(t.prepay));
+    var full = payment() === "card";
+    setText("sumCodLbl", full ? (T.fullLbl || "Оплата на рахунок ФОП") : T.codLbl);
+    setText("sumCod", money(full ? t.total : t.prepay));
+    setText("sumHint", full ? (T.fullHint || "Доставку оплачуєте Новій Пошті за її тарифами. Комісії за наложку немає.")
+      : String(T.freeHint || "").replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
     setText("sumTotal", money(t.total));
   }
 
@@ -683,7 +702,8 @@
     var hasDelivery = !!cityText;
     var utm = utmInfo(), src = sourceLabel(utm);
 
-    var note = ["Лендинг /go/ (?model=" + (p.slug || p.id) + ")"];
+    var userNote = String($("comment").value || "").trim().slice(0, 500);
+    var note = userNote ? [userNote, "Лендинг /go/ (?model=" + (p.slug || p.id) + ")"] : ["Лендинг /go/ (?model=" + (p.slug || p.id) + ")"];
     if (src) note.push("Джерело: " + src);
     var utmPairs = Object.keys(utm).filter(function (k) { return k !== "fbclid" && k !== "ttclid"; })
       .map(function (k) { return k + "=" + utm[k]; });
@@ -714,7 +734,7 @@
           city: cityText || ORDER.cityPlaceholder || "Уточнити під час дзвінка",
           locker: hasDelivery ? whText : "",
         },
-        payment: "cod",
+        payment: payment(),                      // етап 13: "cod" | "card" — як на основному сайті
         subtotal: t.subtotal,
         shippingCost: t.shipping,
         codFee: t.cod,

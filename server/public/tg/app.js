@@ -10,10 +10,9 @@
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var inTelegram = !!(tg && tg.initData);
   var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
-  var lang = (function (c) {
-    c = String(c || (navigator.language || "uk")).toLowerCase();
-    return c.indexOf("ru") === 0 ? "ru" : c.indexOf("en") === 0 ? "en" : "uk";
-  })(user && user.language_code);
+  // Етап 13: магазин говорить українською (як у Instagram; 95% клієнтів пишуть українською).
+  // Назви кольорів, моделей і умови приходять із CRM українською — інша мова інтерфейсу давала суміш.
+  var lang = "uk";
   document.documentElement.lang = lang;
 
   // ── Тексти ─────────────────────────────────────────────────
@@ -31,64 +30,18 @@
       sharePhone: "📱 Поділитися номером з Telegram", delivery: "Доставка Новою Поштою", city: "Місто", cityPh: "Почніть вводити місто",
       branch: "Відділення", locker: "Поштомат", whPh: "Номер або адреса", whPick: "Спершу оберіть місто зі списку",
       payment: "Оплата", cod: "Накладений платіж", codSub: function (p, f) { return "Передоплата " + p + " на рахунок ФОП, решта — на пошті. НП бере за наложку " + f + "."; },
-      full: "Повна оплата на рахунок ФОП", fullSub: "Без комісії. Реквізити бот надішле одразу.",
+      full: "Повна оплата на рахунок ФОП", fullSub: "Без комісії за наложку. Реквізити надішлемо в чат.",
       comment: "Коментар", commentPh: "Необовʼязково",
       nowPay: "Зараз на рахунок ФОП", atPost: "На пошті", confirmBtn: function (s) { return "Підтвердити замовлення · " + s; },
       sending: "Надсилаємо…",
       errName: "Вкажіть імʼя", errLast: "Вкажіть прізвище", errPhone: "Номер повністю: +380 XX XXX XX XX", errCity: "Вкажіть місто", errWh: "Вкажіть відділення",
       errNet: "Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.", errSrv: "Замовлення не надіслано. Спробуйте ще раз або напишіть нам у чат.",
       onlyTg: "Оформлення працює в Telegram — відкрийте магазин через бота @StanSmayBot.",
-      doneTitle: "Дякуємо! Замовлення прийнято", doneText: "Бот надішле в чат підтвердження й реквізити для оплати.",
+      doneTitle: "Дякуємо! Замовлення прийнято", doneText: "Бот надішле в чат підтвердження, а реквізити для оплати — бот або менеджер.",
       doneText2: "Менеджер зв’яжеться, якщо щось уточнити.", backToChat: "Повернутися в чат", more: "Продовжити покупки",
       loadErr: "Не вдалося завантажити каталог.", retry: "Спробувати ще раз", npDown: "Нова Пошта не відповідає — впишіть вручну",
-    },
-    ru: {
-      hello: "Оригинальные Stanley", helloSub: "Отправка из Одессы Новой Почтой 1–2 дня 🇺🇦📦",
-      colors: function (n) { return n + " " + plural(n, "цвет", "цвета", "цветов"); },
-      from: "от", out: "Нет в наличии", inStock: "В наличии", color: "Цвет", qty: "Количество",
-      specs: "Характеристики", buy: "Купить", addMore: "Добавить и выбрать ещё", added: "Добавлено в корзину",
-      notify: "Сообщить, когда появится", notified: "Готово — бот напишет, как только появится 🤍", notifiedAvail: "Этот цвет уже в наличии 🤍",
-      cart: "Корзина", cartEmpty: "Корзина пуста", toCatalog: "В каталог", remove: "Убрать", total: "Итого",
-      cartBtn: function (n, s) { return "Корзина · " + n + " шт · " + s; }, checkoutBtn: function (s) { return "Оформить · " + s; },
-      deliveryNote: "Доставку оплачиваете Новой Почте по её тарифам.",
-      checkout: "Оформление", contacts: "Получатель", firstName: "Имя", lastName: "Фамилия", phone: "Телефон",
-      sharePhone: "📱 Поделиться номером из Telegram", delivery: "Доставка Новой Почтой", city: "Город", cityPh: "Начните вводить город",
-      branch: "Отделение", locker: "Почтомат", whPh: "Номер или адрес", whPick: "Сначала выберите город из списка",
-      payment: "Оплата", cod: "Наложенный платёж", codSub: function (p, f) { return "Предоплата " + p + " на счёт ФОП, остаток — на почте. НП берёт за наложку " + f + "."; },
-      full: "Полная оплата на счёт ФОП", fullSub: "Без комиссии. Реквизиты бот пришлёт сразу.",
-      comment: "Комментарий", commentPh: "Необязательно",
-      nowPay: "Сейчас на счёт ФОП", atPost: "На почте", confirmBtn: function (s) { return "Подтвердить заказ · " + s; },
-      sending: "Отправляем…",
-      errName: "Укажите имя", errLast: "Укажите фамилию", errPhone: "Номер полностью: +380 XX XXX XX XX", errCity: "Укажите город", errWh: "Укажите отделение",
-      errNet: "Не удалось отправить. Проверьте интернет и попробуйте ещё раз.", errSrv: "Заказ не отправлен. Попробуйте ещё раз или напишите нам в чат.",
-      onlyTg: "Оформление работает в Telegram — откройте магазин через бота @StanSmayBot.",
-      doneTitle: "Спасибо! Заказ принят", doneText: "Бот пришлёт в чат подтверждение и реквизиты для оплаты.",
-      doneText2: "Менеджер свяжется, если нужно что-то уточнить.", backToChat: "Вернуться в чат", more: "Продолжить покупки",
-      loadErr: "Не удалось загрузить каталог.", retry: "Попробовать ещё раз", npDown: "Новая Почта не отвечает — впишите вручную",
-    },
-    en: {
-      hello: "Original Stanley", helloSub: "Shipped from Odesa by Nova Poshta in 1–2 days 🇺🇦📦",
-      colors: function (n) { return n + " " + (n === 1 ? "colour" : "colours"); },
-      from: "from", out: "Out of stock", inStock: "In stock", color: "Colour", qty: "Quantity",
-      specs: "Specifications", buy: "Buy", addMore: "Add and keep shopping", added: "Added to cart",
-      notify: "Notify me when available", notified: "Done — the bot will message you once it is back 🤍", notifiedAvail: "This colour is already in stock 🤍",
-      cart: "Cart", cartEmpty: "Your cart is empty", toCatalog: "To the catalogue", remove: "Remove", total: "Total",
-      cartBtn: function (n, s) { return "Cart · " + n + " pcs · " + s; }, checkoutBtn: function (s) { return "Checkout · " + s; },
-      deliveryNote: "Delivery is paid to Nova Poshta at its rates.",
-      checkout: "Checkout", contacts: "Recipient", firstName: "First name", lastName: "Last name", phone: "Phone",
-      sharePhone: "📱 Share my Telegram number", delivery: "Nova Poshta delivery", city: "City", cityPh: "Start typing a city",
-      branch: "Branch", locker: "Parcel locker", whPh: "Number or address", whPick: "Pick a city from the list first",
-      payment: "Payment", cod: "Cash on delivery", codSub: function (p, f) { return p + " prepayment to our FOP account, the rest at the post office. Nova Poshta charges " + f + " for COD."; },
-      full: "Full payment to our FOP account", fullSub: "No fees. The bot sends the account details right away.",
-      comment: "Comment", commentPh: "Optional",
-      nowPay: "Now to the FOP account", atPost: "At the post office", confirmBtn: function (s) { return "Confirm order · " + s; },
-      sending: "Sending…",
-      errName: "Enter your first name", errLast: "Enter your last name", errPhone: "Full number: +380 XX XXX XX XX", errCity: "Enter a city", errWh: "Enter a branch",
-      errNet: "Could not send. Check your connection and try again.", errSrv: "The order was not sent. Try again or write to us in the chat.",
-      onlyTg: "Checkout works in Telegram — open the shop via @StanSmayBot.",
-      doneTitle: "Thank you! Order placed", doneText: "The bot will send a confirmation and payment details to the chat.",
-      doneText2: "A manager will contact you if anything needs clarifying.", backToChat: "Back to chat", more: "Keep shopping",
-      loadErr: "Could not load the catalogue.", retry: "Try again", npDown: "Nova Poshta is not responding — type it in",
+      restricted: "Обмежений доступ — перевірте, чи можете туди прийти",
+      firstNamePh: "Напр. Олена", lastNamePh: "Напр. Коваль",
     },
   }[lang];
 
@@ -98,7 +51,7 @@
     if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few;
     return many;
   }
-  var loc = { uk: "uk-UA", ru: "ru-UA", en: "en-GB" }[lang];
+  var loc = "uk-UA";
   function uah(n) { return Math.round(n).toLocaleString(loc).replace(/ /g, " ") + " ₴"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(sel) { return document.querySelector(sel); }
@@ -129,9 +82,12 @@
 
   var native = !!(tg && tg.MainButton && inTelegram);
   var mainHandler = null;
+  var mainText = null, mainOpts = {}, typing = false;
   function mainButton(text, onClick, opts) {
     opts = opts || {};
     mainHandler = onClick;
+    mainText = text; mainOpts = opts;
+    if (typing) text = null; // етап 13: під час введення кнопка не закриває підказки міста/відділення
     if (native) {
       var mb = tg.MainButton;
       if (!text) { mb.hide(); return; }
@@ -146,6 +102,30 @@
     btn.disabled = !!(opts.disabled || opts.progress);
   }
   if (native) tg.MainButton.onClick(function () { if (mainHandler) mainHandler(); });
+  function setTyping(on) {
+    if (typing === on) return;
+    typing = on;
+    mainButton(mainText, mainHandler, mainOpts);
+  }
+  // Етап 13: поки відкритий список підказок міста / відділення — головну кнопку ховаємо (вона закривала підказки),
+  // щойно список закрився (вибрали або сховали) — повертаємо. На будь-який фокус не ховаємо: у Telegram Desktop
+  // людина друкує й одразу тисне кнопку.
+  function syncSuggest() {
+    setTyping(Array.prototype.some.call(document.querySelectorAll(".suggest"), function (x) { return !x.hidden; }));
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i].target;
+        if (list[i].type === "childList" || (t.classList && t.classList.contains("suggest"))) { syncSuggest(); return; }
+      }
+    }).observe(app, { subtree: true, attributes: true, attributeFilter: ["hidden"], childList: true });
+  }
+  function showSuggest(box) {
+    box.hidden = false;
+    syncSuggest();
+    try { box.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { box.scrollIntoView(false); }
+  }
   $("#mainbtn").addEventListener("click", function () { if (!native && mainHandler) mainHandler(); });
 
   var backHandler = null;
@@ -322,8 +302,8 @@
 
     checkout: function () {
       if (!cartLines().length) return go("cart", null, true);
-      if (form.firstName == null && user) form.firstName = user.first_name || "";
-      if (form.lastName == null && user) form.lastName = user.last_name || "";
+      if (form.firstName == null && user) form.firstName = realName(user.first_name);
+      if (form.lastName == null && user) form.lastName = realName(user.last_name);
       if (!form.wh) form.wh = "branch";
       if (!form.pay) form.pay = "cod";
       var total = cartTotal();
@@ -335,7 +315,7 @@
       var html = '<h2 class="title">' + esc(L.checkout) + "</h2>" +
         (!inTelegram ? '<div class="section-title"></div><div class="banner">' + esc(L.onlyTg) + "</div>" : "") +
         '<div class="section-title">' + esc(L.contacts) + '</div><div class="group">' +
-        field("firstName", L.firstName, "text", "given-name") + field("lastName", L.lastName, "text", "family-name") +
+        field("firstName", L.firstName, "text", "given-name", L.firstNamePh) + field("lastName", L.lastName, "text", "family-name", L.lastNamePh) +
         field("phone", L.phone, "tel", "tel", "+380") + "</div>" +
         (tg && tg.requestContact && inTelegram && !form.contactProof ? '<button type="button" class="btn-secondary share" id="share">' + esc(L.sharePhone) + "</button>" : "") +
         '<div class="section-title">' + esc(L.delivery) + '</div><div class="group">' +
@@ -393,6 +373,11 @@
     if (n) mainButton(L.cartBtn(n, uah(cartTotal())), function () { go("cart"); });
     else mainButton(null);
   }
+  /** Етап 13: підставляємо імʼя з Telegram, лише якщо схоже на справжнє (літери, апостроф, дефіс), а не нік чи емодзі. */
+  function realName(v) {
+    v = String(v || "").trim();
+    return /^[A-Za-zА-ЩЬЮЯЄІЇҐа-щьюяєіїґЁёЫыЭэЪъ][A-Za-zА-ЩЬЮЯЄІЇҐа-щьюяєіїґЁёЫыЭэЪъ'’ʼ-]{1,29}$/.test(v) ? v : "";
+  }
   function strip(f) { var o = {}; Object.keys(f).forEach(function (k) { if (k !== "contactProof" && k !== "npDown") o[k] = f[k]; }); return o; }
 
   function field(key, label, type, ac, ph) {
@@ -446,7 +431,7 @@
         if (j.__status === 503) { form.npDown = true; box.hidden = true; return; }
         var items = j.items || [];
         box.innerHTML = items.slice(0, 8).map(function (c) { return '<button type="button" data-ref="' + esc(c.ref) + '" data-name="' + esc(c.name) + '">' + esc(c.name) + (c.area ? "<small>" + esc(c.area) + "</small>" : "") + "</button>"; }).join("");
-        box.hidden = !items.length;
+        if (items.length) showSuggest(box); else box.hidden = true;
         box.querySelectorAll("button").forEach(function (b) {
           b.addEventListener("click", function () {
             haptic("select");
@@ -469,8 +454,9 @@
       api("/api/np/warehouses?cityRef=" + encodeURIComponent(form.cityRef) + "&type=" + type + (q ? "&q=" + encodeURIComponent(q.trim()) : "")).then(function (j) {
         if (j.__status === 503) { form.npDown = true; box.hidden = true; return; }
         var items = j.items || [];
-        box.innerHTML = items.slice(0, 20).map(function (w) { return '<button type="button" data-ref="' + esc(w.ref) + '" data-num="' + esc(w.number) + '" data-name="' + esc(w.name) + '">' + esc(w.name) + "</button>"; }).join("");
-        box.hidden = !items.length;
+        // Етап 13: сервер ставить відділення з обмеженим доступом («тільки для мешканців») у кінець — позначаємо їх.
+        box.innerHTML = items.slice(0, 20).map(function (w) { return '<button type="button" data-ref="' + esc(w.ref) + '" data-num="' + esc(w.number) + '" data-name="' + esc(w.name) + '">' + esc(w.name) + (w.restricted ? "<small>" + esc(L.restricted) + "</small>" : "") + "</button>"; }).join("");
+        if (items.length) showSuggest(box); else box.hidden = true;
         box.querySelectorAll("button").forEach(function (b) {
           b.addEventListener("click", function () {
             haptic("select");

@@ -10,6 +10,7 @@
  *   - Structured failure logging with request/response audit
  *   - Mock mode (no NP_API_KEY) returns realistic fake data
  */
+import { rankWarehouses } from "../../domain/np-warehouses.js";
 import { createHash } from "node:crypto";
 import type {
   NovaPoshtaClient,
@@ -179,8 +180,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       all.sort((a, b) => Number(a.number) - Number(b.number));
       await this.cache.set(cacheKey, "listWarehouses", args, all, this.lookupTtl()).catch(() => {});
     }
-    const q = (opts.query ?? "").toLowerCase().trim().replace(/^№/, "");
-    return ok(all.filter((w) => !q || w.number.startsWith(q) || w.description.toLowerCase().includes(q)).slice(0, limit));
+    return ok(rankWarehouses(all, opts.query, limit));
   }
 
   async findWarehouse(opts: { cityRef: string; number: string; isPostomat: boolean }): Promise<Result<NpWarehouse | null>> {

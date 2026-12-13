@@ -137,7 +137,10 @@ export class StockService {
       const cur = await tx.product.findUnique({ where: { id: productId } });
       if (!cur) throw new StockError("Товар не знайдено", 404);
       if (cur.stockQty === qty) return cur;
-      const updated = await tx.product.update({ where: { id: productId }, data: { stockQty: qty } });
+      // Етап 13: поповнення (вільний залишок > 0) знову робить товар «в наявності» — інакше прапорець,
+      // знятий колись при імпорті/розпродажі, ховав товар з сайту й Telegram-магазину попри залишок.
+      const restocked = qty != null && qty - (cur.reservedQty ?? 0) > 0 && !cur.inStock;
+      const updated = await tx.product.update({ where: { id: productId }, data: { stockQty: qty, ...(restocked ? { inStock: true } : {}) } });
       await this.log(tx, updated, {
         kind: opts.kind ?? "adjust",
         qty: (qty ?? 0) - (cur.stockQty ?? 0),

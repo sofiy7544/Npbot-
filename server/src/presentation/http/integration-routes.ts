@@ -31,6 +31,7 @@
  *   GET  /api/public/catalog                  ціни/наявність/видимість товарів для сайту (CORS, кеш 60 с)
  *   POST /api/public/track                    анонімні події сайту, ліміт запитів
  */
+import { isSellable } from "../../domain/stock.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
@@ -491,7 +492,9 @@ async function testMeta(d: IntegrationDeps, id: "facebook" | "instagram" | "ads"
 
 /** Пробне замовлення з сайту: та сама перевірка, що й POST /api/orders, але нічого не зберігається. */
 async function dryRunOrder(d: IntegrationDeps): Promise<{ ok: boolean; message: string }> {
-  const product = await d.prisma.product.findFirst({ where: { isActive: true, inStock: true }, select: { sku: true, name: true, price: true } });
+  const product = (
+    await d.prisma.product.findMany({ where: { isActive: true, inStock: true }, select: { sku: true, name: true, price: true, inStock: true, stockQty: true, reservedQty: true } })
+  ).find((p) => isSellable(p));
   if (!product) return { ok: false, message: "У «Товарах» немає жодного товару в наявності" };
   const sample = {
     order: {

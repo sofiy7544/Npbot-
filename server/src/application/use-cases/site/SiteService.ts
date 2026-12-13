@@ -8,6 +8,7 @@
  *    (sessionStorage). Зберігається в Redis: HyperLogLog на унікальні сесії + лічильники, 40 днів;
  *  - перевірка, що сайт дивиться на цей сервер (window.STANLEY_API_BASE у site-config.js).
  */
+import { isSellable } from "../../../domain/stock.js";
 import type { PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
@@ -56,7 +57,7 @@ export class SiteService {
   async publicCatalog(): Promise<PublicCatalogItem[]> {
     if (this.catalogCache && this.now().getTime() - this.catalogCache.at < 60_000) return this.catalogCache.items;
     const rows = await this.d.prisma.product.findMany({
-      select: { sku: true, price: true, oldPrice: true, oldPriceVerified: true, inStock: true, isActive: true },
+      select: { sku: true, price: true, oldPrice: true, oldPriceVerified: true, inStock: true, isActive: true, stockQty: true, reservedQty: true },
       orderBy: { sku: "asc" },
     });
     const items = rows.map((r) => ({
@@ -64,7 +65,7 @@ export class SiteService {
       slug: r.sku,
       price: r.price,
       oldPrice: shownOldPrice(r), // лише підтверджена власником (етап 10)
-      inStock: r.inStock,
+      inStock: isSellable(r), // етап 13: те саме правило, що в CRM, боті й Telegram-магазині
       visible: r.isActive,
     }));
     this.catalogCache = { at: this.now().getTime(), items };

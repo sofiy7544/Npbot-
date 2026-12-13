@@ -5,6 +5,7 @@
  *
  * Стан — у таблиці ContentPost (переживає перезапуски). tick() викликає планувальник у main.ts.
  */
+import { isSellable } from "../../../domain/stock.js";
 import type { ContentKind, ContentPost, ContentStatus, Prisma, PrismaClient, Product } from "@prisma/client";
 import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
@@ -134,9 +135,11 @@ export class ContentService {
       return p;
     }
     const chosen = await this.d.settings.get("autopilot.skus");
-    const candidates = await this.d.prisma.product.findMany({
-      where: { isActive: true, inStock: true, ...(chosen.length ? { sku: { in: chosen } } : {}) },
-    });
+    const candidates = (
+      await this.d.prisma.product.findMany({
+        where: { isActive: true, inStock: true, ...(chosen.length ? { sku: { in: chosen } } : {}) },
+      })
+    ).filter((p) => isSellable(p));
     if (!candidates.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
     const since = new Date(this.now().getTime() - 30 * 86_400_000);
     const [sold, recent] = await Promise.all([

@@ -18,6 +18,7 @@
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
+import { isRestrictedWarehouse } from "../../domain/np-warehouses.js";
 import type { ObservedMessageStore } from "../../infrastructure/telegram/ChatModeGuard.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
@@ -252,7 +253,8 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     if (!r.ok) return reply.code(503).send({ ok: false, items: [], error: "Нова Пошта не відповідає — впишіть відділення вручну" });
     return {
       ok: true,
-      items: r.value.map((w) => ({ ref: w.ref, number: w.number, name: w.description, address: w.shortAddress })),
+      // Етап 13: restricted — «тільки для мешканців» тощо (вони вже в кінці списку).
+      items: r.value.map((w) => ({ ref: w.ref, number: w.number, name: w.description, address: w.shortAddress, restricted: isRestrictedWarehouse(w.description) })),
     };
   });
 

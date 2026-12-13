@@ -5,6 +5,7 @@
  * Після кожної зміни викликається onChanged (перезавантаження каталогу ІІ),
  * щоб нова ціна/наявність діяли одразу, без перезапуску сервера.
  */
+import { isSellable } from "../../../domain/stock.js";
 import type { Prisma, PrismaClient, Product } from "@prisma/client";
 import type { CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -43,7 +44,7 @@ export function productToCatalogItem(p: Product): CatalogItem {
     price: p.price,
     // Залишок 0 при обліку залишків = немає в наявності, навіть якщо прапорець не зняли.
     // Етап 9: рахуємо вільний залишок (мінус резерв під відкриті замовлення).
-    inStock: p.inStock && (p.stockQty == null || p.stockQty - (p.reservedQty ?? 0) > 0),
+    inStock: isSellable(p),
     status: p.isActive ? "active" : "hidden",
     desc: safeDesc(p),
     oldPrice: p.oldPrice,

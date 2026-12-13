@@ -493,6 +493,13 @@
   });
 
   // Етап 10: стан оплати (передоплата 200 грн для наложки, чек на перевірку) — з сервера (shop-rules paymentState).
+  /* Етап 13: суми наложки — із сервера (order.terms, shop-rules.ts); запасний розрахунок — та сама формула. */
+  function codTerms(o) {
+    if (o.terms) return o.terms;
+    var prepay = Math.max(o.prepayRequired || 0, o.prepaidAmount || 0);
+    var cod = Math.max(0, (o.total || 0) - (o.shippingCost || 0) - prepay);
+    return { prepay: prepay, cod: cod, npFee: cod > 0 ? Math.round(20 + cod * 0.02) : 0 };
+  }
   function payTag(o) {
     var p = o.payment;
     if (!p || p.code === "PAID" || p.code === "COD_LEGACY") return "";
@@ -639,7 +646,7 @@
           (o.receiptAt ? '<span class="cell__sub cell__sub--wrap">Чек не підтверджує оплату автоматично — перевірте надходження на рахунок ФОП.</span>' : "") + "</span>" +
           (o.receiptAt ? '<button class="btn btn--sm" data-act="receipt" data-write>✓ Чек перевірено</button>' : "") + "</div>" : "") +
         (o.isPaid ? kvRow("Статус", '<span class="tag tag--ok">оплачено</span>') : "") +
-        (o.prepayRequired > 0 ? kvRow("Передоплата", uah(o.prepayRequired) + " на рахунок ФОП · на пошті " + uah(Math.max(0, o.total - Math.max(o.prepaidAmount || 0, 0))) + " + комісія НП 20 грн + 2% · доставка за тарифами НП") : "") +
+        (o.prepayRequired > 0 ? kvRow("Передоплата", uah(codTerms(o).prepay) + " на рахунок ФОП · на пошті " + uah(codTerms(o).cod) + " + комісія НП ≈ " + uah(codTerms(o).npFee) + " (20 грн + 2%) · доставка за тарифами НП") : "") +
         '<label class="cell cell--input"><span class="cell__label">Передоплата, ₴</span><input id="prepaid" type="number" inputmode="numeric" min="0" value="' + esc(o.prepaidAmount || 0) + '">' +
           '<button class="btn btn--sm" data-act="prepaid">Зберегти</button></label>') +
 

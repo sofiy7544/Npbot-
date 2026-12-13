@@ -857,8 +857,8 @@ function viewCheckout() {
     optHtml("pay", "cod", "Накладений платіж з передоплатою " + RULES.PREPAY_MIN + " грн", RULES.PREPAY_MIN + " грн — на рахунок ФОП, решту — на пошті (комісія НП " + RULES.NP_COD_FEE + ")", null) +
     optHtml("pay", "card", "Повна оплата на рахунок ФОП", "Без комісії. Реквізити надішле менеджер або бот після підтвердження", null) +
     "</div></fieldset></div>" +
-    '<div class="field" data-field="comment">' + (CO.comment ? "" : '<button type="button" class="link" data-show-comment aria-expanded="false" aria-controls="f-comment-wrap">+ Додати коментар до замовлення</button>') +
-    '<div id="f-comment-wrap"' + (CO.comment ? "" : " hidden") + '><label for="f-comment">Коментар <small>(необов\'язково)</small></label><textarea class="input" id="f-comment" name="comment" rows="3" maxlength="1000">' + esc(CO.comment) + "</textarea></div></div>" +
+    '<div class="field" data-field="comment">' +
+    '<div id="f-comment-wrap"><label for="f-comment">Коментар <small>(необов\'язково)</small></label><textarea class="input" id="f-comment" name="comment" rows="2" maxlength="1000" placeholder="Напр. подарунок — без чека в коробці">' + esc(CO.comment) + "</textarea></div></div>" +
     '<div class="sr-only" aria-hidden="true"><label for="f-website">Не заповнюйте це поле</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>' +
     '<div class="co__submit"><div id="coError" role="alert"></div>' +
     '<button type="submit" class="btn btn--primary btn--block" id="placeOrder">' + submitLabel(t) + "</button>" +
@@ -916,8 +916,6 @@ function bindCheckout() {
     saveCo();
     refreshCoTotals();
   });
-  const sc = $("[data-show-comment]", form);
-  if (sc) sc.addEventListener("click", () => { $("#f-comment-wrap").hidden = false; sc.remove(); $("#f-comment").focus(); });
   form.addEventListener("submit", e => { e.preventDefault(); placeOrder(); });
   // Липка кнопка внизу не повинна закривати поле, в якому зараз курсор.
   form.addEventListener("focusin", e => {
@@ -975,7 +973,11 @@ function placeOrder() {
   const send = api && api.enabled ? api.submit(order, { website: hp ? hp.value : "" }) : Promise.reject(new Error("Приймання замовлень на сайті тимчасово не працює."));
   send.then(res => {
     order.number = res && res.number ? res.number : null;
-    try { localStorage.setItem("dua_last_order", JSON.stringify(order)); } catch (e) {}
+    // Етап 13: склад замовлення для сторінки «Замовлення прийнято» (на сервер не надсилається).
+    const shown = Object.assign({}, order, {
+      lines: Cart.items.map(i => { const p = byId(i.id); return { name: p ? p.short : i.id, color: colorLabel(i.color), qty: i.qty, sum: Cart.linePrice(i) * i.qty }; }),
+    });
+    try { localStorage.setItem("dua_last_order", JSON.stringify(shown)); } catch (e) {}
     try {
       const all = JSON.parse(localStorage.getItem("dua_orders") || "[]");
       all.unshift(order);
@@ -1015,8 +1017,10 @@ function viewConfirmation() {
   return '<div class="wrap"><section class="conf"><div class="conf__ok">' + ICON.check + "</div>" +
     "<h1>Дякуємо, " + esc(sh.firstName || "") + "!</h1>" +
     "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + ", решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
+    (o.lines && o.lines.length ? '<div class="box"><h2 style="font-size:1.1rem">Ваше замовлення</h2><ul class="minis" style="margin:0">' +
+      o.lines.map(l => "<li><span><b>" + esc(l.name) + "</b><br>" + esc(l.color || "") + " × " + l.qty + "</span><b>" + fmt(l.sum) + "</b></li>").join("") + "</ul></div>" : "") +
     '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +
-    "<li>Менеджер або наш бот напише на " + esc(o.contact && o.contact.phone) + " і надішле реквізити ФОП " + (o.payment === "cod" ? "для передоплати " + RULES.PREPAY_MIN + " грн" : "для повної оплати") + ".</li>" +
+    "<li>Менеджер зателефонує або напише у Viber чи Telegram на номер " + esc(o.contact && o.contact.phone) + " (у робочий час), підтвердить замовлення й надішле реквізити ФОП " + (o.payment === "cod" ? "для передоплати " + RULES.PREPAY_MIN + " грн" : "для повної оплати") + ".</li>" +
     "<li>Після оплати надішліть чек у відповідь — менеджер перевірить його.</li>" +
     "<li>Відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li>" +
     "<li>" + (o.payment === "cod" ? "Решту суми сплачуєте на пошті при отриманні (комісія НП " + RULES.NP_COD_FEE + ")." : "Отримуєте посилку й оплачуєте лише доставку за тарифом НП.") + "</li></ol>" +
