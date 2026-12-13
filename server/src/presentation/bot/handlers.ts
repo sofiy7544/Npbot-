@@ -73,11 +73,17 @@ export type Handlers = {
   waitlist?: Pick<WaitlistService, "subscribe"> | null;
 };
 
+const ADMIN_CLIENT_HINT = "\n\n🧪 Перевірити, як бот спілкується з клієнтами — /client (повернутися — /admin)";
+
 export function registerHandlers(bot: Bot, deps: Handlers): void {
   /** Адмін магазину (ADMIN_TG_IDS). */
   const isAdmin = (ctx: Context): boolean => !!ctx.from && deps.adminIds.includes(ctx.from.id);
   /** Оператор: адмін, ALLOWED_CHAT_IDS або чат замовлень. */
+  /** Адміни, які увімкнули «режим клієнта» (/client) — у приватному чаті бот говорить з ними як з покупцем. */
+  const clientMode = new Set<number>();
+  const inClientMode = (ctx: Context): boolean => ctx.chat?.type === "private" && !!ctx.from && clientMode.has(ctx.from.id);
   const isStaff = (ctx: Context): boolean => {
+    if (inClientMode(ctx)) return false;
     if (isAdmin(ctx)) return true;
     const ids = [ctx.from?.id, ctx.chat?.id].filter((x): x is number => typeof x === "number");
     return ids.some((id) => (deps.allowedChatIds ?? []).includes(id) || deps.orderChats.includes(id));
@@ -113,10 +119,56 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       return;
     }
     if (isShopper(ctx) || !isStaff(ctx)) {
-      await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+      await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), {
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        reply_markup: ctx.chat?.type === "private" ? startKeyboard(langOf(ctx)) : undefined,
+      });
       return;
     }
-    await ctx.reply(renderStart(), { parse_mode: "HTML" });
+    await ctx.reply(renderStart() + ADMIN_CLIENT_HINT, { parse_mode: "HTML" });
+  });
+
+  const startKeyboard = (l: ReturnType<typeof langOf>) => {
+    const b = T.startButtons(l);
+    return new InlineKeyboard()
+      .text(b.colors, "shop:colors").text(b.how, "shop:how").row()
+      .text(b.terms, "shop:terms").text(b.orders, "shop:orders").row()
+      .url(b.site, site());
+  };
+
+  // Кнопки привітання клієнта.
+  bot.callbackQuery(/^shop:(colors|how|terms|orders)$/, async (ctx) => {
+    const l = langOf(ctx);
+    const what = ctx.match[1];
+    await ctx.answerCallbackQuery().catch(() => {});
+    if (what === "colors") {
+      const items = deps.shop ? await deps.shop.queries.bestsellers(8).catch(() => []) : [];
+      const { text, kb } = renderCatalog(items, l, site());
+      const tail = { uk: "\n\nНапишіть, який колір сподобався — оформимо 🤍", ru: "\n\nНапишите, какой цвет понравился — оформим 🤍", en: "\n\nTell me which colour you like and we will place the order 🤍" }[l];
+      await ctx.reply(text + tail, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
+    } else if (what === "how") {
+      await ctx.reply(T.howToOrder(l, site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    } else if (what === "terms") {
+      await ctx.reply(T.help(l, site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    } else if (deps.shop && ctx.from) {
+      const orders = await deps.shop.queries.ordersByTgUser(ctx.from.id).catch(() => null);
+      if (orders && orders.length) await ctx.reply(renderOrders(orders, l), { parse_mode: "HTML" });
+      else await ctx.reply(T.askPhone(l), { reply_markup: phoneKeyboard(l) });
+    }
+  });
+
+  // Адмін перевіряє бота «як клієнт»: /client — увімкнути, /admin — повернутися.
+  bot.command("client", async (ctx) => {
+    if (!isAdmin(ctx) || ctx.chat.type !== "private") return;
+    clientMode.add(ctx.from!.id);
+    await ctx.reply("🧪 <b>Режим клієнта увімкнено.</b> Тепер пишіть мені як покупець — відповідатиме ІІ-продавець, діалог з'явиться в CRM «Діалоги».\nПовернутися в режим адміна — /admin", { parse_mode: "HTML" });
+    await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: startKeyboard(langOf(ctx)) });
+  });
+  bot.command("admin", async (ctx) => {
+    if (!ctx.from || !deps.adminIds.includes(ctx.from.id) || ctx.chat.type !== "private") return;
+    clientMode.delete(ctx.from.id);
+    await ctx.reply("✅ Режим адміна. Перевірити бота як клієнт — /client", { parse_mode: "HTML" });
   });
 
   bot.command("help", async (ctx) => {
@@ -400,7 +452,13 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       return;
     }
 
-    if (ctx.message.text.length < 10) return;              // ignore short msgs
+    if (ctx.message.text.length < 10) {                    // ignore short msgs
+      // Адмін у приватному чаті написав щось коротке («привіт») — підказуємо, а не мовчимо.
+      if (ctx.chat.type === "private" && isAdmin(ctx)) {
+        await ctx.reply("Ви адміністратор: сюди я приймаю замовлення для ТТН (ПІБ, місто, відділення, телефон).\nЩоб поговорити зі мною як клієнт — /client").catch(() => {});
+      }
+      return;
+    }
 
     const result = await deps.ingest.execute({
       telegramId: BigInt(ctx.from.id),

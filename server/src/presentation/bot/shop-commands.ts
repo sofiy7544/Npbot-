@@ -51,6 +51,8 @@ export const ADMIN_COMMANDS: Cmd[] = [
 export const ADMIN_DM_COMMANDS: Cmd[] = [
   { command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" },
   { command: "inventory", description: "Інвентаризація: залишки й підрахунок" },
+  { command: "client", description: "Перевірити бота як клієнт (ІІ-продавець)" },
+  { command: "admin", description: "Повернутися в режим адміна" },
 ];
 
 type CommandsApi = Pick<Api, "setMyCommands">;
@@ -110,17 +112,50 @@ export const T = {
   start: (l: Lang, site: string, aiChat: boolean) =>
     ({
       uk:
-        `Вітаємо в <b>Stanley Ukraine</b>! Оригінальні термокухлі й пляшки Stanley з доставкою Новою Поштою.\n\n` +
-        `🛍 Каталог: ${site}\n📦 /catalog — хіти в наявності\n🧾 /order — ваші замовлення\nℹ️ /help — доставка й оплата\n\n` +
-        (aiChat ? "💬 <b>Написати менеджеру</b> — просто напишіть питання сюди, ми відповімо." : "💬 <b>Написати менеджеру</b> — у Direct Instagram або через форму на сайті."),
+        `Вітаю💖 Це <b>StanSmay</b> — оригінальні Stanley з офіційного сайту Stanley USA.\n` +
+        `Відправка з Одеси Новою Поштою 1–2 дні 🇺🇦📦\n\n` +
+        (aiChat
+          ? `<b>Як замовити:</b> просто напишіть сюди, що шукаєте — наприклад <i>«рожевий 40 oz»</i> або <i>«які кольори є?»</i>. Підкажу ціну й наявність і оформимо замовлення прямо тут 🤍\n\n`
+          : `<b>Як замовити:</b> на сайті ${site} або в Direct Instagram.\n\n`) +
+        `Або оберіть кнопку нижче 👇`,
       ru:
-        `Добро пожаловать в <b>Stanley Ukraine</b>! Оригинальные термокружки и бутылки Stanley с доставкой Новой Почтой.\n\n` +
-        `🛍 Каталог: ${site}\n📦 /catalog — хиты в наличии\n🧾 /order — ваши заказы\nℹ️ /help — доставка и оплата\n\n` +
-        (aiChat ? "💬 <b>Написать менеджеру</b> — просто напишите вопрос сюда, мы ответим." : "💬 <b>Написать менеджеру</b> — в Direct Instagram или через форму на сайте."),
+        `Здравствуйте💖 Это <b>StanSmay</b> — оригинальные Stanley с официального сайта Stanley USA.\n` +
+        `Отправка из Одессы Новой Почтой 1–2 дня 🇺🇦📦\n\n` +
+        (aiChat
+          ? `<b>Как заказать:</b> просто напишите сюда, что ищете — например <i>«розовый 40 oz»</i> или <i>«какие цвета есть?»</i>. Подскажу цену и наличие и оформим заказ прямо здесь 🤍\n\n`
+          : `<b>Как заказать:</b> на сайте ${site} или в Direct Instagram.\n\n`) +
+        `Или выберите кнопку ниже 👇`,
       en:
-        `Welcome to <b>Stanley Ukraine</b>! Original Stanley tumblers and bottles, delivered by Nova Poshta.\n\n` +
-        `🛍 Shop: ${site}\n📦 /catalog — bestsellers in stock\n🧾 /order — your orders\nℹ️ /help — delivery and payment\n\n` +
-        (aiChat ? "💬 <b>Message a manager</b> — just type your question here and we will reply." : "💬 <b>Message a manager</b> — via Instagram Direct or the form on our site."),
+        `Hi💖 This is <b>StanSmay</b> — original Stanley from the official Stanley USA store.\n` +
+        `Shipped from Odesa by Nova Poshta in 1–2 days 🇺🇦📦\n\n` +
+        (aiChat
+          ? `<b>How to order:</b> just type what you are looking for — e.g. <i>“pink 40 oz”</i> or <i>“which colours are in stock?”</i>. I will tell you the price and availability and we will place the order right here 🤍\n\n`
+          : `<b>How to order:</b> on ${site} or via Instagram Direct.\n\n`) +
+        `Or pick a button below 👇`,
+    })[l],
+  startButtons: (l: Lang) =>
+    ({
+      uk: { colors: "🎨 Кольори і ціни", how: "🛒 Як замовити", terms: "🚚 Доставка й оплата", orders: "🧾 Мої замовлення", site: "🌐 Сайт" },
+      ru: { colors: "🎨 Цвета и цены", how: "🛒 Как заказать", terms: "🚚 Доставка и оплата", orders: "🧾 Мои заказы", site: "🌐 Сайт" },
+      en: { colors: "🎨 Colours & prices", how: "🛒 How to order", terms: "🚚 Delivery & payment", orders: "🧾 My orders", site: "🌐 Website" },
+    })[l],
+  howToOrder: (l: Lang, site: string) =>
+    ({
+      uk:
+        `🛒 <b>Як замовити</b>\n\n1️⃣ Напишіть модель і колір (або «які кольори є?» — надішлю наявність).\n` +
+        `2️⃣ Надішліть одним повідомленням:\n   👤ПІБ\n   🏙Місто\n   📦Відділення Нової пошти #\n   📞Номер телефону\n` +
+        `3️⃣ Оберіть оплату: накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП.\n\n` +
+        `«Відправка 1-2дні» 🇺🇦📦\nАбо оформіть на сайті: ${site}`,
+      ru:
+        `🛒 <b>Как заказать</b>\n\n1️⃣ Напишите модель и цвет (или «какие цвета есть?» — пришлю наличие).\n` +
+        `2️⃣ Пришлите одним сообщением:\n   👤ФИО\n   🏙Город\n   📦Отделение Новой почты #\n   📞Номер телефона\n` +
+        `3️⃣ Выберите оплату: наложенный платёж с предоплатой 200 грн или полная оплата на счёт ФОП.\n\n` +
+        `«Отправка 1-2 дня» 🇺🇦📦\nИли оформите на сайте: ${site}`,
+      en:
+        `🛒 <b>How to order</b>\n\n1️⃣ Tell me the model and colour (or ask “which colours are in stock?”).\n` +
+        `2️⃣ Send in one message:\n   👤Full name\n   🏙City\n   📦Nova Poshta branch #\n   📞Phone number\n` +
+        `3️⃣ Choose payment: cash on delivery with a 200 UAH prepayment, or full payment to our FOP account.\n\n` +
+        `Dispatch in 1–2 days 🇺🇦📦\nOr order on the website: ${site}`,
     })[l],
   // Етап 10: умови — як в Instagram (domain/shop-rules.ts): наложка з передоплатою 200 грн або повна оплата на ФОП.
   help: (l: Lang, site: string) =>
