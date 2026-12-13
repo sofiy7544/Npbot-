@@ -306,7 +306,8 @@ button,input{font:inherit;color:inherit}
 .sticky__price span{font-weight:700;font-size:20px}
 .sticky__price s{font-size:13px;color:var(--muted)}
 .sticky .btn{min-height:50px;padding:0 30px;flex:1;max-width:220px}
-body.has-sticky .footer{padding-bottom:96px}
+/* місце під липку панель зарезервоване завжди — висота сторінки не стрибає, коли панель зʼявляється */
+.footer{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 
 /* ---------- Немає в наявності ---------- */
 .swatch.is-out{cursor:not-allowed;opacity:.55}
@@ -388,4 +389,10 @@ body.has-sticky .footer{padding-bottom:96px}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{transition:none!important;animation-duration:.01ms!important}
+}
+
+/* iPhone: розмиття під фіксованими елементами мерехтить під час прокрутки — на телефонах суцільний фон */
+@media (max-width:899px){
+  .topbar{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgb(245,240,232)}
+  .sticky{-webkit-backdrop-filter:none;backdrop-filter:none;background:#fff;will-change:transform}
 }

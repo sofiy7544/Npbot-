@@ -825,15 +825,24 @@
 
   // Липка кнопка: лише коли не видно головної кнопки й форми, і поки не вводять текст
   var heroVisible = true, orderVisible = false, typing = false;
+  var stickyOn = null;
   function updateSticky() {
     var on = !heroVisible && !orderVisible && !typing;
+    if (on === stickyOn) return;
+    stickyOn = on;
     $("sticky").classList.toggle("is-on", on);
     $("sticky").setAttribute("aria-hidden", on ? "false" : "true");
     $("stickyBuy").tabIndex = on ? 0 : -1;
     document.body.classList.toggle("has-sticky", on);
   }
   if ("IntersectionObserver" in window) {
-    new IntersectionObserver(function (es) { heroVisible = es[0].intersectionRatio >= 0.9; updateSticky(); }, { threshold: [0, 0.9, 1] })
+    // Панель зʼявляється лише коли головну кнопку вже прогорнули вгору (без «мигання» біля порогу,
+    // коли на iPhone ховається/зʼявляється адресний рядок і висота екрана змінюється).
+    new IntersectionObserver(function (es) {
+      var e = es[0];
+      var next = e.isIntersecting || e.boundingClientRect.top > 0;
+      if (next !== heroVisible) { heroVisible = next; updateSticky(); }
+    }, { threshold: 0 })
       .observe($("heroBuy"));
     // Форма з'являється знизу екрана → панель ховається одразу, щоб не перекривати поля
     new IntersectionObserver(function (es) { orderVisible = es[0].isIntersecting; updateSticky(); }, { rootMargin: "0px 0px 80px 0px" })
@@ -849,8 +858,10 @@
       updateSticky();
     }, 50);
   });
+  var topbar = document.querySelector(".topbar"), scrolled = false;
   window.addEventListener("scroll", function () {
-    document.querySelector(".topbar").classList.toggle("is-scrolled", window.scrollY > 4);
+    var next = window.scrollY > 4;
+    if (next !== scrolled) { scrolled = next; topbar.classList.toggle("is-scrolled", next); }
   }, { passive: true });
 
   /* ================= Живі ціни й наявність (тихо: помилка = запасні ціни з config.js) ================= */
