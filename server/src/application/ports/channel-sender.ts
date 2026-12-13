@@ -11,6 +11,8 @@ export type ChannelTarget = {
   externalThreadId: string;
   /** Threads: id коментаря, на який відповідаємо (reply_to_id). */
   replyTo?: string | null;
+  /** Етап 12 (Telegram): додати під повідомленням кнопку «🛍 Відкрити магазин» (Mini App). */
+  shopButton?: boolean;
 };
 
 export interface ChannelSender {

@@ -21,7 +21,7 @@ import type { InventoryService } from "../../application/use-cases/warehouse/Inv
 import { splitLinkMessage, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
 import { ASK_TEXT, LINK_HELP, capNote, draftMessages, linkHeader } from "./threads-links-view.js";
 import { makeLogger } from "../../shared/logger.js";
-import { T, langOf, phoneKeyboard, renderCatalog, renderOrders } from "./shop-commands.js";
+import { T, langOf, phoneKeyboard, renderCatalog, renderOrders, shopKeyboard } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 
 const log = makeLogger("tg.handlers");
@@ -52,7 +52,12 @@ export type Handlers = {
   /** Етап 4: кнопки автопілота ✅ / 🔄 / ❌ під сторіс і постами. */
   content?: ContentService | null;
   /** Етап 5: клієнтські команди /catalog /order /help і /stats для адмінів. */
-  shop?: { queries: ShopBotQueries; siteUrl: () => string } | null;
+  shop?: {
+    queries: ShopBotQueries;
+    siteUrl: () => string;
+    /** Етап 12: адреса Mini App (PUBLIC_URL/tg/, https) — кнопка «🛍 Відкрити магазин». "" — лише сайт. */
+    shopUrl?: () => string;
+  } | null;
   /**
    * Етап 7: «Threads-спостерігач» — кнопки ✅ / ✏️ / ❌ під чернетками коментарів.
    * askEdit — ForceReply-повідомлення; editTarget — id коментаря, якщо це відповідь на таке повідомлення.
@@ -93,6 +98,8 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   /** Клієнт, чиї повідомлення обробляє ІІ-асистент (TG_CUSTOMER_CHAT=true). */
   const isCustomer = (ctx: Context): boolean => !!deps.customerChat && isShopper(ctx);
   const site = () => (deps.shop?.siteUrl() || "https://stanleybrand.com.ua").replace(/\/+$/, "");
+  /** Етап 12: Mini App (https) або "". */
+  const shopUrl = () => deps.shop?.shopUrl?.() ?? "";
   /** Підтверджувати публікації: адмін або будь-хто в групі з увімкненим «Контент». */
   const canApproveContent = async (ctx: Context): Promise<boolean> => {
     if (ctx.from && deps.adminIds.includes(ctx.from.id)) return true;
@@ -119,43 +126,38 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       return;
     }
     if (isShopper(ctx) || !isStaff(ctx)) {
-      await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        reply_markup: ctx.chat?.type === "private" ? startKeyboard(langOf(ctx)) : undefined,
-      });
+      await sendWelcome(ctx);
       return;
     }
     await ctx.reply(renderStart() + ADMIN_CLIENT_HINT, { parse_mode: "HTML" });
   });
 
-  const startKeyboard = (l: ReturnType<typeof langOf>) => {
-    const b = T.startButtons(l);
-    return new InlineKeyboard()
-      .text(b.colors, "shop:colors").text(b.how, "shop:how").row()
-      .text(b.terms, "shop:terms").text(b.orders, "shop:orders").row()
-      .url(b.site, site());
+  /** Етап 12: привітання клієнта — фото, короткий підпис і одна кнопка «🛍 Відкрити магазин». */
+  const sendWelcome = async (ctx: Context) => {
+    const l = langOf(ctx);
+    const caption = T.start(l, site(), !!deps.customerChat);
+    const kb = ctx.chat?.type === "private" ? shopKeyboard(l, shopUrl(), site()) : undefined;
+    const hero = /^https:\/\//.test(shopUrl()) ? `${shopUrl()}hero.jpg` : "";
+    if (hero) {
+      try {
+        await ctx.replyWithPhoto(hero, { caption, parse_mode: "HTML", reply_markup: kb });
+        return;
+      } catch (e) {
+        log.warn({ err: String(e) }, "tg.welcome_photo_failed");
+      }
+    }
+    await ctx.reply(caption, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: kb });
   };
 
-  // Кнопки привітання клієнта.
+  // Кнопки старого привітання (етап 11, повідомлення ще в чатах) — тепер ведуть у магазин.
   bot.callbackQuery(/^shop:(colors|how|terms|orders)$/, async (ctx) => {
     const l = langOf(ctx);
-    const what = ctx.match[1];
     await ctx.answerCallbackQuery().catch(() => {});
-    if (what === "colors") {
-      const items = deps.shop ? await deps.shop.queries.bestsellers(8).catch(() => []) : [];
-      const { text, kb } = renderCatalog(items, l, site());
-      const tail = { uk: "\n\nНапишіть, який колір сподобався — оформимо 🤍", ru: "\n\nНапишите, какой цвет понравился — оформим 🤍", en: "\n\nTell me which colour you like and we will place the order 🤍" }[l];
-      await ctx.reply(text + tail, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
-    } else if (what === "how") {
-      await ctx.reply(T.howToOrder(l, site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-    } else if (what === "terms") {
-      await ctx.reply(T.help(l, site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-    } else if (deps.shop && ctx.from) {
-      const orders = await deps.shop.queries.ordersByTgUser(ctx.from.id).catch(() => null);
-      if (orders && orders.length) await ctx.reply(renderOrders(orders, l), { parse_mode: "HTML" });
-      else await ctx.reply(T.askPhone(l), { reply_markup: phoneKeyboard(l) });
+    if (ctx.match[1] === "terms") {
+      await ctx.reply(T.help(l, site()), { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: shopKeyboard(l, shopUrl(), site()) });
+      return;
     }
+    await ctx.reply(T.shopHint(l), { reply_markup: shopKeyboard(l, shopUrl(), site()) });
   });
 
   // Адмін перевіряє бота «як клієнт»: /client — увімкнути, /admin — повернутися.
@@ -163,7 +165,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     if (!isAdmin(ctx) || ctx.chat.type !== "private") return;
     clientMode.add(ctx.from!.id);
     await ctx.reply("🧪 <b>Режим клієнта увімкнено.</b> Тепер пишіть мені як покупець — відповідатиме ІІ-продавець, діалог з'явиться в CRM «Діалоги».\nПовернутися в режим адміна — /admin", { parse_mode: "HTML" });
-    await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: startKeyboard(langOf(ctx)) });
+    await sendWelcome(ctx);
   });
   bot.command("admin", async (ctx) => {
     if (!ctx.from || !deps.adminIds.includes(ctx.from.id) || ctx.chat.type !== "private") return;
@@ -183,7 +185,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     if (!deps.shop) return;
     const l = langOf(ctx);
     const items = await deps.shop.queries.bestsellers(6).catch(() => []);
-    const { text, kb } = renderCatalog(items, l, site());
+    const { text, kb } = renderCatalog(items, l, site(), ctx.chat.type === "private" ? shopUrl() : "");
     await ctx.reply(text, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
   });
 

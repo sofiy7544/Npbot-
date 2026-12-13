@@ -28,6 +28,7 @@ import { aiState } from "./infrastructure/ai/provider.js";
 import { BotSupervisor } from "./infrastructure/telegram/BotSupervisor.js";
 import { installSendGuard, observeGate } from "./infrastructure/telegram/ChatModeGuard.js";
 import { syncBotCommands } from "./presentation/bot/shop-commands.js";
+import { miniAppUrl } from "./domain/miniapp.js";
 import { LiveTokens } from "./presentation/http/live-routes.js";
 import type { IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
 
@@ -106,6 +107,13 @@ async function main() {
           waitlist: container.waitlist,
           conversations: container.conversationService,
         },
+        // Етап 12: магазин усередині Telegram (Mini App /tg/).
+        miniapp: {
+          service: container.miniApp,
+          botToken: () => container.config.TG_BOT_TOKEN,
+          waitlist: container.waitlist,
+          siteBase: () => `${container.config.SITE_URL.replace(/\/$/, "")}/`,
+        },
         stage5: {
           integration: {
             prisma: container.prisma,
@@ -172,7 +180,7 @@ async function main() {
         allowedChatIds: cfg.ALLOWED_CHAT_IDS,
         chats: container.telegramChats,
         content: container.content,
-        shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL },
+        shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL, shopUrl: () => miniAppUrl(container.config.PUBLIC_URL) },
         threads: container.threadsBot,
         inventory: container.inventory,
         waitlist: container.waitlist,
@@ -186,6 +194,8 @@ async function main() {
       const n = await syncBotCommands(b.bot.api, cfg.ADMIN_TG_IDS, {
         onUnreachable: (id, reason) => void container.adminReach.unreachable(id, reason, "commands"),
         onReachable: (id) => void container.adminReach.reachable(id),
+        // Етап 12: кнопка меню «🛍 Магазин» поруч із полем вводу → Mini App (лише https PUBLIC_URL).
+        menuUrl: miniAppUrl(container.config.PUBLIC_URL),
       });
       log.info({ scopes: n }, "tg.commands_synced");
     },

@@ -968,6 +968,7 @@
     if (m.direction === "IN") return esc(c.title || "Клієнт");
     if (m.author === "ai") return "🤖 ІІ-асистент";
     if (m.author === "ai:auto") return "🤖 ШІ (авто)";
+    if (m.author === "bot") return "🛍 Бот магазину";
     if (m.authorName && /^manager:/.test(m.author || "")) return "👤 " + esc(m.authorName);
     if (/^manager:/.test(m.author || "") && m.author !== "manager:owner") return "👤 " + esc(m.author.slice(8));
     return "👤 Менеджер";
@@ -1072,7 +1073,7 @@
     if (!c.messages.length) return '<p class="muted">Повідомлень немає.</p>';
     var prevKey = "";
     return c.messages.map(function (m) {
-      var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" || m.author === "ai:auto" ? "msg msg--ai" : "msg msg--out";
+      var cls = m.direction === "IN" ? "msg msg--in" : m.author === "ai" || m.author === "ai:auto" || m.author === "bot" ? "msg msg--ai" : "msg msg--out";
       var undelivered = m.direction === "OUT" && m.meta && m.meta.live === false;
       var key = m.direction + "|" + (m.author || "");
       var cont = key === prevKey;

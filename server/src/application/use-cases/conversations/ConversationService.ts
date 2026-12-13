@@ -144,6 +144,22 @@ export class ConversationService {
     return m?.createdAt ?? null;
   }
 
+  /**
+   * Етап 12: діалог без вхідного повідомлення (замовлення з Mini App) — щоб підтвердження й статуси
+   * були в CRM «Діалоги», а чек від клієнта прив'язався до замовлення.
+   */
+  async ensure(channel: Channel, externalThreadId: string, title: string | null): Promise<Conversation> {
+    const where = { channel_externalThreadId: { channel, externalThreadId } };
+    const existing = await this.prisma.conversation.findUnique({ where });
+    if (existing) return existing;
+    return this.prisma.conversation
+      .create({ data: { channel, externalThreadId, title, lastMessageAt: new Date() } })
+      .catch(async (e) => {
+        if ((e as { code?: string }).code === "P2002") return this.prisma.conversation.findUniqueOrThrow({ where });
+        throw e;
+      });
+  }
+
   async getConversation(id: bigint): Promise<Conversation | null> {
     return this.prisma.conversation.findUnique({ where: { id } });
   }
@@ -277,9 +293,15 @@ export class ConversationService {
         ),
       );
     }
+    // Етап 12: перша відповідь ІІ-продавця в Telegram — з кнопкою «🛍 Відкрити магазин» (лише перша, не кожна).
+    let shopButton =
+      conv.channel === "TELEGRAM" &&
+      author.startsWith("ai") &&
+      (await this.prisma.message.count({ where: { conversationId: conv.id, direction: "OUT" } }).catch(() => 1)) === 0;
     const saved: Message[] = [];
     for (const part of splitMessage(body, MAX_MESSAGE_LEN[conv.channel])) {
-      const r = await this.sender.send({ channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo }, part);
+      const r = await this.sender.send({ channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo, ...(shopButton ? { shopButton: true } : {}) }, part);
+      shopButton = false;
       if (!r.ok) {
         log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.send_failed");
         return saved.length ? ok(saved) : err(r.error);

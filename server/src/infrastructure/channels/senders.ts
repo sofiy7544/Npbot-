@@ -6,14 +6,21 @@ import type { Api } from "grammy";
 import type { ChannelSender, ChannelTarget } from "../../application/ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../shared/result.js";
 import { makeLogger } from "../../shared/logger.js";
+import { SHOP_BUTTON } from "../../domain/miniapp.js";
 
 const log = makeLogger("channels");
 
 /** Відповіді клієнтам, які пишуть боту в особисті (канал TELEGRAM). */
 export class TelegramCustomerSender implements ChannelSender {
   private readonly api: () => Api | null;
-  /** api — сам Api або функція (етап 5: токен бота можна змінити з CRM без перезапуску). */
-  constructor(api: Api | (() => Api | null)) {
+  /**
+   * api — сам Api або функція (етап 5: токен бота можна змінити з CRM без перезапуску).
+   * shopUrl — етап 12: адреса Mini App (https) для кнопки «🛍 Відкрити магазин»; "" — без кнопки.
+   */
+  constructor(
+    api: Api | (() => Api | null),
+    private readonly shopUrl: () => string = () => "",
+  ) {
     this.api = typeof api === "function" ? api : () => api;
   }
 
@@ -25,7 +32,11 @@ export class TelegramCustomerSender implements ChannelSender {
     const api = this.api();
     if (!api) return err(new AppError("channel.send_failed", "Telegram-бот не підключений"));
     try {
-      const m = await api.sendMessage(Number(target.externalThreadId), text, { link_preview_options: { is_disabled: true } });
+      const url = target.shopButton ? this.shopUrl() : "";
+      const m = await api.sendMessage(Number(target.externalThreadId), text, {
+        link_preview_options: { is_disabled: true },
+        ...(/^https:\/\//.test(url) ? { reply_markup: { inline_keyboard: [[{ text: SHOP_BUTTON.uk, web_app: { url } }]] } } : {}),
+      });
       return ok({ externalId: String(m.message_id) });
     } catch (e) {
       log.warn({ err: String(e) }, "tg.customer_send_failed");

@@ -11,6 +11,7 @@
 import { InlineKeyboard, Keyboard, type Api, type Context } from "grammy";
 import type { ShopItem, ShopOrder } from "../../application/use-cases/bot/ShopBotQueries.js";
 import { errorText, isChatUnreachable } from "../../infrastructure/telegram/AdminReach.js";
+import { MENU_BUTTON } from "../../domain/miniapp.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("tg.commands");
@@ -55,9 +56,11 @@ export const ADMIN_DM_COMMANDS: Cmd[] = [
   { command: "admin", description: "Повернутися в режим адміна" },
 ];
 
-type CommandsApi = Pick<Api, "setMyCommands">;
+type CommandsApi = Pick<Api, "setMyCommands"> & Partial<Pick<Api, "setChatMenuButton">>;
 
 export type CommandHooks = {
+  /** Етап 12: адреса Mini App (https) для кнопки меню «🛍 Магазин». "" / не задано — кнопку не чіпаємо. */
+  menuUrl?: string;
   /** Адмін ще не натиснув Start у боті («chat not found») — тихо, без помилки старту. */
   onUnreachable?: (chatId: number, reason: string) => unknown;
   onReachable?: (chatId: number) => unknown;
@@ -95,6 +98,16 @@ export async function syncBotCommands(api: CommandsApi, adminIds: readonly numbe
       if (hooks.onReachable) await Promise.resolve(hooks.onReachable(id)).catch(() => undefined);
     }
   }
+  if (hooks.menuUrl && /^https:\/\//.test(hooks.menuUrl) && api.setChatMenuButton) {
+    // Кнопка меню за замовчуванням (усі особисті чати): «🛍 Магазин» → Mini App. Помилка не зупиняє старт.
+    try {
+      await api.setChatMenuButton({ menu_button: { type: "web_app", text: MENU_BUTTON, web_app: { url: hooks.menuUrl } } });
+      n++;
+      log.info({ url: hooks.menuUrl }, "tg.menu_button_synced");
+    } catch (e) {
+      log.warn({ err: errorText(e) }, "tg.menu_button_failed");
+    }
+  }
   return n;
 }
 
@@ -109,53 +122,29 @@ const uah = (n: number, l: Lang) => `${n.toLocaleString(LOCALE[l])} ₴`;
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 export const T = {
+  // Етап 12: коротке привітання (підпис до фото) + одна кнопка «🛍 Відкрити магазин» (Mini App).
   start: (l: Lang, site: string, aiChat: boolean) =>
     ({
       uk:
-        `Вітаю💖 Це <b>StanSmay</b> — оригінальні Stanley з офіційного сайту Stanley USA.\n` +
-        `Відправка з Одеси Новою Поштою 1–2 дні 🇺🇦📦\n\n` +
-        (aiChat
-          ? `<b>Як замовити:</b> просто напишіть сюди, що шукаєте — наприклад <i>«рожевий 40 oz»</i> або <i>«які кольори є?»</i>. Підкажу ціну й наявність і оформимо замовлення прямо тут 🤍\n\n`
-          : `<b>Як замовити:</b> на сайті ${site} або в Direct Instagram.\n\n`) +
-        `Або оберіть кнопку нижче 👇`,
+        `<b>Оригінальні Stanley</b> 🤍 Відправка з Одеси 1–2 дні 🇺🇦📦\n\n` +
+        `Оберіть модель і колір та оформіть замовлення в магазині — кнопка нижче 👇\n\n` +
+        (aiChat ? `Є питання? Просто напишіть — відповімо.` : `Є питання? Контакти: ${site}/contacts.html`),
       ru:
-        `Здравствуйте💖 Это <b>StanSmay</b> — оригинальные Stanley с официального сайта Stanley USA.\n` +
-        `Отправка из Одессы Новой Почтой 1–2 дня 🇺🇦📦\n\n` +
-        (aiChat
-          ? `<b>Как заказать:</b> просто напишите сюда, что ищете — например <i>«розовый 40 oz»</i> или <i>«какие цвета есть?»</i>. Подскажу цену и наличие и оформим заказ прямо здесь 🤍\n\n`
-          : `<b>Как заказать:</b> на сайте ${site} или в Direct Instagram.\n\n`) +
-        `Или выберите кнопку ниже 👇`,
+        `<b>Оригинальные Stanley</b> 🤍 Отправка из Одессы 1–2 дня 🇺🇦📦\n\n` +
+        `Выберите модель и цвет и оформите заказ в магазине — кнопка ниже 👇\n\n` +
+        (aiChat ? `Есть вопросы? Просто напишите — ответим.` : `Есть вопросы? Контакты: ${site}/contacts.html`),
       en:
-        `Hi💖 This is <b>StanSmay</b> — original Stanley from the official Stanley USA store.\n` +
-        `Shipped from Odesa by Nova Poshta in 1–2 days 🇺🇦📦\n\n` +
-        (aiChat
-          ? `<b>How to order:</b> just type what you are looking for — e.g. <i>“pink 40 oz”</i> or <i>“which colours are in stock?”</i>. I will tell you the price and availability and we will place the order right here 🤍\n\n`
-          : `<b>How to order:</b> on ${site} or via Instagram Direct.\n\n`) +
-        `Or pick a button below 👇`,
+        `<b>Original Stanley</b> 🤍 Shipped from Odesa in 1–2 days 🇺🇦📦\n\n` +
+        `Pick a model and colour and place your order in the shop — button below 👇\n\n` +
+        (aiChat ? `Questions? Just write here — we will answer.` : `Questions? Contacts: ${site}/contacts.html`),
     })[l],
-  startButtons: (l: Lang) =>
+  /** Кнопка Mini App і короткий рядок до неї (старі кнопки привітання, /catalog). */
+  openShop: (l: Lang) => ({ uk: "🛍 Відкрити магазин", ru: "🛍 Открыть магазин", en: "🛍 Open the shop" })[l],
+  shopHint: (l: Lang) =>
     ({
-      uk: { colors: "🎨 Кольори і ціни", how: "🛒 Як замовити", terms: "🚚 Доставка й оплата", orders: "🧾 Мої замовлення", site: "🌐 Сайт" },
-      ru: { colors: "🎨 Цвета и цены", how: "🛒 Как заказать", terms: "🚚 Доставка и оплата", orders: "🧾 Мои заказы", site: "🌐 Сайт" },
-      en: { colors: "🎨 Colours & prices", how: "🛒 How to order", terms: "🚚 Delivery & payment", orders: "🧾 My orders", site: "🌐 Website" },
-    })[l],
-  howToOrder: (l: Lang, site: string) =>
-    ({
-      uk:
-        `🛒 <b>Як замовити</b>\n\n1️⃣ Напишіть модель і колір (або «які кольори є?» — надішлю наявність).\n` +
-        `2️⃣ Надішліть одним повідомленням:\n   👤ПІБ\n   🏙Місто\n   📦Відділення Нової пошти #\n   📞Номер телефону\n` +
-        `3️⃣ Оберіть оплату: накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП.\n\n` +
-        `«Відправка 1-2дні» 🇺🇦📦\nАбо оформіть на сайті: ${site}`,
-      ru:
-        `🛒 <b>Как заказать</b>\n\n1️⃣ Напишите модель и цвет (или «какие цвета есть?» — пришлю наличие).\n` +
-        `2️⃣ Пришлите одним сообщением:\n   👤ФИО\n   🏙Город\n   📦Отделение Новой почты #\n   📞Номер телефона\n` +
-        `3️⃣ Выберите оплату: наложенный платёж с предоплатой 200 грн или полная оплата на счёт ФОП.\n\n` +
-        `«Отправка 1-2 дня» 🇺🇦📦\nИли оформите на сайте: ${site}`,
-      en:
-        `🛒 <b>How to order</b>\n\n1️⃣ Tell me the model and colour (or ask “which colours are in stock?”).\n` +
-        `2️⃣ Send in one message:\n   👤Full name\n   🏙City\n   📦Nova Poshta branch #\n   📞Phone number\n` +
-        `3️⃣ Choose payment: cash on delivery with a 200 UAH prepayment, or full payment to our FOP account.\n\n` +
-        `Dispatch in 1–2 days 🇺🇦📦\nOr order on the website: ${site}`,
+      uk: "Усі моделі, кольори й ціни — у магазині. Оформлення займає хвилину 🤍",
+      ru: "Все модели, цвета и цены — в магазине. Оформление занимает минуту 🤍",
+      en: "All models, colours and prices are in the shop. Ordering takes a minute 🤍",
     })[l],
   // Етап 10: умови — як в Instagram (domain/shop-rules.ts): наложка з передоплатою 200 грн або повна оплата на ФОП.
   help: (l: Lang, site: string) =>
@@ -189,14 +178,23 @@ export const T = {
   sharePhone: (l: Lang) => ({ uk: "📱 Поділитися номером", ru: "📱 Поделиться номером", en: "📱 Share my number" })[l],
   notOwnContact: (l: Lang) =>
     ({ uk: "Будь ласка, поділіться саме своїм номером кнопкою «Поділитися номером».", ru: "Пожалуйста, поделитесь именно своим номером кнопкой «Поделиться номером».", en: "Please share your own number with the “Share my number” button." })[l],
-  noOrders: (l: Lang, site: string) =>
-    ({ uk: `Замовлень на цей номер не знайшли. Оформити: ${site} або напишіть сюди.`, ru: `Заказов на этот номер не нашли. Оформить: ${site} или напишите сюда.`, en: `No orders found for this number. Order at ${site} or write here.` })[l],
+  noOrders: (l: Lang, _site: string) =>
+    ({
+      uk: "Дякуємо, номер отримали 🤍 Замовлень на нього поки немає — оформити можна в магазині (кнопка «🛍 Магазин») або просто напишіть сюди.",
+      ru: "Спасибо, номер получили 🤍 Заказов на него пока нет — оформить можно в магазине (кнопка «🛍 Магазин») или просто напишите сюда.",
+      en: "Thanks, we got your number 🤍 No orders on it yet — order in the shop (the “🛍 Shop” button) or just write here.",
+    })[l],
   ordersTitle: (l: Lang) => ({ uk: "🧾 <b>Ваші замовлення</b>", ru: "🧾 <b>Ваши заказы</b>", en: "🧾 <b>Your orders</b>" })[l],
   noAccess: (l: Lang) => ({ uk: "Ця команда — для адміністраторів магазину.", ru: "Эта команда — для администраторов магазина.", en: "This command is for shop administrators." })[l],
 };
 
-export function renderCatalog(items: ShopItem[], l: Lang, site: string): { text: string; kb: InlineKeyboard } {
-  const kb = new InlineKeyboard();
+/** Етап 12: кнопка «🛍 Відкрити магазин» — Mini App (https), інакше — посилання на сайт. */
+export function shopKeyboard(l: Lang, shopUrl: string, site: string): InlineKeyboard {
+  return /^https:\/\//.test(shopUrl) ? new InlineKeyboard().webApp(T.openShop(l), shopUrl) : new InlineKeyboard().url(T.openShop(l), site);
+}
+
+export function renderCatalog(items: ShopItem[], l: Lang, site: string, shopUrl = ""): { text: string; kb: InlineKeyboard } {
+  const kb = /^https:\/\//.test(shopUrl) ? new InlineKeyboard().webApp(T.openShop(l), shopUrl).row() : new InlineKeyboard();
   if (!items.length) return { text: T.catalogEmpty(l, site), kb: kb.url(T.catalogAll(l), site) };
   const lines = items.map((p) => {
     // oldPrice тут уже лише підтверджена власником (ShopBotQueries → shownOldPrice).

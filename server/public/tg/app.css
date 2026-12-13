@@ -1,0 +1,148 @@
+/* StanSmay — магазин у Telegram (етап 12). Кольори — з теми Telegram (світла / темна), запасні — спокійні. */
+:root {
+  --bg: var(--tg-theme-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #111114);
+  --hint: var(--tg-theme-hint-color, #8a8a8e);
+  --link: var(--tg-theme-link-color, #1f7a4d);
+  --btn: var(--tg-theme-button-color, #1f7a4d);
+  --btn-text: var(--tg-theme-button-text-color, #ffffff);
+  --page: var(--tg-theme-secondary-bg-color, #f2f2f7);
+  --card: var(--tg-theme-section-bg-color, var(--bg));
+  --sep: var(--tg-theme-section-separator-color, rgba(60, 60, 67, 0.14));
+  --danger: var(--tg-theme-destructive-text-color, #d93a3a);
+  --accent-soft: color-mix(in srgb, var(--btn) 12%, transparent);
+  --radius: 14px;
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  color-scheme: light dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--page); color: var(--text); }
+body {
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overscroll-behavior-y: contain;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+img { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+
+main { padding: calc(12px + var(--safe-top)) 16px calc(96px + var(--safe-bottom)); max-width: 640px; margin: 0 auto; }
+.loading { display: grid; place-items: center; min-height: 60vh; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--sep); border-top-color: var(--btn); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Заголовки ───────────────────────────────────── */
+.hello { padding: 6px 4px 14px; }
+.hello h1 { font-size: 28px; line-height: 1.15; margin: 0 0 4px; letter-spacing: -0.02em; }
+.hello p { margin: 0; color: var(--hint); font-size: 15px; }
+.section-title { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--hint); margin: 22px 16px 8px; font-weight: 500; }
+h2.title { font-size: 24px; line-height: 1.2; margin: 14px 4px 2px; letter-spacing: -0.01em; }
+.sub { color: var(--hint); font-size: 14px; }
+
+/* ── Вітрина ─────────────────────────────────────── */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.card {
+  background: var(--card); border-radius: var(--radius); overflow: hidden; border: 0; padding: 0; text-align: left;
+  display: flex; flex-direction: column; cursor: pointer; min-height: 100%;
+}
+.card:active { transform: scale(0.985); }
+.card__img { aspect-ratio: 4 / 5; background: color-mix(in srgb, var(--hint) 10%, var(--card)); display: grid; place-items: center; overflow: hidden; }
+.card__img img { width: 100%; height: 100%; object-fit: cover; }
+.card__body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.card__name { font-weight: 600; font-size: 15px; line-height: 1.25; }
+.card__meta { color: var(--hint); font-size: 13px; }
+.card__price { margin-top: auto; padding-top: 6px; font-weight: 600; }
+.card--out .card__img img { opacity: 0.55; }
+.dots { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.dots span { width: 18px; height: 18px; border-radius: 50%; overflow: hidden; border: 1px solid var(--sep); background: var(--page); }
+.dots span img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.8); }
+.dots em { font-style: normal; color: var(--hint); font-size: 12px; line-height: 18px; }
+
+/* ── Товар ───────────────────────────────────────── */
+.gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+.gallery::-webkit-scrollbar { display: none; }
+.gallery img { flex: 0 0 82%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--radius); scroll-snap-align: center; background: var(--card); }
+.gallery img:only-child { flex-basis: 100%; }
+.price { font-size: 22px; font-weight: 700; margin: 6px 4px 0; }
+.price s { color: var(--hint); font-weight: 400; font-size: 16px; margin-left: 8px; }
+.stock { font-size: 14px; margin: 2px 4px 0; color: var(--hint); }
+.stock--no { color: var(--danger); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 6px;
+  border-radius: 999px; border: 1.5px solid var(--sep); background: var(--card); cursor: pointer;
+}
+.chip img, .chip i { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: var(--page); }
+.chip[aria-pressed="true"] { border-color: var(--btn); box-shadow: 0 0 0 2px var(--accent-soft); }
+.chip--out { opacity: 0.55; }
+.chip small { color: var(--hint); }
+
+/* ── Групи (як у налаштуваннях iOS) ─────────────── */
+.group { background: var(--card); border-radius: var(--radius); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 48px; }
+.row + .row { border-top: 0.5px solid var(--sep); }
+.row__main { flex: 1; min-width: 0; }
+.row__title { font-weight: 500; }
+.row__sub { color: var(--hint); font-size: 13px; }
+.row__end { color: var(--hint); white-space: nowrap; }
+.thumb { width: 56px; height: 70px; border-radius: 10px; object-fit: cover; background: var(--page); flex: none; }
+details.group summary { list-style: none; padding: 14px 16px; cursor: pointer; display: flex; justify-content: space-between; font-weight: 500; }
+details.group summary::-webkit-details-marker { display: none; }
+details.group summary::after { content: "›"; color: var(--hint); transform: rotate(90deg); transition: transform 0.2s; }
+details[open].group summary::after { transform: rotate(-90deg); }
+details.group .row { border-top: 0.5px solid var(--sep); }
+.desc { padding: 0 16px 14px; color: var(--hint); font-size: 14px; }
+
+.stepper { display: inline-flex; align-items: center; border-radius: 10px; background: var(--page); }
+.stepper button { width: 44px; height: 36px; border: 0; background: none; font-size: 20px; color: var(--link); cursor: pointer; }
+.stepper button:disabled { color: var(--hint); opacity: 0.5; }
+.stepper output { min-width: 28px; text-align: center; font-weight: 600; }
+.link { background: none; border: 0; color: var(--link); padding: 10px 4px; cursor: pointer; font-weight: 500; }
+.link--danger { color: var(--danger); }
+.btn-secondary {
+  width: 100%; min-height: 50px; border-radius: 12px; border: 0; background: var(--accent-soft); color: var(--link);
+  font-weight: 600; cursor: pointer; margin-top: 12px;
+}
+
+/* ── Форма ───────────────────────────────────────── */
+.field { display: block; padding: 10px 16px; position: relative; }
+.field + .field, .row + .field, .field + .row { border-top: 0.5px solid var(--sep); }
+.field span { display: block; color: var(--hint); font-size: 13px; margin-bottom: 2px; }
+.field input, .field textarea { width: 100%; border: 0; background: none; outline: none; padding: 4px 0; font-size: 17px; }
+.field textarea { resize: none; min-height: 44px; }
+.field--err span { color: var(--danger); }
+.err { color: var(--danger); font-size: 13px; padding: 6px 16px 0; }
+.suggest { border-top: 0.5px solid var(--sep); max-height: 260px; overflow: auto; }
+.suggest button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 11px 16px; cursor: pointer; }
+.suggest button + button { border-top: 0.5px solid var(--sep); }
+.suggest small { display: block; color: var(--hint); }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: var(--page); border-radius: 10px; padding: 2px; margin: 10px 16px; }
+.segmented button { border: 0; background: none; border-radius: 8px; padding: 8px; cursor: pointer; font-size: 14px; }
+.segmented button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); font-weight: 600; }
+.pay { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; cursor: pointer; }
+.pay + .pay { border-top: 0.5px solid var(--sep); }
+.pay input { margin-top: 3px; width: 20px; height: 20px; accent-color: var(--btn); flex: none; }
+.pay b { display: block; font-weight: 600; }
+.pay small { color: var(--hint); font-size: 13px; }
+.share { margin: 0 16px 10px; }
+.note { color: var(--hint); font-size: 13px; padding: 8px 16px 0; }
+.total { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; }
+
+/* ── Успіх ───────────────────────────────────────── */
+.done { text-align: center; padding: 48px 12px 12px; }
+.done__icon { width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--btn); font-size: 38px; }
+.done h2 { margin: 0 0 6px; font-size: 24px; }
+.done p { color: var(--hint); margin: 6px 0; }
+.done .num { color: var(--text); font-weight: 700; font-size: 20px; letter-spacing: 0.02em; }
+.empty { text-align: center; color: var(--hint); padding: 60px 20px; }
+.banner { background: var(--accent-soft); color: var(--text); border-radius: var(--radius); padding: 12px 14px; font-size: 14px; margin-bottom: 14px; }
+
+/* ── Головна кнопка поза Telegram ────────────────── */
+.mainbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + var(--safe-bottom)); background: color-mix(in srgb, var(--page) 92%, transparent); border-top: 0.5px solid var(--sep); z-index: 10; }
+.mainbtn { width: 100%; max-width: 608px; margin: 0 auto; display: block; min-height: 50px; border: 0; border-radius: 12px; background: var(--btn); color: var(--btn-text); font-weight: 600; font-size: 16px; cursor: pointer; }
+.mainbtn:disabled { opacity: 0.6; }
+.toast { position: fixed; left: 50%; bottom: calc(84px + var(--safe-bottom)); transform: translateX(-50%); background: rgba(30, 30, 32, 0.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 20; max-width: 88vw; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

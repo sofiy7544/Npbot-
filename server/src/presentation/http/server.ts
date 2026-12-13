@@ -14,6 +14,7 @@
  *   GET  /media/:file                    картинки автопілота (публічно — Meta забирає їх за посиланням)
  *   Етап 10: GET /media/lib/:id(.jpg|_thumb.jpg), GET /api/public/media?tag=site, POST /api/public/waitlist,
  *            /api/crm/{settings/requisites, clients, media, waitlist} — see stage10-routes.ts
+ *   Етап 12: GET /tg/ (Mini App), GET /api/tg/miniapp/catalog, POST /api/tg/miniapp/order|waitlist — see miniapp-routes.ts
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
@@ -51,6 +52,7 @@ import type { AnalyticsService } from "../../application/use-cases/analytics/Ana
 import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
 import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
 import { registerPublicStage10Routes, type Stage10DepsHttp } from "./stage10-routes.js";
+import { registerMiniAppRoutes, type MiniAppDepsHttp } from "./miniapp-routes.js";
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 import { shownOldPrice } from "../../domain/product-specs.js";
@@ -93,6 +95,8 @@ export type HttpDeps = {
   analytics?: AnalyticsService;
   /** Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування. */
   stage10?: Stage10DepsHttp;
+  /** Етап 12: магазин усередині Telegram (Mini App /tg/). */
+  miniapp?: MiniAppDepsHttp;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -180,7 +184,12 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
   const orderRoute = {
     config: { rateLimit: { max: cfg.ORDER_RATE_LIMIT_PER_MIN, timeWindow: "1 minute" } },
   };
-  const acceptOrder = async (body: unknown, actor: string) => {
+  /** tweak — етап 12: Mini App підміняє джерело / utm / externalId (Telegram-користувач). */
+  const acceptOrder = async (
+    body: unknown,
+    actor: string,
+    tweak?: (input: ReturnType<typeof siteOrderToInput>) => void,
+  ): Promise<{ code: number; body: Record<string, unknown>; orderId?: bigint; created?: boolean }> => {
     const parsed = OrderBodySchema.safeParse(body);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -193,6 +202,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     // Етап 7: order.mode / shipping.method = "callback" — «Передзвонити» (лендинг /go/).
     const isCallback = isCallbackOrder(parsed.data.order);
     const input = siteOrderToInput(parsed.data);
+    tweak?.(input);
     // Етап 10 (рішення власника): ціни — ЛИШЕ з каталогу CRM («Товари»). Ціна з тіла сайту — лише для
     // артикулів, яких у CRM немає (позначка unknown_product); розбіжність із «Разом» сайту → total_mismatch.
     const crm = await deps.prisma.product
@@ -202,7 +212,12 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     input.items = input.items.map((i) => (priceOf.has(i.sku) ? { ...i, unitPrice: priceOf.get(i.sku)! } : i));
     const r = await deps.orders.create(input, actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
-    return { code: r.value.created ? 201 : 200, body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}) } };
+    return {
+      code: r.value.created ? 201 : 200,
+      body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}) },
+      orderId: r.value.order.id,
+      created: r.value.created,
+    };
   };
 
   app.post("/api/orders", orderRoute, async (req, reply) => {
@@ -248,6 +263,9 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       .map((i) => ({ id: i.sku, name: i.name, price: i.price, compareAt: shownOldPrice(i), inStock: i.inStock, color: i.color, volume: i.volume }));
     return reply.header("cache-control", "public, max-age=60").send({ ok: true, source: deps.admin.catalog.loadedFrom, items });
   });
+
+  // ── Етап 12: магазин у Telegram (Mini App /tg/) ────────────
+  if (deps.miniapp) await registerMiniAppRoutes(app, { ...deps.miniapp, acceptOrder, orderRateLimit: cfg.ORDER_RATE_LIMIT_PER_MIN });
 
   // ── CRM ────────────────────────────────────────────────────
   await registerCrmRoutes(app, deps);

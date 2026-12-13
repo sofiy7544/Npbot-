@@ -27,7 +27,7 @@ import { NpRawFetcherHttp } from "./infrastructure/nova-poshta/NpRawFetcherHttp.
 import { IngestMessageUseCase } from "./application/use-cases/IngestMessageUseCase.js";
 import { CreateTtnUseCase } from "./application/use-cases/CreateTtnUseCase.js";
 import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehousesUseCase.js";
-import { OrderService } from "./application/use-cases/orders/OrderService.js";
+import { OrderService, type OrderStockHooks } from "./application/use-cases/orders/OrderService.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
 import type { OrderNotifier } from "./application/ports/notifier.js";
@@ -86,6 +86,10 @@ import { WaitlistService } from "./application/use-cases/waitlist/WaitlistServic
 import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
 import { FollowUpService } from "./application/use-cases/conversations/FollowUpService.js";
+import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
+import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.js";
+import { CustomerOrderUpdates } from "./application/use-cases/orders/CustomerOrderUpdates.js";
+import { miniAppUrl } from "./domain/miniapp.js";
 import { THANK_YOU } from "./domain/sales-playbook.js";
 
 const log = makeLogger("container");
@@ -205,9 +209,19 @@ export async function buildContainer() {
     describe: actorName,
   });
 
-  const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX, stock);
-  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config, stock);
-  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier, stock);
+  // Етап 12: кожна зміна статусу (CRM, ТТН, Нова Пошта) — ще й повідомлення клієнту в Telegram (CustomerOrderUpdates).
+  // eslint-disable-next-line prefer-const
+  let customerUpdates: CustomerOrderUpdates | null = null;
+  const orderHooks: OrderStockHooks = {
+    orderCreated: (id, actor) => stock.orderCreated(id, actor),
+    orderStatus: async (id, status, actor) => {
+      await stock.orderStatus(id, status, actor);
+      if (customerUpdates) void customerUpdates.onStatus(id, status).catch(() => undefined);
+    },
+  };
+  const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX, orderHooks);
+  const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config, orderHooks);
+  const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier, orderHooks);
 
   // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
   // Етап 3: товари в базі (CRM → «Товари») — головне джерело каталогу; сайт/файл — запасне.
@@ -291,13 +305,14 @@ export async function buildContainer() {
   const channelSender = new RoutingChannelSender({
     FACEBOOK: meta,
     INSTAGRAM: meta,
-    TELEGRAM: new TelegramCustomerSender(tgApi),
+    TELEGRAM: new TelegramCustomerSender(tgApi, () => miniAppUrl(config.PUBLIC_URL)),
     THREADS: new ThreadsSender(() => threads ?? null),
   });
   // Етап 8: авто-відповіді під нашими постами Threads — вузький виняток (ThreadsAutoReply.check).
   // eslint-disable-next-line prefer-const
   let threadsAuto: ThreadsAutoReply;
   const conversationService = new ConversationService(prisma, channelSender, () => threadsAuto ?? null);
+  customerUpdates = new CustomerOrderUpdates({ prisma, conversations: conversationService, realTtn: () => !isMockMode() });
   // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
   // змінитися без перезапуску — клієнт створюється під поточні значення.
   const ai = () => aiState(config);
@@ -637,6 +652,17 @@ export async function buildContainer() {
     return value;
   };
 
+  // ── Етап 12: магазин усередині Telegram (Mini App /tg/) ──
+  const miniApp = new MiniAppService({
+    prisma,
+    conversations: conversationService,
+    requisites: () => requisites.get(),
+    admins: () => (adminNotifier.targets().length ? adminNotifier : null),
+    catalog: () => catalog.all,
+    siteBase: () => siteBase(config) || `${config.SITE_URL.replace(/\/$/, "")}/`,
+    publicUrl: () => config.PUBLIC_URL,
+  });
+
   return {
     config,
     prisma,
@@ -709,6 +735,9 @@ export async function buildContainer() {
     mediaLibrary,
     clients,
     followUp,
+    // етап 12
+    miniApp,
+    customerUpdates,
   } as const;
 }
 
