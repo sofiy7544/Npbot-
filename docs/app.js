@@ -983,7 +983,12 @@ function placeOrder() {
       all.unshift(order);
       localStorage.setItem("dua_orders", JSON.stringify(all.slice(0, 30)));
     } catch (e) {}
-    if (window.StanleyTrack) window.StanleyTrack.send("order_sent");
+    if (window.StanleyTrack) window.StanleyTrack.send("order_sent", undefined, {
+      value: Number(order.total) || 0,
+      num: Cart.items.reduce((n, i) => n + i.qty, 0),
+      ids: Cart.items.map(i => (window.STANLEY_CATALOG_MAP && window.STANLEY_CATALOG_MAP.sku(i.id, i.color)) || i.id),
+      eventId: order.number || undefined,
+    });
     CO._orderId = null; CO.comment = ""; saveCo();
     submitting = false;
     Cart.clear();

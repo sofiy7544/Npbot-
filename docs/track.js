@@ -78,7 +78,35 @@
     return String(sku || siteId).slice(0, 80);
   }
 
-  function send(event, productId) {
+  /* ── Meta Pixel (основний сайт). Лендинг /go/ має власний піксель у landing.js — там не дублюємо. ── */
+  var META_ID = !window.LANDING_CONFIG && window.SITE_PIXELS && /^\d{6,20}$/.test(String(window.SITE_PIXELS.meta || "")) ? String(window.SITE_PIXELS.meta) : "";
+  if (META_ID) {
+    try {
+      !function (f, b, e, v, n, t, s) {
+        if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
+        if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = "2.0"; n.queue = [];
+        t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s);
+      }(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+      window.fbq("init", META_ID);
+    } catch (e) {}
+  }
+  var META_EVENT = { page_view: "PageView", product_view: "ViewContent", add_to_cart: "AddToCart", checkout_start: "InitiateCheckout", order_sent: "Purchase" };
+  function meta(event, productId, extra) {
+    if (!META_ID || !window.fbq || !META_EVENT[event]) return;
+    try {
+      var data = { currency: "UAH" };
+      if (productId) { data.content_ids = [productId]; data.content_type = "product"; }
+      if (extra && typeof extra.value === "number" && isFinite(extra.value)) data.value = extra.value;
+      if (extra && extra.ids && extra.ids.length) { data.content_ids = extra.ids.slice(0, 20); data.content_type = "product"; }
+      if (extra && extra.num) data.num_items = extra.num;
+      var opts = extra && extra.eventId ? { eventID: String(extra.eventId) } : undefined;
+      if (event === "page_view") window.fbq("track", "PageView");
+      else window.fbq("track", META_EVENT[event], data, opts);
+    } catch (e) {}
+  }
+
+  function send(event, productId, extra) {
+    meta(event, productId, extra);
     try {
       var body = {};
       body[F.event] = event;

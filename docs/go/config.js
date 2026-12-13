@@ -243,7 +243,7 @@ window.LANDING_CONFIG = {
      "" — піксель вимкнено (нічого не завантажується). */
   pixels: {
     tiktok: "",            // ID пікселя TikTok Ads
-    meta: "",              // ID пікселя Meta (Facebook / Instagram)
+    meta: "1936991867285912", // ID пікселя Meta (Facebook / Instagram) — «StanSmay сайт»
   },
 
   /* ---------- Тексти інтерфейсу ---------- */

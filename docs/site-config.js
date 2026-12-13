@@ -21,3 +21,9 @@ window.SITE_BRAND = {
   viber: "380671242864",         // Viber (номер без +)
   phone: "+380 67 124 28 64",    // телефон для дзвінків
 };
+
+/* Рекламні пікселі основного сайту. "" — вимкнено (нічого не завантажується).
+   Лендинг /go/ бере свої з go/config.js (pixels). */
+window.SITE_PIXELS = {
+  meta: "1936991867285912", // Meta Pixel «StanSmay сайт» (Events Manager)
+};
