@@ -3,7 +3,8 @@
  * Тіло: { e, sid, p?, sku? } — strict-схема сервера (SiteService.TrackSchema)
  *   event     — page_view | product_view | add_to_cart | checkout_start | order_sent
  *   sessionId — випадковий id вкладки (sessionStorage), без жодних персональних даних
- *   path      — «віртуальний» шлях розділу без параметрів: "/", "/shop", "/product", "/checkout"…
+ *   path      — «віртуальний» шлях розділу без параметрів: "/", "/shop", "/product", "/checkout"…;
+ *               на інших сторінках — з їхнім шляхом ("/go/", "/go/shop") або window.TRACK_PATH
  *   productId — артикул CRM (catalog-data.json id) або id товару сайту, якщо пари немає
  *   ts        — час події, мс (Date.now())
  * Надсилається через navigator.sendBeacon (text/plain — без CORS preflight), запасний варіант —
@@ -41,8 +42,26 @@
     var parts = h.split("?");
     return { name: parts[0] || "home", params: new URLSearchParams(parts[1] || "") };
   }
+  /* Базовий шлях сторінки: window.TRACK_PATH (напр. лендинг задає свій), інакше location.pathname,
+     якщо це не головна ("/go/" тощо). Далі — розділ з хеша, як раніше. Сервер приймає
+     ^/[\w\-./%]*$ до 200 символів, без query. */
+  function cleanPath(v) {
+    var s = String(v || "").split(/[?#]/)[0].replace(/[^\w\-./%]/g, "");
+    if (s.charAt(0) !== "/") s = "/" + s;
+    return s.replace(/\/{2,}/g, "/").slice(0, 200);
+  }
+  function basePath() {
+    if (window.TRACK_PATH) return cleanPath(window.TRACK_PATH);
+    var p = location.pathname || "/";
+    if (p === "/" || /^\/index\.html?$/i.test(p)) return "";
+    return cleanPath(p.replace(/\/index\.html?$/i, "/"));
+  }
   function vpath(name) {
-    return name === "home" ? "/" : "/" + String(name).replace(/[^\w-]/g, "").slice(0, 60);
+    var base = basePath();
+    var route = name === "home" ? "/" : "/" + String(name).replace(/[^\w-]/g, "").slice(0, 60);
+    if (!base) return route;
+    if (route === "/") return base;
+    return cleanPath(base.replace(/\/+$/, "") + route);
   }
   function productIdFor(siteId, color) {
     if (!siteId) return undefined;
