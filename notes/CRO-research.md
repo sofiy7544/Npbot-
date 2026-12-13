@@ -64,7 +64,7 @@ knowledge of the store, marked as such).
   `+380` prefix fixed, mask `+380 XX XXX XX XX`, validate the operator code like the server.
 - Messengers beat e-mail: Telegram / Viber / Instagram Direct for questions and for orders when the
   buyer doesn't want to fill a form. A "передзвоніть мені" (name + phone) path is common in UA
-  stores — our server needs a callback endpoint for it (see open items).
+  stores — the server accepts `mode: "callback"` orders (site-order.ts), so checkout offers it.
 - **14 days to return** is the legal right for distance sales (Закон «Про захист прав споживачів»,
   ст. 12–13) — say it plainly; don't invent store warranties.
 - Fake urgency ("12 людей дивляться", "залишилось 2 шт.") and invented reviews are widely recognised
@@ -92,7 +92,8 @@ knowledge of the store, marked as such).
 - ✅ Checkout: guest only, 5–6 fields, tel mask + autocomplete, NP autocomplete, payment and
   delivery prices on the options, totals with COD fee, specific inline errors, button always
   visible, messenger fallback.
-- ☐ "Передзвоніть мені" form (needs a server endpoint — schema requires last name + city).
+- ✅ "Передзвоніть мені" mode in checkout (name + phone → `mode: "callback"` order; manager confirms delivery).
+- ✅ UTM / referrer attribution on orders (`order.utm`, `order.source`, `order.landing`) so Instagram/Telegram sales show up by source.
 - ☐ Real reviews (slot is in the page, hidden) — collect from Instagram/Telegram with permission.
 
 **P2 — speed, SEO, a11y**
