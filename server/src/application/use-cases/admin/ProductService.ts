@@ -8,6 +8,7 @@
 import type { Prisma, PrismaClient, Product } from "@prisma/client";
 import type { CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { safeDesc } from "../../../domain/product-specs.js";
 
 const log = makeLogger("products");
 
@@ -20,6 +21,8 @@ export type ProductInput = {
   category?: string;
   price: number;
   oldPrice?: number | null;
+  /** Етап 10: власник підтвердив закреслену ціну — лише тоді її видно на сайті, в боті й картках. */
+  oldPriceVerified?: boolean;
   inStock?: boolean;
   stockQty?: number | null;
   isActive?: boolean;
@@ -42,8 +45,9 @@ export function productToCatalogItem(p: Product): CatalogItem {
     // Етап 9: рахуємо вільний залишок (мінус резерв під відкриті замовлення).
     inStock: p.inStock && (p.stockQty == null || p.stockQty - (p.reservedQty ?? 0) > 0),
     status: p.isActive ? "active" : "hidden",
-    desc: p.desc,
+    desc: safeDesc(p),
     oldPrice: p.oldPrice,
+    oldPriceVerified: p.oldPriceVerified,
     imageUrl: p.imageUrl,
   };
 }
@@ -120,6 +124,7 @@ export class ProductService {
         category: input.category ?? "",
         price: Math.round(input.price),
         oldPrice: input.oldPrice ?? null,
+        oldPriceVerified: input.oldPrice ? input.oldPriceVerified === true : false,
         inStock: input.inStock ?? true,
         stockQty: input.stockQty ?? null,
         isActive: input.isActive ?? true,
@@ -134,7 +139,11 @@ export class ProductService {
   async update(id: bigint, patch: ProductPatch): Promise<Product | null> {
     const exists = await this.prisma.product.findUnique({ where: { id } });
     if (!exists) return null;
-    const p = await this.prisma.product.update({ where: { id }, data: patch });
+    // Нова стара ціна — знову не підтверджена, доки власник не поставить галочку.
+    const data = { ...patch };
+    if (patch.oldPrice !== undefined && patch.oldPrice !== exists.oldPrice && patch.oldPriceVerified === undefined) data.oldPriceVerified = false;
+    if (patch.oldPrice === null) data.oldPriceVerified = false;
+    const p = await this.prisma.product.update({ where: { id }, data });
     await this.changed();
     return p;
   }

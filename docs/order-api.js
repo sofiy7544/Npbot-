@@ -152,10 +152,19 @@
     input.value = v;
     input.dispatchEvent(new Event("input", { bubbles: true })); // index.html зберігає значення через input-подію
   }
+  // Нова Пошта не відповіла (503 / мережа) — далі місто й відділення лише текстом, без підказок;
+  // замовлення приймається як є, адресу звіряє менеджер.
+  var npDown = false;
   function getJson(path) {
     return fetch(BASE + path).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) {
+        if (path.indexOf("/api/np/") === 0) npDown = true;
+        throw new Error("HTTP " + r.status);
+      }
       return r.json();
+    }, function (e) {
+      if (path.indexOf("/api/np/") === 0) npDown = true;
+      throw e;
     });
   }
 
@@ -229,7 +238,7 @@
 
   function bindCity(input) {
     attachDropdown(input, function (q) {
-      if (q.length < 2) return Promise.resolve([]);
+      if (q.length < 2 || npDown) return Promise.resolve([]);
       return getJson("/api/np/cities?q=" + encodeURIComponent(q)).then(function (d) {
         var arr = (d.items || []).map(function (c) { return { label: c.name, sub: c.area ? c.area + " обл." : "", data: c }; });
         return arr.length ? arr : [{ label: "Місто не знайдено — перевірте назву", empty: true }];
@@ -251,6 +260,7 @@
     attachDropdown(input, function (q) {
       var method = shippingMethod();
       if (method === "np-courier") return Promise.resolve([]); // адреса кур'єра — вільний текст
+      if (npDown) return Promise.resolve([]); // вільний текст — менеджер перевірить
       if (!np.cityRef) return Promise.resolve([{ label: "Спершу оберіть місто зі списку", empty: true }]);
       var type = method === "np-locker" ? "postomat" : "branch";
       return getJson("/api/np/warehouses?cityRef=" + encodeURIComponent(np.cityRef) + "&type=" + type + "&q=" + encodeURIComponent(q))

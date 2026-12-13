@@ -6,7 +6,9 @@
  *   GET   /marketing/pages?refresh=1                       підключені сторінки й перевірки
  *   GET   /marketing/autopilot                             налаштування, черга, історія
  *   PATCH /marketing/autopilot                             налаштування автопілота (лише власник)
- *   POST  /marketing/content {kind, sku?}                  «Згенерувати зараз» → чернетка
+ *   POST  /marketing/content {kind, sku?, channels?, text?, mediaId?}  «Згенерувати зараз» → чернетка;
+ *         text — власний підпис (ІІ не викликається), mediaId — фото з медіатеки; kind POST +
+ *         channels ["THREADS"] без sku і mediaId — пост у Threads лише з текстом (етап 10)
  *   PATCH /marketing/content/:id {caption?, scheduledAt?, channels?}
  *   POST  /marketing/content/:id/approve|reject|regenerate|publish
  *   DELETE /marketing/content/:id
@@ -145,12 +147,22 @@ export async function registerMarketingRoutes(
         kind: z.enum(["STORY", "POST"]),
         sku: z.string().trim().max(80).nullable().optional(),
         channels: z.array(z.enum(["INSTAGRAM", "FACEBOOK", "THREADS"])).min(1).max(3).optional(),
+        text: z.string().trim().max(2200).nullable().optional(),
+        mediaId: z.union([z.string().regex(/^\d{1,18}$/), z.number().int().positive()]).nullable().optional(),
       })
       .strict()
       .safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ ok: false, error: "kind: STORY | POST" });
+    if (!body.success) return reply.code(400).send({ ok: false, error: `Невірні дані: ${body.error.issues[0]?.path.join(".") || "kind: STORY | POST"}` });
     try {
-      const post = await content.create({ kind: body.data.kind, sku: body.data.sku || null, channels: body.data.channels, by: `manager:${actorName(req)}` });
+      const b = body.data;
+      const post = await content.create({
+        kind: b.kind,
+        sku: b.sku || null,
+        channels: b.channels,
+        text: b.text || null,
+        mediaId: b.mediaId != null ? BigInt(b.mediaId) : null,
+        by: `manager:${actorName(req)}`,
+      });
       return reply.code(201).send({ ok: true, post: view(post) });
     } catch (e) {
       return fail(reply, e);

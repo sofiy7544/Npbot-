@@ -98,7 +98,8 @@
         if (e.item.inStock === false) nextOut[key] = true;
         var pr = num(e.item.price);
         if (pr) {
-          var old = num(e.item.oldPrice != null ? e.item.oldPrice : e.item.compareAt);
+          // Сервер віддає oldPrice лише для підтверджених власником цін (oldPriceVerified); compareAt не беремо.
+          var old = num(e.item.oldPrice);
           nextPrice[key] = { price: pr, oldPrice: old && old > pr ? old : null };
         }
       });
@@ -131,7 +132,8 @@
     var arr = data && Array.isArray(data.products) ? data.products : [];
     return arr.map(function (x) {
       return {
-        id: x.id, price: x.price, oldPrice: x.compareAt, inStock: x.inStock,
+        // Стару ціну показуємо лише підтверджену власником (етап 10: oldPriceVerified у CRM).
+        id: x.id, price: x.price, oldPrice: x.compareAtVerified === true ? x.compareAt : null, inStock: x.inStock,
         visible: x.status !== "hidden" && x.status !== "archived",
         specs: x.specs, desc: x.desc,
       };

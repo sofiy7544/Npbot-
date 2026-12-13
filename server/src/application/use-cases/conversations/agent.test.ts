@@ -171,7 +171,7 @@ async function fullOrderFlow() {
   const r3 = toolResults(calls[2]!);
   ok(r3.length === 3 && r3[1]!.content.includes("CITY-KYIV") && r3[2]!.content.includes("№5"), "parallel NP tools answered in one user turn", r3.length);
   const r4 = toolResults(calls[3]!).at(-1)!;
-  ok(!r4.is_error && /Замовлення створено: TST-\d+/.test(r4.content) && r4.content.includes("4500"), "create_order tool result", r4);
+  ok(!r4.is_error && /Замовлення створено: TST-\d+/.test(r4.content) && r4.content.includes("4400") && r4.content.includes("200"), "create_order tool result (етап 10: 4400 до сплати, передоплата 200)", r4);
 
   const c = await conv(cid(r));
   const created = await prisma.order.findMany({ where: { conversationId: c.id }, include: { items: true } });
@@ -179,7 +179,8 @@ async function fullOrderFlow() {
   ok(created.length === 1, "exactly one order linked to conversation", created.length);
   ok(o?.source === "INSTAGRAM" && o.deliveryType === "NP_BRANCH" && o.paymentType === "COD", "order source / delivery / payment");
   ok(o?.items[0]?.sku === "Q40-ROSE" && o.items[0].qty === 2 && o.items[0].unitPrice === 2200, "item price from catalog", o?.items);
-  ok(o?.subtotal === 4400 && o.shippingCost === 80 && o.codFee === 20 && o.total === 4500, "totals: 4400 + 80 shipping + 20 COD", o && { s: o.subtotal, sh: o.shippingCost, c: o.codFee, t: o.total });
+  // Етап 10: доставка — за тарифами НП (оплачує покупець, не в сумі); наложка — передоплата 200 грн.
+  ok(o?.subtotal === 4400 && o.shippingCost === 0 && o.codFee === 0 && o.total === 4400 && o.prepayRequired === 200, "totals: 4400, доставка за тарифами НП, передоплата 200", o && { s: o.subtotal, sh: o.shippingCost, c: o.codFee, t: o.total, p: o.prepayRequired });
   ok(notified.orders.length === ordersBefore + 1 && notified.orders.at(-1)?.id === o?.id, "Telegram groups notified about the order");
   ok(!!c.customerId && c.customerId === o?.customerId, "conversation linked to customer");
 
@@ -225,7 +226,7 @@ async function handoff() {
   ]);
   const uc = build(llm);
   const alertsBefore = notified.alerts.length;
-  const r = await uc.execute({ channel: "INSTAGRAM", externalThreadId: thread(), externalId: "m-b2b", text: "Потрібно 50 термосів на компанію, рахунок на ЄДРПОУ" });
+  const r = await uc.execute({ channel: "INSTAGRAM", externalThreadId: thread(), externalId: "m-b2b", text: "Потрібно багато термосів на нашу фірму, хочемо оформити все офіційно" });
   if (r.status === "ai") await r.done;
   const c = await conv(cid(r));
   ok(!c.aiEnabled && c.status === "OPEN", "handoff: AI off, conversation open for manager", c);

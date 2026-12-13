@@ -6,6 +6,7 @@
 import type { OrderStatus, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
+import { shownOldPrice } from "../../../domain/product-specs.js";
 
 export type ShopItem = { sku: string; name: string; price: number; oldPrice: number | null };
 export type ShopOrder = {
@@ -34,10 +35,11 @@ export class ShopBotQueries {
     const score = new Map(sold.map((s) => [s.sku, s._sum.qty ?? 0]));
     const products = await this.prisma.product.findMany({
       where: { isActive: true, inStock: true },
-      select: { sku: true, name: true, price: true, oldPrice: true },
+      select: { sku: true, name: true, price: true, oldPrice: true, oldPriceVerified: true },
     });
     return products
-      .map((p) => ({ ...p, s: (score.get(p.sku) ?? 0) * 10 + (p.oldPrice && p.oldPrice > p.price ? 1 : 0) }))
+      .map(({ oldPriceVerified, ...p }) => ({ ...p, oldPrice: shownOldPrice({ ...p, oldPriceVerified }) }))
+      .map((p) => ({ ...p, s: (score.get(p.sku) ?? 0) * 10 + (p.oldPrice ? 1 : 0) }))
       .sort((a, b) => b.s - a.s || a.price - b.price)
       .slice(0, limit)
       .map(({ s: _s, ...p }) => p);

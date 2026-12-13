@@ -12,6 +12,8 @@
  *   GET|POST /webhooks/meta              Messenger + Instagram Direct webhook — see meta-routes.ts
  *   GET  /crm                            CRM web UI (server/public/crm); /crm/ → 302 /crm
  *   GET  /media/:file                    картинки автопілота (публічно — Meta забирає їх за посиланням)
+ *   Етап 10: GET /media/lib/:id(.jpg|_thumb.jpg), GET /api/public/media?tag=site, POST /api/public/waitlist,
+ *            /api/crm/{settings/requisites, clients, media, waitlist} — see stage10-routes.ts
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
@@ -48,8 +50,10 @@ import type { WarehouseDepsHttp } from "./warehouse-routes.js";
 import type { AnalyticsService } from "../../application/use-cases/analytics/AnalyticsService.js";
 import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
 import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
+import { registerPublicStage10Routes, type Stage10DepsHttp } from "./stage10-routes.js";
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
+import { shownOldPrice } from "../../domain/product-specs.js";
 
 const log = makeLogger("http");
 
@@ -87,6 +91,8 @@ export type HttpDeps = {
   warehouse?: WarehouseDepsHttp;
   /** Етап 9: «Аналітика» (лише власник). */
   analytics?: AnalyticsService;
+  /** Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування. */
+  stage10?: Stage10DepsHttp;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -186,7 +192,15 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     }
     // Етап 7: order.mode / shipping.method = "callback" — «Передзвонити» (лендинг /go/).
     const isCallback = isCallbackOrder(parsed.data.order);
-    const r = await deps.orders.create(siteOrderToInput(parsed.data), actor);
+    const input = siteOrderToInput(parsed.data);
+    // Етап 10 (рішення власника): ціни — ЛИШЕ з каталогу CRM («Товари»). Ціна з тіла сайту — лише для
+    // артикулів, яких у CRM немає (позначка unknown_product); розбіжність із «Разом» сайту → total_mismatch.
+    const crm = await deps.prisma.product
+      .findMany({ where: { sku: { in: [...new Set(input.items.map((i) => i.sku))] }, isActive: true }, select: { sku: true, price: true } })
+      .catch(() => [] as Array<{ sku: string; price: number }>);
+    const priceOf = new Map(crm.filter((p) => p.price > 0).map((p) => [p.sku, p.price]));
+    input.items = input.items.map((i) => (priceOf.has(i.sku) ? { ...i, unitPrice: priceOf.get(i.sku)! } : i));
+    const r = await deps.orders.create(input, actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
     return { code: r.value.created ? 201 : 200, body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}) } };
   };
@@ -206,7 +220,8 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     const q = z.object({ q: z.string().trim().max(60).default("") }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ ok: false, error: "q" });
     const r = await deps.np.searchCities(q.data.q, 10);
-    if (!r.ok) return reply.code(502).send({ ok: false, error: "Нова Пошта не відповідає, спробуйте ще раз" });
+    // Етап 10: НП недоступна → 503 і порожній список; сайт показує звичайні текстові поля (адресу звірить менеджер).
+    if (!r.ok) return reply.code(503).send({ ok: false, items: [], error: "Нова Пошта не відповідає — впишіть місто вручну" });
     return { ok: true, items: r.value.map((c) => ({ ref: c.ref, name: c.description, area: c.area })) };
   });
   app.get("/api/np/warehouses", npRoute, async (req, reply) => {
@@ -219,7 +234,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       .safeParse(req.query);
     if (!q.success) return reply.code(400).send({ ok: false, error: "cityRef/type" });
     const r = await deps.np.listWarehouses({ cityRef: q.data.cityRef, kind: q.data.type, query: q.data.q, limit: 50 });
-    if (!r.ok) return reply.code(502).send({ ok: false, error: "Нова Пошта не відповідає, спробуйте ще раз" });
+    if (!r.ok) return reply.code(503).send({ ok: false, items: [], error: "Нова Пошта не відповідає — впишіть відділення вручну" });
     return {
       ok: true,
       items: r.value.map((w) => ({ ref: w.ref, number: w.number, name: w.description, address: w.shortAddress })),
@@ -230,12 +245,13 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
   app.get("/api/catalog", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (_req, reply) => {
     const items = deps.admin.catalog.all
       .filter((i) => i.status !== "hidden")
-      .map((i) => ({ id: i.sku, name: i.name, price: i.price, compareAt: i.oldPrice ?? null, inStock: i.inStock, color: i.color, volume: i.volume }));
+      .map((i) => ({ id: i.sku, name: i.name, price: i.price, compareAt: shownOldPrice(i), inStock: i.inStock, color: i.color, volume: i.volume }));
     return reply.header("cache-control", "public, max-age=60").send({ ok: true, source: deps.admin.catalog.loadedFrom, items });
   });
 
   // ── CRM ────────────────────────────────────────────────────
   await registerCrmRoutes(app, deps);
+  if (deps.stage10) await registerPublicStage10Routes(app, deps.stage10);
   if (deps.stage5) {
     await registerPublicStage5Routes(app, deps.stage5.integration);
     await registerLiveStream(app, deps.stage5.live, deps.stage5.tokens);

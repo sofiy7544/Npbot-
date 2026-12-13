@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { LlmClient } from "../../ports/llm.js";
 import { AnthropicClient, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { stripThermoClaims, thermoText } from "../../../domain/product-specs.js";
 
 const log = makeLogger("content.gen");
 
@@ -48,10 +49,10 @@ const SYSTEM = `Ти — SMM-менеджер інтернет-магазину 
 
 Що потрібно: текст для однієї публікації про конкретний товар.
 - headline: коротко й чіпко, до 40 символів, без лапок і хештегів. Це великий текст на картинці.
-- subline: до 70 символів — вигода або деталь (об'єм, колір, скільки тримає тепло/холод, акція).
-- caption: 2–5 коротких рядків для підпису. Ціна (і стара ціна, якщо є акція). Доставка Новою Поштою, оплата при отриманні (накладений платіж). Закінчи закликом «Пишіть в Direct» і 4–7 доречними хештегами (#stanley #stanleyukraine …). Для сторіс caption коротший (1–2 рядки).
+- subline: до 70 символів — вигода або деталь (об'єм, колір, скільки тримає тепло/холод — лише з рядка «Температура», акція).
+- caption: 2–5 коротких рядків для підпису. Ціна (стару ціну — лише якщо вона є в картці). Доставка Новою Поштою, відправка з Одеси 1–2 дні; оплата — накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП. Закінчи закликом «Пишіть в Direct» і 4–7 доречними хештегами (#stanley #stanleyukraine …). Для сторіс caption коротший (1–2 рядки).
 
-Правила: лише факти з картки товару (ціна, об'єм, колір, опис). Не вигадуй знижок, подарунків, гарантій, термінів доставки. Без канцеляриту, максимум 2 емодзі. Якщо є додаткові вказівки власника — врахуй їх, якщо вони не суперечать правилам.`;
+Правила: лише факти з картки товару (ціна, об'єм, колір, опис). Години тепла/холоду — тільки з рядка «Температура» картки, інших цифр не пиши. Не пиши «оплата після огляду без передоплати» і «безкоштовна доставка». Не вигадуй знижок, подарунків, гарантій, термінів доставки. Без канцеляриту, максимум 2 емодзі. Якщо є додаткові вказівки власника — врахуй їх, якщо вони не суперечать правилам.`;
 
 /** client — будь-який провайдер; create — сирий Claude (сумісність і тести). */
 export type GeneratorLlm = { client: LlmClient; model: string } | { create: LlmCreate; model: string };
@@ -84,7 +85,7 @@ export class ContentGenerator {
       try {
         const p = input.product;
         const mem = this.memory ? await this.memory().catch(() => "") : "";
-        const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, p.desc && `Опис: ${p.desc.slice(0, 400)}`]
+        const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, thermoText(p) && `Температура: ${thermoText(p)}`, p.desc && `Опис: ${stripThermoClaims(p.desc).slice(0, 400)}`]
           .filter(Boolean)
           .join("\n");
         const res = await ai.client.chat({
@@ -112,7 +113,8 @@ export class ContentGenerator {
       p.volume && `Об'єм: ${p.volume}`,
       p.color && `Колір: ${p.color}`,
       `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн — акція)` : ""}`,
-      p.desc && `Опис: ${p.desc.slice(0, 600)}`,
+      thermoText(p) && `Температура: ${thermoText(p)}`,
+      p.desc && `Опис: ${stripThermoClaims(p.desc).slice(0, 600)}`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -149,7 +151,8 @@ const THREADS_SYSTEM = `Ти ведеш Threads магазину оригіна�
 - 1–3 короткі речення, до 400 символів. Можна легке питання до читачів, щоб почати розмову.
 - 0–2 хештеги максимум (краще 0–1), без стіни тегів. Максимум 1 емодзі.
 - Ціну можна згадати один раз. Без «купуй зараз», без капслоку.
-- Лише факти з картки товару. Не вигадуй знижок, подарунків, термінів доставки.
+- Лише факти з картки товару. Години тепла/холоду — тільки з рядка «Температура». Не вигадуй знижок, подарунків, термінів доставки.
+- Не пиши «пишіть в Direct» — у Threads кличемо на stanleybrand.com.ua або в Telegram @StanSmayBot.
 Поверни JSON {text}.`;
 
 const ThreadsSchema = z.object({ text: z.string().min(5).max(1500) });
@@ -165,9 +168,9 @@ export function threadsTemplate(p: ProductLite): string {
   const sale = p.oldPrice && p.oldPrice > p.price;
   const what = [p.model || p.name, p.volume, p.color].filter(Boolean).join(", ");
   return [
-    `${what} — тримає холод цілий день, а кава лишається гарячою до обіду.`,
+    thermoText(p) ? `${what} — ${thermoText(p)}.` : `${what} — оригінальний Stanley.`,
     sale ? `Зараз ${p.price} ₴ замість ${p.oldPrice} ₴.` : `${p.price} ₴, доставка Новою Поштою.`,
-    "Який колір обрали б ви? #stanley",
+    "Який колір обрали б ви? stanleybrand.com.ua #stanley",
   ].join(" ");
 }
 
@@ -187,7 +190,7 @@ function clip(s: string, max: number): string {
 const HEADLINES = [
   (p: ProductLite) => `${p.model || "Stanley"} ${p.volume}`.trim(),
   (p: ProductLite) => (p.color ? `${p.color} — новий фаворит` : "Новий фаворит"),
-  () => "Тримає холод весь день",
+  () => "Тримає температуру годинами",
   () => "Оригінальний Stanley",
 ];
 
@@ -204,7 +207,8 @@ export function templateText(kind: ContentKindT, p: ProductLite, variant = 0): C
       : [
           `${p.name}`,
           `Ціна: ${price}.`,
-          "Доставка Новою Поштою, оплата при отриманні.",
+          ...(thermoText(p) ? [`Тримає ${thermoText(p)}.`] : []),
+          "Доставка Новою Поштою з Одеси за 1–2 дні. Наложка з передоплатою 200 грн або повна оплата на рахунок ФОП.",
           "Пишіть в Direct — підберемо колір і оформимо замовлення 💬",
           "",
           tags,

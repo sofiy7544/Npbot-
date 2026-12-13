@@ -24,6 +24,7 @@ import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
 import type { SettingsService } from "../admin/SettingsService.js";
 import { aiHandoffReason, handoffReason, replyProblem, withReplyUtm } from "./auto-reply-rules.js";
+import { shownOldPrice } from "../../../domain/product-specs.js";
 
 const log = makeLogger("threads");
 
@@ -87,7 +88,7 @@ export type ThreadsDeps = {
   afterPoll?: () => Promise<unknown>;
 };
 
-export type CatalogLite = { name: string; price: number; oldPrice?: number | null; inStock: boolean; volume?: string; color?: string | null };
+export type CatalogLite = { name: string; price: number; oldPrice?: number | null; oldPriceVerified?: boolean; inStock: boolean; volume?: string; color?: string | null };
 
 /** «Потрібен менеджер» — коментар під нашим постом, на який ІІ сам не відповідає. */
 export type HandoffInfo = {
@@ -590,7 +591,8 @@ export class ThreadsService {
     const out: number[] = [];
     for (const i of this.d.catalog?.all ?? []) {
       out.push(i.price);
-      if (i.oldPrice) out.push(i.oldPrice);
+      const old = shownOldPrice(i);
+      if (old) out.push(old);
     }
     return out;
   }

@@ -139,7 +139,8 @@ async function main() {
   const p0 = list.json.items.find((p: { sku: string }) => p.sku === "q40-ash") ?? list.json.items[0];
   // Етап 9: ціни змінює лише власник; менеджер — тільки залишки.
   assert((await call("PATCH", `/api/crm/products/${p0.id}`, M, { price: 1999 })).status === 403, "менеджер НЕ змінює ціну (етап 9)");
-  const upd = await call("PATCH", `/api/crm/products/${p0.id}`, T, { price: 1999, oldPrice: 2599 });
+  // Етап 10: закреслену ціну показуємо лише після підтвердження власником (oldPriceVerified).
+  const upd = await call("PATCH", `/api/crm/products/${p0.id}`, T, { price: 1999, oldPrice: 2599, oldPriceVerified: true });
   assert(upd.status === 200 && upd.json.product.price === 1999, "власник змінює ціну");
   assert(c.catalog.get(p0.sku)?.price === 1999, "нова ціна одразу в каталозі ІІ");
   const pub = await call("GET", "/api/catalog");
@@ -180,14 +181,15 @@ async function main() {
   const mo = await call("POST", "/api/crm/orders", M, orderBody);
   assert(mo.status === 201, "менеджер створює замовлення", mo.json);
   const o = mo.json.order;
-  assert(o.source === "MANUAL" && o.subtotal === 3998 && o.shippingCost === 80 && o.codFee === 20 && o.total === 4098,
-    "ціна з «Товарів», доставка 80, наложка 20 → 4098", { subtotal: o.subtotal, ship: o.shippingCost, cod: o.codFee, total: o.total });
+  // Етап 10: доставка — за тарифами НП (оплачує покупець, не в сумі); наложка — передоплата 200 грн.
+  assert(o.source === "MANUAL" && o.subtotal === 3998 && o.shippingCost === 0 && o.codFee === 0 && o.total === 3998 && o.prepayRequired === 200,
+    "ціна з «Товарів», доставка за тарифами НП, наложка з передоплатою 200 → 3998", { subtotal: o.subtotal, ship: o.shippingCost, cod: o.codFee, total: o.total, prepay: o.prepayRequired });
   assert(o.status === "CONFIRMED" && o.managerNote === "Дзвонила, погодили колір", "одразу підтверджене + нотатка");
   assert(o.events.every((e: { actor: string; type: string }) => e.type === "warning" || e.actor === "crm:olena"), "історія підписана менеджером (crm:olena)", o.events.map((e: { actor: string }) => e.actor));
   const free = await call("POST", "/api/crm/orders", M, { ...orderBody, items: [{ sku: p0.sku, qty: 3 }], paymentType: "PREPAID", confirm: false });
-  assert(free.json.order.shippingCost === 0 && free.json.order.codFee === 0 && free.json.order.status === "NEW", "від 5000 ₴ доставка безкоштовна, передоплата без комісії");
+  assert(free.json.order.shippingCost === 0 && free.json.order.codFee === 0 && free.json.order.status === "NEW", "повна оплата на ФОП: без комісії, доставка за тарифами НП");
   const custom = await call("POST", "/api/crm/orders", M, { ...orderBody, items: [{ sku: p0.sku, qty: 1, unitPrice: 1500 }], shippingCost: 0, discount: 100 });
-  assert(custom.json.order.total === 1500 - 100 + 0 + 20, "своя ціна, знижка й доставка вручну", custom.json.order.total);
+  assert(custom.json.order.total === 1500 - 100 + 0, "своя ціна, знижка й доставка вручну", custom.json.order.total);
   assert((await call("POST", "/api/crm/orders", M, { ...orderBody, items: [{ sku: "no-such-sku", qty: 1 }] })).status === 400, "невідомий товар — 400");
   assert((await call("POST", "/api/crm/orders", V, orderBody)).status === 403, "перегляд не створює замовлення");
 

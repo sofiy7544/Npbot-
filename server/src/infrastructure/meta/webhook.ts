@@ -28,6 +28,8 @@ export type IncomingChannelMessage = {
   text: string;
   timestamp: Date;
   hasAttachments: boolean;
+  /** Етап 10: типи вкладень (image, file, video…) — фото / PDF чека. */
+  attachmentTypes?: string[];
 };
 
 type MetaMessaging = {
@@ -78,6 +80,7 @@ export function parseMetaWebhook(body: unknown): IncomingChannelMessage[] {
           text: text || `[вкладення: ${attachments.map((a) => a.type ?? "файл").join(", ")}]`,
           timestamp: ts,
           hasAttachments: attachments.length > 0,
+          attachmentTypes: attachments.map((a) => String(a.type ?? "file")),
         });
       } else if (ev.postback) {
         // Натискання кнопки (Get Started, меню) — трактуємо як текст кнопки.

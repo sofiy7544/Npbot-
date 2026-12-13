@@ -10,7 +10,9 @@ import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
 import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../infrastructure/meta/ContentPublisher.js";
 import type { MediaStore } from "../../../infrastructure/media/ContentRenderer.js";
-import { renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { cardFooter, safeDesc, shownOldPrice } from "../../../domain/product-specs.js";
+import { templateText } from "./ContentGenerator.js";
 import { clipThreads } from "../threads/ThreadsService.js";
 import { addDays, dayNumber, kyivDate, kyivMidnight, kyivTime } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -27,8 +29,8 @@ const DRAFT_EXPIRE_MS = 12 * 3_600_000;
 export type ApprovalRef = { chatId: number; messageId: number };
 
 export interface ContentApprovalNotifier {
-  /** Надіслати картинку з підписом і кнопками в Telegram-групи. */
-  requestApproval(post: ContentPost, imagePath: string): Promise<ApprovalRef[]>;
+  /** Надіслати картинку (або лише текст — пост Threads без фото) з підписом і кнопками в Telegram-групи. */
+  requestApproval(post: ContentPost, imagePath: string | null): Promise<ApprovalRef[]>;
   /** Прибрати кнопки й дописати результат («✅ Підтвердила Олена»). */
   resolve(post: ContentPost, refs: ApprovalRef[], note: string): Promise<void>;
 }
@@ -96,6 +98,15 @@ export type ContentDeps = {
   threads?: ThreadsPublisherPort | null;
   /** Подія для живої схеми CRM (етап 5). */
   onEvent?: (type: string, data: Record<string, unknown>) => void;
+  /** Етап 10: медіатека справжніх фото (фото «для автопілота» замість намальованої картки). */
+  library?: ContentLibraryPort | null;
+};
+
+/** Етап 10: що ContentService бере з медіатеки. */
+export type ContentLibraryPort = {
+  pickForAutopilot(p: { sku?: string | null; model?: string | null; volume?: string | null; color?: string | null; name?: string | null } | null): Promise<{ id: bigint; data: Buffer } | null>;
+  bytes(id: bigint): Promise<Buffer | null>;
+  markUsed(id: bigint): Promise<void>;
 };
 
 export class ContentError extends Error {
@@ -143,7 +154,7 @@ export class ContentService {
       .map((p) => ({
         p,
         score:
-          (p.oldPrice && p.oldPrice > p.price ? 3 : 0) +
+          (shownOldPrice(p) ? 3 : 0) +
           Math.min(5, soldBy.get(p.sku) ?? 0) -
           4 * (recentCount.get(p.sku) ?? 0) -
           (avoid.has(p.sku) ? 10 : 0) +
@@ -163,20 +174,56 @@ export class ContentService {
     scheduledAt?: Date | null;
     slotKey?: string | null;
     channels?: ContentChannel[];
+    /** Етап 10: власний підпис власниці — ІІ не викликається. */
+    text?: string | null;
+    /** Етап 10: фото з медіатеки (id MediaItem) замість намальованої картки. */
+    mediaId?: bigint | null;
   }): Promise<ContentPost> {
     const s = await this.d.settings.all();
-    const product = await this.pickProduct({ sku: input.sku });
-    const avoid = await this.recentHeadlines();
-    const { text, by } = await this.d.generator.generate({ kind: input.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
+    const ownText = input.text?.replace(/\r\n/g, "\n").trim() || null;
     const channels = contentChannels(input.kind, input.channels ?? [...s["autopilot.channels"], ...(s["autopilot.threads"] ? (["THREADS"] as const) : [])]);
-    const threadsCaption = channels.includes("THREADS") ? (await this.d.generator.threadsCaption({ product: lite(product), notes: s["autopilot.notes"] })).text : null;
-    const imageFile = await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`);
+    if (!channels.length) throw new ContentError("Оберіть хоча б один канал (Threads — лише для постів)");
+    // Товар: обраний, або (без власного тексту) — автоматично. Власний текст без товару — пост без товару.
+    const product = input.sku || !ownText ? await this.pickProduct({ sku: input.sku }) : null;
+    // Фото: обране з медіатеки → інакше «для автопілота» з медіатеки (лише коли текст пише ІІ) → картка товару.
+    let photo: { id: bigint; data: Buffer } | null = null;
+    if (input.mediaId) {
+      const data = this.d.library ? await this.d.library.bytes(input.mediaId) : null;
+      if (!data) throw new ContentError("Фото з медіатеки не знайдено", 404);
+      photo = { id: input.mediaId, data };
+    } else if (!ownText && this.d.library) {
+      photo = await this.d.library.pickForAutopilot(product).catch((e) => (log.warn({ err: String(e) }, "content.library_pick_failed"), null));
+    }
+    const meta = channels.filter((c) => c !== "THREADS");
+    if (!photo && !product && meta.length) throw new ContentError("Для Instagram і Facebook потрібне фото — оберіть фото з медіатеки або товар", 422);
+
+    let text: { headline: string; subline: string; caption: string };
+    let by: string = input.by;
+    let threadsCaption: string | null = null;
+    if (ownText) {
+      const t = product ? templateText(input.kind, lite(product)) : null;
+      text = { headline: clipLine(ownText.split("\n")[0] ?? "", 40) || t?.headline || "", subline: t?.subline ?? "", caption: ownText };
+      if (product && !photo) text = { ...text, headline: t!.headline };
+      if (channels.includes("THREADS")) threadsCaption = clipThreads(ownText);
+    } else {
+      const avoid = await this.recentHeadlines();
+      const g = await this.d.generator.generate({ kind: input.kind, product: lite(product!), notes: s["autopilot.notes"], avoid });
+      text = g.text;
+      by = input.by.startsWith("manager:") ? input.by : g.by;
+      if (channels.includes("THREADS")) threadsCaption = (await this.d.generator.threadsCaption({ product: lite(product!), notes: s["autopilot.notes"] })).text;
+    }
+    const imageFile = photo
+      ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await photoCard(input.kind, photo.data))
+      : product
+        ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels)
+        : null; // Threads без фото — лише текст
     const post = await this.d.prisma.contentPost.create({
       data: {
         kind: input.kind,
         channels,
         threadsCaption,
-        productSku: product.sku,
+        productSku: product?.sku ?? null,
+        mediaId: photo?.id ?? null,
         headline: text.headline,
         subline: text.subline,
         caption: text.caption,
@@ -184,10 +231,11 @@ export class ContentService {
         status: input.status ?? "DRAFT",
         scheduledAt: input.scheduledAt ?? null,
         slotKey: input.slotKey ?? null,
-        createdBy: input.by.startsWith("manager:") ? input.by : by,
+        createdBy: ownText ? input.by : by,
       },
     });
-    this.d.onEvent?.("content.created", { id: String(post.id), kind: post.kind, status: post.status });
+    if (photo) await this.d.library?.markUsed(photo.id);
+    this.d.onEvent?.("content.created", { id: String(post.id), kind: post.kind, status: post.status, mediaId: photo ? String(photo.id) : null });
     return post;
   }
 
@@ -196,18 +244,25 @@ export class ContentService {
     return rows.map((r) => r.headline).filter(Boolean);
   }
 
-  private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string): Promise<string> {
+  private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[]): Promise<string> {
     const photo = await this.d.loadPhoto(product.imageUrl);
-    const jpg = await renderCard({ kind, headline, subline, price: product.price, oldPrice: product.oldPrice, photo });
+    const jpg = await renderCard({ kind, headline, subline, price: product.price, oldPrice: shownOldPrice(product), photo, footer: cardFooter(channels) });
     return this.d.media.save(prefix, jpg);
   }
 
   /** Картинка є на диску? Якщо ні (Railway перезапустився) — малюємо знову з тих самих даних. */
   private async ensureImage(post: ContentPost): Promise<ContentPost> {
+    if (!post.imageFile && !post.mediaId) return post; // Threads-пост лише з текстом
     if (await this.d.media.exists(post.imageFile)) return post;
+    if (post.mediaId) {
+      const data = this.d.library ? await this.d.library.bytes(post.mediaId) : null;
+      if (!data) throw new ContentError("Фото цієї публікації видалено з медіатеки — оберіть інше", 422);
+      const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, await photoCard(post.kind, data));
+      return this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
+    }
     const product = post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
     if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
-    const imageFile = await this.renderImage(post.kind, product, post.headline, post.subline, `c-${post.kind.toLowerCase()}`);
+    const imageFile = await this.renderImage(post.kind, product, post.headline, post.subline, `c-${post.kind.toLowerCase()}`, post.channels);
     return this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
   }
 
@@ -244,18 +299,24 @@ export class ContentService {
   async regenerate(id: bigint, actor: string): Promise<ContentPost> {
     const p = await this.get(id);
     if (p.status === "PUBLISHED" || p.status === "PUBLISHING") throw new ContentError("Публікація вже вийшла", 409);
+    if (!p.productSku) throw new ContentError("Це пост з вашим текстом — змініть текст вручну", 409);
     await this.resolveApproval(p, `🔄 Замінено іншим варіантом (${who(actor)})`);
     const s = await this.d.settings.all();
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [] });
     const avoid = [p.headline, ...(await this.recentHeadlines())];
     const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
     const threadsCaption = p.channels.includes("THREADS") ? (await this.d.generator.threadsCaption({ product: lite(product), notes: s["autopilot.notes"] })).text : null;
-    const imageFile = await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`);
+    const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
+    const imageFile = photo
+      ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await photoCard(p.kind, photo.data))
+      : await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`, p.channels);
+    if (photo) await this.d.library?.markUsed(photo.id);
     await this.d.media.remove(p.imageFile);
     let post = await this.d.prisma.contentPost.update({
       where: { id },
       data: {
         productSku: product.sku,
+        mediaId: photo?.id ?? null,
         headline: text.headline,
         subline: text.subline,
         caption: text.caption,
@@ -284,6 +345,10 @@ export class ContentService {
       if (data.channels.includes("THREADS") && !p.threadsCaption && patch.threadsCaption === undefined) data.threadsCaption = clipThreads(p.caption);
     }
     if (typeof patch.threadsCaption === "string") data.threadsCaption = clipThreads(patch.threadsCaption);
+    // Пост лише для Threads: змінили основний текст — у Threads піде він же.
+    else if (typeof patch.caption === "string" && patch.threadsCaption === undefined && (patch.channels ?? p.channels).every((c) => c === "THREADS")) data.threadsCaption = clipThreads(patch.caption);
+    const ch = (data.channels as ContentChannel[] | undefined) ?? (p.channels as ContentChannel[]);
+    if (!p.imageFile && !p.mediaId && ch.some((c) => c !== "THREADS")) throw new ContentError("Пост без фото — лише для Threads", 422);
     return this.d.prisma.contentPost.update({ where: { id }, data });
   }
 
@@ -326,9 +391,9 @@ export class ContentService {
   }
 
   private async askApproval(post: ContentPost): Promise<ContentPost> {
-    if (!this.d.notifier || !post.imageFile) return post;
+    if (!this.d.notifier) return post;
     try {
-      const refs = await this.d.notifier.requestApproval(post, this.d.media.path(post.imageFile));
+      const refs = await this.d.notifier.requestApproval(post, post.imageFile ? this.d.media.path(post.imageFile) : null);
       if (!refs.length) return post;
       return await this.d.prisma.contentPost.update({ where: { id: post.id }, data: { tgMessages: refs as unknown as Prisma.InputJsonValue } });
     } catch (e) {
@@ -418,12 +483,13 @@ export class ContentService {
     try {
       post = await this.ensureImage(post);
       const base = this.d.publicUrl().replace(/\/$/, "");
-      if (!this.d.publisher.isMock && !/^https:\/\//.test(base)) {
+      const meta = post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK");
+      if (meta.length && !this.d.publisher.isMock && !/^https:\/\//.test(base)) {
         throw new ContentError("Задайте PUBLIC_URL (https-адреса сервера) — Meta забирає картинку за посиланням");
       }
-      const imageUrl = `${base}/media/${post.imageFile}`;
-      const meta = post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK");
-      if (meta.length) {
+      const imageUrl = post.imageFile ? `${base}/media/${post.imageFile}` : null;
+      if (meta.length && !imageUrl) throw new ContentError("Для Instagram і Facebook потрібне фото");
+      if (meta.length && imageUrl) {
         const r = await this.d.publisher.publish({ kind: post.kind, caption: post.caption, imageUrl, channels: meta, done });
         results = r.results;
         errors = Object.entries(r.errors).map(([ch, m]) => `${ch === "INSTAGRAM" ? "Instagram" : "Facebook"}: ${m}`);
@@ -435,7 +501,7 @@ export class ContentService {
           if (!th?.connected) {
             (results as Record<string, PublishedRef>).THREADS = { id: `mock-th-${Date.now().toString(36)}`, permalink: null, mock: true };
           } else {
-            if (!/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
+            if (imageUrl && !/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
             const r = await th.publish({ text: post.threadsCaption || clipThreads(post.caption), imageUrl });
             (results as Record<string, PublishedRef>).THREADS = { id: r.id, permalink: r.permalink };
           }
@@ -510,7 +576,13 @@ export function contentChannels(kind: ContentKind, channels: readonly string[]):
 }
 
 export function lite(p: Product): ProductLite {
-  return { sku: p.sku, name: p.name, model: p.model, volume: p.volume, color: p.color, category: p.category, price: p.price, oldPrice: p.oldPrice, imageUrl: p.imageUrl, desc: p.desc };
+  // Етап 10: закреслена ціна — лише підтверджена; опис — без чужих «тримає холод до 30 год».
+  return { sku: p.sku, name: p.name, model: p.model, volume: p.volume, color: p.color, category: p.category, price: p.price, oldPrice: shownOldPrice(p), imageUrl: p.imageUrl, desc: safeDesc(p) };
+}
+
+function clipLine(s: string, max: number): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
 function who(actor: string): string {

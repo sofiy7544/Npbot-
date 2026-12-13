@@ -12,6 +12,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
 import { addDays, kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
+import { shownOldPrice } from "../../../domain/product-specs.js";
 
 export const TRACK_EVENTS = ["page_view", "product_view", "add_to_cart", "checkout_start", "order_sent"] as const;
 export type TrackEvent = (typeof TRACK_EVENTS)[number];
@@ -55,14 +56,14 @@ export class SiteService {
   async publicCatalog(): Promise<PublicCatalogItem[]> {
     if (this.catalogCache && this.now().getTime() - this.catalogCache.at < 60_000) return this.catalogCache.items;
     const rows = await this.d.prisma.product.findMany({
-      select: { sku: true, price: true, oldPrice: true, inStock: true, isActive: true },
+      select: { sku: true, price: true, oldPrice: true, oldPriceVerified: true, inStock: true, isActive: true },
       orderBy: { sku: "asc" },
     });
     const items = rows.map((r) => ({
       id: r.sku,
       slug: r.sku,
       price: r.price,
-      oldPrice: r.oldPrice && r.oldPrice > r.price ? r.oldPrice : null,
+      oldPrice: shownOldPrice(r), // лише підтверджена власником (етап 10)
       inStock: r.inStock,
       visible: r.isActive,
     }));

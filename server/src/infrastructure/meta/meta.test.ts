@@ -106,9 +106,10 @@ const instagram = {
   ok(outsideWindow("FACEBOOK", new Date("2026-12-11T11:00:00Z"), now), "FB 25h → window closed");
   ok(!outsideWindow("TELEGRAM", new Date("2026-01-01T00:00:00Z"), now), "Telegram has no window");
 
-  ok(shippingCost("NP_BRANCH", 2200) === 80 && shippingCost("NP_COURIER", 2200) === 120, "shipping cost");
-  ok(shippingCost("NP_POSTOMAT", 5000) === 0, "free shipping from 5000");
-  ok(codFee("COD") === 20 && codFee("PREPAID") === 0, "COD fee");
+  // Етап 10: доставку оплачує покупець за тарифами НП (не в сумі); комісію НП за наложку — теж покупець на пошті.
+  ok(shippingCost("NP_BRANCH", 2200) === 0 && shippingCost("NP_COURIER", 2200) === 0, "shipping cost — за тарифами НП, не в сумі");
+  ok(shippingCost("NP_POSTOMAT", 5000) === 0, "no 'free from 5000' rule — always 0 in total");
+  ok(codFee("COD") === 0 && codFee("PREPAID") === 0, "COD fee — НП бере на пошті, не в сумі замовлення");
 }
 
 // ── HTTP: GET verify + POST з підписом ───────────────────────

@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeLogger } from "../../shared/logger.js";
+import { safeDesc } from "../../domain/product-specs.js";
 
 const log = makeLogger("catalog");
 
@@ -28,6 +29,8 @@ export type CatalogItem = {
   desc: string;
   /** Закреслена ціна (акція), якщо є. */
   oldPrice?: number | null;
+  /** Етап 10: показувати закреслену ціну лише коли true (власник підтвердив у CRM). Файл сайту — ніколи. */
+  oldPriceVerified?: boolean;
   /** Шлях/URL фото з сайту, напр. img/q40-ash-front.webp. */
   imageUrl?: string | null;
 };
@@ -55,7 +58,8 @@ export function parseCatalog(json: unknown): CatalogItem[] {
       price: Math.round(p.price as number),
       inStock: p.inStock === true,
       status: String(p.status ?? "active"),
-      desc: String(p.desc ?? ""),
+      desc: safeDesc({ name: String(p.name ?? ""), model: String(p.model ?? ""), volume: String(p.volume ?? ""), category: String(p.category ?? ""), desc: String(p.desc ?? "") }),
+      oldPriceVerified: false,
       oldPrice: typeof p.compareAt === "number" && p.compareAt > 0 ? Math.round(p.compareAt) : null,
       imageUrl: typeof p.img === "string" && p.img ? p.img : null,
     }))

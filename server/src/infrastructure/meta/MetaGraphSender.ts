@@ -41,11 +41,21 @@ export class MetaGraphSender implements ChannelSender {
   }
 
   async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    return this.post(target, { text });
+  }
+
+  /** Етап 10: фото з медіатеки (публічне https-посилання PUBLIC_URL/media/lib/…). */
+  async sendImage(target: ChannelTarget, imageUrl: string): Promise<Result<{ externalId: string | null }>> {
+    if (!/^https:\/\//.test(imageUrl)) return err(new AppError("channel.send_failed", "Meta забирає фото лише за https-посиланням (PUBLIC_URL)"));
+    return this.post(target, { attachment: { type: "image", payload: { url: imageUrl, is_reusable: true } } });
+  }
+
+  private async post(target: ChannelTarget, message: Record<string, unknown>): Promise<Result<{ externalId: string | null }>> {
     const node = this.cfg.pageId || "me";
     const body = {
       recipient: { id: target.externalThreadId },
       messaging_type: "RESPONSE",
-      message: { text },
+      message,
     };
     try {
       const res = await this.fetchImpl(this.url(`${node}/messages`), {

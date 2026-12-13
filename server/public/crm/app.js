@@ -21,6 +21,7 @@
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
     paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
+    receipt: "Чек клієнта", receipt_checked: "Чек перевірено",
   };
   var WARN = {
     total_mismatch: "Сума на сайті не збігається з перерахунком",
@@ -208,7 +209,7 @@
           '<td data-l="Клієнт">' + esc(o.lastName + " " + o.firstName) + '<div class="sub num">' + esc(o.phone) + "</div></td>" +
           '<td data-l="Доставка">' + (o.callback && !o.cityName ? '<span class="sub">уточнить менеджер</span>' : esc(o.cityName) + '<div class="sub">' + esc(DELIVERY[o.deliveryType] || "") + "</div>") + "</td>" +
           '<td data-l="Сума" class="num"><b>' + uah(o.total) + '</b><div class="sub">' + qty + " шт · " + esc(PAYMENT[o.paymentType] || "") +
-            (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</div></td>" +
+            (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</div>" + payTag(o) + "</td>" +
           '<td data-l="Статус">' + badge(o.status) + "</td>" +
           '<td data-l="ТТН">' + (ship ? '<span class="mono">' + esc(ship.ttn) + '</span><div class="sub">' + esc(SHIP_STATUS[ship.status] || ship.status) + "</div>" : '<span class="sub">—</span>') + "</td>" +
           "</tr>";
@@ -230,6 +231,14 @@
     state.page = Number(b.dataset.page);
     loadOrders();
   });
+
+  // Етап 10: стан оплати (передоплата 200 грн для наложки, чек на перевірку) — з сервера (shop-rules paymentState).
+  function payTag(o) {
+    var p = o.payment;
+    if (!p || p.code === "PAID" || p.code === "COD_LEGACY") return "";
+    var cls = p.code === "RECEIPT" ? "tag--bad" : p.code === "PREPAY_OK" ? "tag--ok" : "tag--warn";
+    return '<span class="tag ' + cls + '">' + (p.code === "RECEIPT" ? "🧾 " : p.code === "AWAIT_PREPAY" || p.code === "AWAIT_FULL" ? "⏳ " : "") + esc(p.label) + "</span>";
+  }
 
   // ── Order drawer ───────────────────────────────────────────
   function openOrder(id) {
@@ -316,10 +325,12 @@
         (o.discount ? "<span>Знижка −" + uah(o.discount) + "</span>" : "") +
         (o.shippingCost ? "<span>Доставка " + uah(o.shippingCost) + "</span>" : "") +
         (o.codFee ? "<span>Комісія наложки " + uah(o.codFee) + "</span>" : "") +
-        "<b>Разом " + uah(o.total) + "</b>" +
+        "<b>" + (o.prepayRequired > 0 ? "До сплати " : "Разом ") + uah(o.total) + "</b>" +
         '<span class="sub">' + esc(PAYMENT[o.paymentType] || o.paymentType) + (o.paymentMethod ? " (" + esc(o.paymentMethod) + ")" : "") +
         (o.isPaid ? ' <span class="tag tag--ok">оплачено</span>' : "") + "</span>" +
-      "</div>" +
+        (o.prepayRequired > 0 ? '<span class="sub">Передоплата ' + uah(o.prepayRequired) + " на рахунок ФОП · на пошті " + uah(Math.max(0, o.total - Math.max(o.prepaidAmount || 0, 0))) + " + комісія НП 20 грн + 2% · доставка за тарифами НП</span>" : "") +
+      "</div>" + (payTag(o) ? '<div style="margin-top:6px">' + payTag(o) +
+        (o.receiptAt ? ' <button class="btn btn--sm" data-act="receipt" data-write>✓ Чек перевірено</button> <span class="sub">Чек не підтверджує оплату автоматично — перевірте надходження на рахунок ФОП.</span>' : "") + "</div>" : "") +
       '<div class="row-inline" style="margin-top:10px"><label class="sub" for="prepaid">Передоплата, ₴</label>' +
         '<input id="prepaid" class="inp" style="max-width:120px" type="number" min="0" value="' + esc(o.prepaidAmount || 0) + '">' +
         '<button class="btn btn--sm" data-act="prepaid">Зберегти</button></div></div>' +
@@ -370,6 +381,8 @@
       case "status_changed": return esc((STATUS_ONE[p.from] || p.from) + " → " + (STATUS_ONE[p.to] || p.to));
       case "note": return "— " + esc(p.text);
       case "paid": return p.isPaid ? "позначено оплаченим" : "оплату знято";
+      case "receipt": return "🧾 чек отримано — перевірити";
+      case "receipt_checked": return "чек перевірено";
       case "ttn_created": return '<span class="mono">' + esc(p.ttn) + "</span>" + (p.codAmount ? " · наложка " + uah(p.codAmount) : "");
       case "ttn_failed": return "— " + esc(p.message);
       case "np_status": return esc(p.npText || SHIP_STATUS[p.status] || p.status);
@@ -398,6 +411,7 @@
     if (act === "cancel") { if (confirm("Скасувати замовлення " + o.number + "?")) patch({ status: "CANCELLED" }, "Скасовано"); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");
+    if (act === "receipt") return patch({ receiptChecked: true }, "Чек перевірено");
     if (act === "note") return patch({ managerNote: $("#note").value.trim() || null }, "Нотатку збережено");
     if (act === "prepaid") return patch({ prepaidAmount: Math.max(0, Math.round(Number($("#prepaid").value) || 0)) }, "Передоплату збережено");
     if (act === "ttn" || act === "refresh") {
@@ -432,25 +446,132 @@
     patch(body, "Дані збережено");
   });
 
-  // ── Customers ──────────────────────────────────────────────
-  function loadCustomers() {
-    var q = $("#customerSearch").value.trim();
-    api("/customers" + (q ? "?q=" + encodeURIComponent(q) : "")).then(function (d) {
+  // ── Customers (етап 10: база клієнтів, сегменти, імпорт архіву, аудиторія Meta) ──
+  var cl = { page: 1, analytics: null };
+  var SEG_ICON = { "подарунок": "🎁", "для себе": "☕", "чоловік-дарувальник": "🤵", "повторний": "🔁", "опт": "📦" };
+  function clFilter() {
+    var q = [];
+    var add = function (k, v) { if (v) q.push(k + "=" + encodeURIComponent(v)); };
+    add("q", $("#customerSearch").value.trim());
+    add("segment", $("#clSegment").value);
+    add("loss", $("#clLoss").value);
+    add("city", $("#clCity").value.trim());
+    add("color", $("#clColor").value.trim().toLowerCase());
+    if ($("#clBuyers").checked) q.push("buyers=1");
+    q.push("page=" + cl.page);
+    return "?" + q.join("&");
+  }
+  function loadClientsAnalytics() {
+    return api("/clients/analytics").then(function (a) {
+      cl.analytics = a;
+      var segSel = $("#clSegment"), lossSel = $("#clLoss"), sv = segSel.value, lv = lossSel.value;
+      segSel.innerHTML = '<option value="">Усі сегменти</option>' + a.segments.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.key) + " (" + num(x.count) + ")</option>"; }).join("");
+      lossSel.innerHTML = '<option value="">Будь-яка причина</option>' + a.loss.map(function (x) { return '<option value="' + esc(x.key) + '">' + esc(x.label) + " (" + num(x.count) + ")</option>"; }).join("");
+      segSel.value = sv; lossSel.value = lv;
+      var chips = function (arr, attr) {
+        return arr.length ? arr.map(function (x) { return '<button class="pill" ' + attr + '="' + esc(x.key) + '">' + esc((SEG_ICON[x.key] ? SEG_ICON[x.key] + " " : "") + (x.label || x.key)) + " <b>" + num(x.count) + "</b></button>"; }).join("") : '<span class="sub">—</span>';
+      };
+      $("#clientsTop").innerHTML = '<section class="box"><h3>Клієнти</h3>' +
+        '<p class="sub">Усього <b>' + num(a.total) + "</b> · покупців <b>" + num(a.buyers) + "</b> · з архіву Instagram <b>" + num(a.imported) + "</b>" +
+        (a.optOut ? " · написали «стоп» <b>" + num(a.optOut) + "</b>" : "") + "</p>" +
+        '<div class="sub">Сегменти</div><div class="pills">' + chips(a.segments, "data-cl-seg") + "</div>" +
+        '<div class="sub">Міста</div><div class="pills">' + chips(a.cities, "data-cl-city") + "</div>" +
+        '<div class="sub">Кольори</div><div class="pills">' + chips(a.colors, "data-cl-color") + "</div>" +
+        '<div class="sub">Чому не купили</div><div class="pills">' + chips(a.loss, "data-cl-loss") + "</div>" +
+        "</section>";
+    }).catch(function () { $("#clientsTop").innerHTML = ""; });
+  }
+  function loadCustomers(keepPage) {
+    if (!keepPage) cl.page = 1;
+    if (!cl.analytics) loadClientsAnalytics();
+    api("/clients" + clFilter()).then(function (d) {
       if (!d.items.length) {
         $("#customersList").innerHTML = '<div class="empty"><p>Клієнтів поки немає.</p></div>';
+        $("#clPager").innerHTML = "";
         return;
       }
       $("#customersList").innerHTML =
-        '<table class="table"><thead><tr><th>Клієнт</th><th>Телефон</th><th>Місто</th><th>Замовлень</th><th>Отримано на</th><th>Останнє</th></tr></thead><tbody>' +
+        '<table class="table"><thead><tr><th>Клієнт</th><th>Телефон</th><th>Місто</th><th>Замовлень</th><th>Сегменти</th><th>Останній контакт</th></tr></thead><tbody>' +
         d.items.map(function (c) {
-          return '<tr class="row" data-customer="' + esc(c.id) + '"><td data-l="Клієнт">' + esc(c.fullName || "—") + '</td><td data-l="Телефон" class="num">' + esc(c.phone || "—") +
-            '</td><td data-l="Місто">' + esc(c.cityName || "—") + '</td><td data-l="Замовлень" class="num">' + esc(c._count ? c._count.orders : c.totalOrders) +
-            '</td><td data-l="Отримано на" class="num">' + uah(c.totalSpent) + '</td><td data-l="Останнє" class="num">' + (c.lastOrderAt ? esc(dt(c.lastOrderAt)) : "—") + "</td></tr>";
+          var ig = c.igLogin ? "@" + c.igLogin : c.igName || c.loginHint || "";
+          return '<tr class="row" data-customer="' + esc(c.id) + '"><td data-l="Клієнт">' + esc(c.fullName || c.igName || "—") + (ig ? '<div class="sub">' + esc(ig) + "</div>" : "") +
+            (c.optOut ? ' <span class="tag">стоп</span>' : "") + '</td><td data-l="Телефон" class="num">' + esc(c.phone || "—") + (c.phones && c.phones.length ? '<div class="sub">+' + c.phones.length + "</div>" : "") +
+            '</td><td data-l="Місто">' + esc(c.cityName || "—") + '</td><td data-l="Замовлень" class="num">' + esc(c.orders) + (c.archiveOrders ? '<div class="sub">архів ' + esc(c.archiveOrders) + "</div>" : "") +
+            '</td><td data-l="Сегменти">' + (c.segments || []).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ") +
+            (c.lossLabel ? ' <span class="tag tag--warn">' + esc(c.lossLabel) + "</span>" : "") +
+            (c.favColors && c.favColors.length ? '<div class="sub">' + esc(c.favColors.join(", ")) + "</div>" : "") +
+            '</td><td data-l="Останній контакт" class="num">' + esc(dt(c.lastContactAt || c.lastOrderAt || c.firstSeenAt)) + "</td></tr>";
         }).join("") + "</tbody></table>";
+      var pages = Math.ceil(d.total / d.pageSize);
+      $("#clPager").innerHTML = pages > 1
+        ? '<button class="btn btn--sm" data-clpage="' + (d.page - 1) + '"' + (d.page <= 1 ? " disabled" : "") + '>←</button><span class="sub">' + d.page + " / " + pages + " · " + num(d.total) + "</span>" +
+          '<button class="btn btn--sm" data-clpage="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ">→</button>"
+        : '<span class="sub">' + num(d.total) + "</span>";
     }).catch(function (e) { toast(e.message, true); });
   }
   var custTimer;
-  $("#customerSearch").addEventListener("input", function () { clearTimeout(custTimer); custTimer = setTimeout(loadCustomers, 300); });
+  ["#customerSearch", "#clCity", "#clColor"].forEach(function (sel) {
+    $(sel).addEventListener("input", function () { clearTimeout(custTimer); custTimer = setTimeout(function () { loadCustomers(); }, 300); });
+  });
+  ["#clSegment", "#clLoss", "#clBuyers"].forEach(function (sel) { $(sel).addEventListener("change", function () { loadCustomers(); }); });
+  $("#clPager").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-clpage]");
+    if (!b || b.disabled) return;
+    cl.page = Number(b.dataset.clpage);
+    loadCustomers(true);
+  });
+  $("#clientsTop").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-cl-seg],[data-cl-city],[data-cl-color],[data-cl-loss]");
+    if (!b) return;
+    if (b.dataset.clSeg !== undefined) $("#clSegment").value = b.dataset.clSeg;
+    if (b.dataset.clCity !== undefined) $("#clCity").value = b.dataset.clCity;
+    if (b.dataset.clColor !== undefined) $("#clColor").value = b.dataset.clColor;
+    if (b.dataset.clLoss !== undefined) $("#clLoss").value = b.dataset.clLoss;
+    loadCustomers();
+  });
+  $("#clImport").addEventListener("click", function () { $("#clImportFile").click(); });
+  $("#clImportFile").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var rows;
+      try { rows = JSON.parse(String(rd.result)); } catch (ex) { toast("Файл не є JSON", true); return; }
+      var n = Array.isArray(rows) ? rows.length : rows && Array.isArray(rows.items) ? rows.items.length : 0;
+      if (!confirm("Імпортувати клієнтів: " + n + "? Повторний імпорт того самого файлу нічого не подвоює (злиття за телефоном).")) return;
+      toast("Імпортую…");
+      api("/clients/import", { method: "POST", body: rows }).then(function (r) {
+        alert("Імпорт завершено.\n\nНових: " + r.created + "\nДоповнено: " + r.updated + "\nБез змін: " + r.unchanged +
+          "\nЗлито рядків з однаковим телефоном: " + r.mergedRows + "\nБез телефону й логіна (пропущено): " + r.skippedNoContact +
+          "\nПомилкових рядків: " + r.invalid + "\n\nУсього імпортованих клієнтів у CRM: " + r.importedTotal);
+        cl.analytics = null;
+        loadCustomers();
+      }).catch(function (ex) { toast(ex.message, true); });
+    };
+    rd.readAsText(file);
+  });
+  $("#clAudience").addEventListener("click", function () {
+    var all = confirm("Вивантажити лише ПОКУПЦІВ? (OK — лише покупці, Скасувати — вибір далі)") ? false : null;
+    if (all === null) {
+      if (!confirm("Вивантажити ВСІХ клієнтів з телефоном (не лише покупців)?")) return;
+      all = true;
+    }
+    if (!confirm("Увага: файл містить телефони, імена й міста клієнтів. Ви завантажите його в Meta (Ads Manager → Аудиторії → Індивідуальна аудиторія → Список клієнтів); Meta хешує дані. Клієнти, що написали «стоп», не потрапляють у файл. Дія записується в журнал. Продовжити?")) return;
+    fetch("/api/crm/clients/audience", { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify({ confirm: true, all: all }) })
+      .then(function (r) {
+        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || "HTTP " + r.status); });
+        var rows = r.headers.get("x-rows");
+        return r.blob().then(function (b) {
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(b);
+          a.download = "stansmay-audience-" + new Date().toISOString().slice(0, 10) + ".csv";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+          toast("Вивантажено: " + rows);
+        });
+      }).catch(function (ex) { toast(ex.message, true); });
+  });
 
   // ── Dialogs (Instagram / Facebook / Telegram) ──────────────
   var CHANNEL = {
@@ -528,7 +649,9 @@
         '<div class="dlg__last">' + esc(lastText.slice(0, 140)) + "</div>" +
         '<div class="dlg__tags">' +
         (c.unreadCount ? '<span class="count">' + c.unreadCount + "</span>" : "") +
-        (c.handoffs ? '<span class="tag tag--bad">потрібен менеджер</span>' : "") +
+        (c.handoffs || c.handoffReason ? '<span class="tag tag--bad" title="' + esc(c.handoffReason || "") + '">потрібен менеджер</span>' : "") +
+        (c.receiptAt ? '<span class="tag tag--warn">🧾 чек отримано — перевірити</span>' : "") +
+        (c.optOut ? '<span class="tag" title="Клієнт написав «стоп» — без нагадувань">стоп</span>' : "") +
         (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : '<span class="tag">менеджер</span>') +
         (c.status === "CLOSED" ? '<span class="tag">закритий</span>' : "") +
         (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "") +
@@ -586,8 +709,9 @@
         : '<button class="btn btn--sm" data-act="close" data-write>Закрити</button>') +
       "</div>" +
       (orders ? '<div class="dv__orders"><span class="sub">Замовлення:</span> ' + orders + "</div>" : "") +
+      flagsBox(c) +
       '<div class="dv__msgs" id="dvMsgs">' + renderMessages(c) + "</div>" +
-      (isThreads ? '<div id="dvDrafts"></div>' : "") +
+      (isThreads ? '<div id="dvDrafts"></div>' : '<div id="dvHandoff"></div>') +
       warn +
       '<form class="dv__compose" id="dvCompose">' +
       '<textarea id="dvText" class="inp" rows="2" maxlength="4000" placeholder="Відповідь клієнту… (Ctrl+Enter — надіслати)"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
@@ -598,6 +722,31 @@
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
     if (isThreads) loadDrafts(c.id);
+    else if (c.handoffReason) loadHandoff(c.id);
+  }
+  // Етап 10: «потрібен менеджер» (причина + чернетка ІІ) і «чек отримано — перевірити».
+  function flagsBox(c) {
+    var out = "";
+    if (c.handoffReason) out += '<div class="box box--warn"><span class="tag tag--bad">потрібен менеджер</span> <b>' + esc(c.handoffReason) + "</b>" +
+      (c.handoffAt ? ' <span class="sub">' + esc(dt(c.handoffAt)) + "</span>" : "") +
+      ' <button class="btn btn--sm" data-flag="handoff" data-write>✓ Вирішено</button></div>';
+    if (c.receiptAt) out += '<div class="box box--warn">🧾 <b>Чек отримано — перевірити</b> <span class="sub">' + esc(dt(c.receiptAt)) +
+      " · оплату автоматично не підтверджуємо: перевірте надходження й позначте в замовленні</span>" +
+      ' <button class="btn btn--sm" data-flag="receipt" data-write>✓ Чек перевірено</button></div>';
+    if (c.funnelStage) out += '<p class="sub">Воронка: ' + esc({ asked: "питав", form: "запитали дані", total: "назвали суму", requisites: "надіслали реквізити", ordered: "замовлення" }[c.funnelStage] || c.funnelStage) +
+      (c.followUpAt ? " · нагадування надіслано " + esc(dt(c.followUpAt)) : "") + (c.optOut ? " · клієнт написав «стоп»" : "") + "</p>";
+    return out;
+  }
+  function loadHandoff(id) {
+    return api("/conversations/" + id + "/handoff").then(function (d) {
+      var el = $("#dvHandoff");
+      if (!el || !dlg.current || String(dlg.current.id) !== String(id)) return;
+      el.innerHTML = (d.drafts || []).map(function (x) {
+        return '<div class="th-draft th-draft--handoff" data-hdraft="' + esc(x.id) + '"><span class="sub">💡 Чернетка ІІ для менеджера — сама не надсилається</span>' +
+          '<textarea class="inp" rows="3" maxlength="4000" readonly>' + esc(x.text) + "</textarea>" +
+          '<div class="row-inline" data-write><button class="btn btn--sm" data-hdraft-use>Вставити у відповідь</button></div></div>';
+      }).join("");
+    }).catch(function () {});
   }
   function loadDrafts(id) {
     return api("/conversations/" + id + "/drafts").then(function (d) {
@@ -623,6 +772,18 @@
   $("#dialogView").addEventListener("click", function (e) {
     var a = e.target.closest("[data-order]");
     if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
+    var hu = e.target.closest("[data-hdraft-use]");
+    if (hu) { $("#dvText").value = hu.closest("[data-hdraft]").querySelector("textarea").value; $("#dvText").focus(); return; }
+    var fl = e.target.closest("[data-flag]");
+    if (fl && dlg.current) {
+      var fid = dlg.current.id, body = {};
+      body[fl.dataset.flag] = true;
+      fl.disabled = true;
+      api("/conversations/" + fid + "/resolve", { method: "POST", body: body })
+        .then(function () { toast(fl.dataset.flag === "receipt" ? "Позначку чека знято — не забудьте позначити оплату в замовленні" : "Позначку знято"); return openDialog(fid).then(loadDialogs); })
+        .catch(function (ex) { fl.disabled = false; toast(ex.message, true); });
+      return;
+    }
     var da = e.target.closest("[data-draft-act]");
     if (da && dlg.current) {
       var cid = dlg.current.id, box = da.closest("[data-draft]"), act = da.dataset.draftAct;
@@ -870,11 +1031,20 @@
         '<div class="box"><dl class="kv">' +
           '<dt>Телефон</dt><dd>' + (c.phone ? '<a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "—") + "</dd>" +
           (c.email ? "<dt>Email</dt><dd>" + esc(c.email) + "</dd>" : "") +
-          "<dt>Місто</dt><dd>" + esc(c.cityName || "—") + "</dd>" +
-          "<dt>Замовлень</dt><dd>" + esc(c.totalOrders) + "</dd>" +
+          (c.phones && c.phones.length ? "<dt>Інші телефони</dt><dd>" + c.phones.map(function (p) { return '<a href="tel:' + esc(p) + '">' + esc(p) + "</a>"; }).join(", ") + "</dd>" : "") +
+          (c.igName || c.igLogin || c.loginHint ? "<dt>Instagram</dt><dd>" + esc(c.igName || "") + (c.igLogin ? ' <a href="https://instagram.com/' + esc(c.igLogin) + '" target="_blank" rel="noopener">@' + esc(c.igLogin) + "</a>" : "") + (c.loginHint ? ' <span class="sub">(' + esc(c.loginHint) + ")</span>" : "") + "</dd>" : "") +
+          "<dt>Місто</dt><dd>" + esc(c.cityName || "—") + (c.npBranch ? '<div class="sub">' + esc(c.npBranch) + "</div>" : "") + "</dd>" +
+          "<dt>Замовлень</dt><dd>" + esc(c.totalOrders) + (c.archiveOrders ? " + " + esc(c.archiveOrders) + " з архіву" : "") + "</dd>" +
           "<dt>Отримано на</dt><dd>" + uah(c.totalSpent) + "</dd>" +
-          "<dt>Клієнт з</dt><dd>" + esc(dt(c.firstSeenAt)) + "</dd>" +
-        "</dl></div>" +
+          "<dt>Перший контакт</dt><dd>" + esc(dt(c.firstContactAt || c.firstSeenAt)) + "</dd>" +
+          (c.lastContactAt ? "<dt>Останній контакт</dt><dd>" + esc(dt(c.lastContactAt)) + "</dd>" : "") +
+          (c.source ? "<dt>Джерело</dt><dd>" + esc(c.source) + "</dd>" : "") +
+          "<dt>Сегменти</dt><dd>" + ((c.segments || []).map(function (sg) { return '<span class="tag">' + esc(sg) + "</span>"; }).join(" ") || "—") + (c.lossReason ? ' <span class="tag tag--warn">не купив: ' + esc(c.lossReason) + "</span>" : "") + "</dd>" +
+          (c.favColors && c.favColors.length ? "<dt>Кольори</dt><dd>" + esc(c.favColors.join(", ")) + "</dd>" : "") +
+        "</dl>" +
+        '<form id="clForm" data-id="' + esc(c.id) + '" data-write><label class="field">Теги (через кому)<input class="inp" name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="подарунок, опт, рожевий"></label>' +
+          '<label class="switch"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + "> Не писати клієнту (без нагадувань, без аудиторії Meta)</label>" +
+          '<button class="btn btn--sm" type="submit">Зберегти</button></form></div>' +
         '<div class="box"><h3>Замовлення</h3><div class="lis">' + orders + "</div></div>" +
         (convs ? '<div class="box"><h3>Діалоги</h3><div class="lis">' + convs + "</div></div>" : ""));
     }).catch(function (e) { toast(e.message, true); });
@@ -894,6 +1064,7 @@
     renderProdSub();
     if (wh.view === "stock") return loadStock();
     if (wh.view === "inventory") return loadInventory();
+    if (wh.view === "waitlist") return loadWaitlist();
     $("#productPills").innerHTML = Object.keys(PROD_FILTER).map(function (k) {
       return '<button class="pill' + (prod.filter === k ? " is-active" : "") + '" data-filter="' + k + '">' + esc(PROD_FILTER[k]) + "</button>";
     }).join("");
@@ -927,7 +1098,8 @@
           "<td>" + img(p) + "</td>" +
           '<td data-l="Товар"><b>' + esc(p.name) + '</b><div class="sub">' + esc(p.sku) + (p.category ? " · " + esc(p.category) : "") + "</div></td>" +
           '<td data-l="Ціна"><input class="inp inp--num" type="number" min="1" data-f="price" value="' + esc(p.price) + '"' + ro + own + "></td>" +
-          '<td data-l="Стара ціна"><input class="inp inp--num" type="number" min="1" data-f="oldPrice" placeholder="—" value="' + esc(p.oldPrice || "") + '"' + ro + own + "></td>" +
+          '<td data-l="Стара ціна"><input class="inp inp--num" type="number" min="1" data-f="oldPrice" placeholder="—" value="' + esc(p.oldPrice || "") + '"' + ro + own + ">" +
+            (p.oldPrice ? '<label class="sub" title="Закреслену ціну видно на сайті, в боті й на картках лише після підтвердження власником"><input type="checkbox" class="chk" data-f="oldPriceVerified"' + (p.oldPriceVerified ? " checked" : "") + ro + own + "> підтверджена</label>" : "") + "</td>" +
           '<td data-l="Залишок"><input class="inp inp--num" type="number" min="0" data-f="stockQty" placeholder="не веду" value="' + esc(p.stockQty == null ? "" : p.stockQty) + '"' + ro + "></td>" +
           '<td data-l="В наявності"><input type="checkbox" class="chk" data-f="inStock"' + (p.inStock ? " checked" : "") + ro + "></td>" +
           '<td data-l="Показувати"><input type="checkbox" class="chk" data-f="isActive"' + (p.isActive ? " checked" : "") + ro + own + "></td>" +
@@ -968,6 +1140,7 @@
       var i = prod.list.findIndex(function (x) { return String(x.id) === String(d.product.id); });
       if (i >= 0) prod.list[i] = d.product;
       tr.classList.toggle("is-off", !d.product.isActive);
+      if (f === "oldPrice") renderProducts(); // з'являється / зникає галочка «підтверджена»
       toast("Збережено: " + d.product.name);
     }).catch(function (ex) { toast(ex.message, true); loadProducts(); });
   });
@@ -1002,6 +1175,7 @@
         inp("model", "Модель") + inp("volume", "Об'єм") + inp("color", "Колір") +
         inp("price", "Ціна, ₴", "number", ' min="1" required') +
         inp("oldPrice", "Стара (закреслена) ціна, ₴", "number", ' min="1"') +
+        '<label class="switch" title="Без цієї галочки закреслена ціна ніде не показується (сайт, бот, картки автопілота)"><input type="checkbox" name="oldPriceVerified"' + (p.oldPriceVerified ? " checked" : "") + "> Стара ціна підтверджена (показувати закресленою)</label>" +
         inp("stockQty", "Залишок, шт (порожньо — не веду облік)", "number", ' min="0"') +
         '<label class="field full">Фото (URL або шлях на сайті, напр. img/q40-ash-front.webp)<input class="inp" name="imageUrl" value="' + esc(p.imageUrl || "") + '"></label>' +
         '<label class="field full">Опис для ІІ-асистента<textarea class="inp" name="desc" rows="4">' + esc(p.desc || "") + "</textarea></label>" +
@@ -1014,6 +1188,15 @@
       if (el.name !== "stockQty" && el.name !== "inStock") el.disabled = true;
     });
   }
+  $("#drawer").addEventListener("submit", function (e) {
+    if (e.target.id !== "clForm") return;
+    e.preventDefault();
+    var f = new FormData(e.target);
+    api("/clients/" + e.target.dataset.id, { method: "PATCH", body: {
+      tags: String(f.get("tags") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean),
+      optOut: f.get("optOut") === "on",
+    } }).then(function () { toast("Клієнта збережено"); cl.analytics = null; loadCustomers(true); openCustomer(e.target.dataset.id); }).catch(function (ex) { toast(ex.message, true); });
+  });
   $("#drawer").addEventListener("submit", function (e) {
     if (e.target.id !== "productForm") return;
     e.preventDefault();
@@ -1028,6 +1211,7 @@
       color: String(f.get("color") || "").trim() || null,
       price: num("price"),
       oldPrice: num("oldPrice"),
+      oldPriceVerified: f.get("oldPriceVerified") === "on",
       stockQty: num("stockQty"),
       imageUrl: String(f.get("imageUrl") || "").trim() || null,
       desc: String(f.get("desc") || "").trim(),
@@ -1238,7 +1422,15 @@
   function loadSettings() {
     return Promise.all([api("/settings"), api("/telegram-chats"), api("/staff")]).then(function (r) {
       renderSettings(r[0], r[1], r[2]);
+      loadRequisites();
     }).catch(function (e) { toast(e.message, true); });
+  }
+  function loadRequisites() {
+    return api("/settings/requisites").then(function (d) {
+      if ($("#reqText")) $("#reqText").value = d.text || "";
+      if ($("#reqState")) $("#reqState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати збережені реквізити (змінився ключ шифрування) — введіть їх знову."
+        : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано — бот не надсилатиме реквізити сам.";
+    }).catch(function () {});
   }
   function renderSettings(s, tg, staff) {
     var st = s.settings;
@@ -1283,7 +1475,15 @@
         '<label class="field">Додаткові вказівки для ІІ (акції, тон, що не обіцяти). Діють з наступного повідомлення.' +
         '<textarea class="inp" name="instructions" rows="5" maxlength="4000" placeholder="Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення.">' + esc(st["ai.instructions"]) + "</textarea></label>" +
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
+        '<label class="switch"><input type="checkbox" name="followup"' + (st["followup.enabled"] ? " checked" : "") + "> Одне нагадування через 24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00, «стоп» — більше не пишемо)</label>" +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form>' +
+
+      // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
+      '<h2 class="h">Реквізити ФОП</h2><form class="box" id="reqForm">' +
+        '<p class="sub">Бот надсилає цей текст клієнту після суми «До сплати» (передоплата 200 грн або повна оплата). Порожньо — бот напише, що реквізити надішле менеджер, і передасть діалог Вам. Текст зберігається зашифровано й не потрапляє в код чи промпт ІІ.</p>' +
+        '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
+        '<p class="sub" id="reqState"></p>' +
+        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
 
       '<h2 class="h" id="tgGroups">Telegram-групи</h2><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +
@@ -1318,7 +1518,11 @@
         "ai.enabled": f.get("enabled") === "on",
         "ai.instructions": String(f.get("instructions") || "").trim(),
         "notify.everyMessage": f.get("every") === "on",
+        "followup.enabled": f.get("followup") === "on",
       } }).then(function () { toast("Налаштування ІІ збережено"); });
+    } else if (e.target.id === "reqForm") {
+      req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })
+        .then(function (d) { toast(d.set ? "Реквізити збережено" : "Реквізити видалено — бот передаватиме оплату менеджеру"); loadRequisites(); });
     } else if (e.target.id === "chatForm") {
       req = api("/telegram-chats", { method: "POST", body: { chatId: String(f.get("chatId") || "").trim(), title: String(f.get("title") || "").trim() || undefined } })
         .then(function () { toast("Групу додано"); });
@@ -1917,7 +2121,7 @@
 
   // ── Маркетинг: реклама, сторінки, автопілот ────────────────
   var mk = { sub: "ads", period: "7d", products: null, srcDays: 30, th: "observer" };
-  var MK_SUB = { ads: "📈 Реклама", sources: "🧭 Джерела", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот", threads: "🧵 Threads" };
+  var MK_SUB = { ads: "📈 Реклама", sources: "🧭 Джерела", pages: "🔗 Сторінки", autopilot: "🤖 Автопілот", threads: "🧵 Threads", media: "🖼 Медіа" };
   var PERIOD = { today: "Сьогодні", "7d": "7 днів", "30d": "30 днів" };
   var C_STATUS = { DRAFT: "Чекає підтвердження", SCHEDULED: "Заплановано", PUBLISHING: "Публікується", PUBLISHED: "Опубліковано", FAILED: "Помилка", REJECTED: "Пропущено" };
   var C_TONE = { DRAFT: "s-NEW", SCHEDULED: "s-CONFIRMED", PUBLISHING: "s-SHIPPED", PUBLISHED: "s-DELIVERED", FAILED: "s-REFUSED", REJECTED: "s-CANCELLED" };
@@ -1938,15 +2142,89 @@
   function loadMarketing() {
     // Етап 9: витрати на рекламу бачить лише власник.
     if (mk.sub === "ads" && !isOwner()) mk.sub = "autopilot";
-    $("#mkSub").innerHTML = Object.keys(MK_SUB).filter(function (k) { return k !== "ads" || isOwner(); }).map(function (k) {
+    if (mk.sub === "media" && !isOwner()) mk.sub = "autopilot";
+    $("#mkSub").innerHTML = Object.keys(MK_SUB).filter(function (k) { return (k !== "ads" && k !== "media") || isOwner(); }).map(function (k) {
       return '<button class="pill' + (mk.sub === k ? " is-active" : "") + '" data-mk="' + k + '">' + esc(MK_SUB[k]) + "</button>";
     }).join("");
     if (mk.sub === "ads") return loadAds();
     if (mk.sub === "pages") return loadPages();
     if (mk.sub === "sources") return loadSources();
     if (mk.sub === "threads") return loadThreads();
+    if (mk.sub === "media") return loadMedia();
     return loadAutopilot();
   }
+
+  // ── Етап 10: медіатека (лише власник) ───────────────────────
+  var md = { tag: "", flag: "" };
+  function loadMedia() {
+    var q = [];
+    if (md.tag) q.push("tag=" + encodeURIComponent(md.tag));
+    if (md.flag) q.push(md.flag + "=1");
+    return api("/media" + (q.length ? "?" + q.join("&") : "")).then(function (d) {
+      var tags = d.tags.map(function (t) { return '<button class="pill' + (md.tag === t.tag ? " is-active" : "") + '" data-md-tag="' + esc(t.tag) + '">' + esc(t.tag) + " " + num(t.count) + "</button>"; }).join("");
+      var grid = d.items.map(function (m) {
+        return '<div class="box md" data-media="' + esc(m.id) + '"><img src="' + esc(m.thumbUrl) + '" alt="" loading="lazy" width="200" height="' + Math.round(200 * m.height / Math.max(1, m.width)) + '" style="width:100%;height:auto;border-radius:8px">' +
+          '<div class="sub">#' + esc(m.id) + " · " + esc(m.width) + "×" + esc(m.height) + (m.usedCount ? " · в публікаціях: " + esc(m.usedCount) : "") + "</div>" +
+          '<input class="inp inp--sm" data-md-tags value="' + esc(m.tags.join(", ")) + '" placeholder="теги: q40-rose, рожевий, подарунок">' +
+          '<label class="switch"><input type="checkbox" data-md-flag="autopilot"' + (m.autopilot ? " checked" : "") + "> для автопілота</label>" +
+          '<label class="switch"><input type="checkbox" data-md-flag="site"' + (m.site ? " checked" : "") + "> показувати на сайті</label>" +
+          '<div class="row-inline"><button class="btn btn--sm" data-md-post>Пост з цим фото</button><button class="btn btn--sm btn--ghost" data-md-del>Видалити</button></div></div>';
+      }).join("");
+      $("#mkBody").innerHTML =
+        '<section class="box"><h3>Медіатека — справжні фото StanSmay</h3>' +
+        '<p class="sub">Фото до 8 МБ (JPG, PNG, WebP, HEIC); сервер зменшує до 1600 px і робить мініатюру. «Для автопілота» — автопілот бере фото замість намальованої картки (за тегом товару / кольору). «Показувати на сайті» — блок «Реальні фото від StanSmay». Обидва вимкнені, доки Ви не ввімкнете.</p>' +
+        '<label class="field">Теги для нових фото<input class="inp" id="mdNewTags" placeholder="напр. q40-rose, рожевий"></label>' +
+        '<div class="row-inline"><label class="switch"><input type="checkbox" id="mdNewAuto"> для автопілота</label><label class="switch"><input type="checkbox" id="mdNewSite"> показувати на сайті</label>' +
+        '<input type="file" id="mdFiles" accept="image/*" multiple></div><p class="sub" id="mdProgress"></p>' +
+        '<p class="sub">Усього: <b>' + num(d.counts.total) + "</b> · на сайті: <b>" + num(d.counts.site) + "</b> · для автопілота: <b>" + num(d.counts.autopilot) + "</b></p>" +
+        '<div class="pills"><button class="pill' + (!md.tag && !md.flag ? " is-active" : "") + '" data-md-tag="">Усі</button>' +
+          '<button class="pill' + (md.flag === "site" ? " is-active" : "") + '" data-md-only="site">на сайті</button>' +
+          '<button class="pill' + (md.flag === "autopilot" ? " is-active" : "") + '" data-md-only="autopilot">для автопілота</button>' + tags + "</div></section>" +
+        (grid ? '<div class="md-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">' + grid + "</div>" : '<p class="sub">Фото ще немає.</p>');
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  function uploadMedia(files) {
+    var tags = $("#mdNewTags").value, auto = $("#mdNewAuto").checked, site = $("#mdNewSite").checked;
+    var done = 0, dup = 0, failed = 0, list = Array.prototype.slice.call(files);
+    var next = function () {
+      var f = list.shift();
+      $("#mdProgress").textContent = "Завантажено " + done + " / " + (done + failed + list.length + (f ? 1 : 0)) + (dup ? " · вже були: " + dup : "") + (failed ? " · помилок: " + failed : "");
+      if (!f) { toast("Готово: " + done + (failed ? ", помилок: " + failed : "")); return loadMedia(); }
+      if (f.size > 8 * 1024 * 1024) { failed++; toast(f.name + ": більше 8 МБ", true); return next(); }
+      var qs = "?name=" + encodeURIComponent(f.name) + "&tags=" + encodeURIComponent(tags) + (auto ? "&autopilot=1" : "") + (site ? "&site=1" : "");
+      fetch("/api/crm/media" + qs, { method: "POST", headers: { Authorization: "Bearer " + token(), "Content-Type": f.type && /^image\//.test(f.type) ? f.type : "image/jpeg" }, body: f })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.ok === false) throw new Error(j.error || "HTTP " + r.status); return j; }); })
+        .then(function (j) { done++; if (j.duplicate) dup++; }, function (ex) { failed++; toast(f.name + ": " + ex.message, true); })
+        .then(next);
+    };
+    next();
+  }
+  $("#mkBody").addEventListener("change", function (e) {
+    if (e.target.id === "mdFiles") { if (e.target.files.length) uploadMedia(e.target.files); return; }
+    var card = e.target.closest("[data-media]");
+    if (!card) return;
+    var body = {};
+    if (e.target.dataset.mdFlag) body[e.target.dataset.mdFlag] = e.target.checked;
+    else if (e.target.hasAttribute("data-md-tags")) body.tags = e.target.value.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    else return;
+    api("/media/" + card.dataset.media, { method: "PATCH", body: body }).then(function () { toast("Збережено"); }).catch(function (ex) { toast(ex.message, true); });
+  });
+  $("#mkBody").addEventListener("click", function (e) {
+    var t;
+    if ((t = e.target.closest("[data-md-tag]"))) { md.tag = t.dataset.mdTag; md.flag = ""; return loadMedia(); }
+    if ((t = e.target.closest("[data-md-only]"))) { md.flag = t.dataset.mdOnly; md.tag = ""; return loadMedia(); }
+    var card = e.target.closest("[data-media]");
+    if (!card) return;
+    if (e.target.closest("[data-md-del]")) {
+      if (!confirm("Видалити фото з медіатеки? Уже опубліковані пости не зміняться.")) return;
+      api("/media/" + card.dataset.media, { method: "DELETE" }).then(function () { toast("Видалено"); loadMedia(); }).catch(function (ex) { toast(ex.message, true); });
+    }
+    if (e.target.closest("[data-md-post]")) {
+      mk.genMedia = card.dataset.media;
+      mk.sub = "autopilot";
+      loadMarketing();
+    }
+  });
   $("#mkSub").addEventListener("click", function (e) {
     var b = e.target.closest("[data-mk]");
     if (!b) return;
@@ -2324,7 +2602,7 @@
     return api("/marketing/autopilot").then(renderAutopilot).catch(function (e) { toast(e.message, true); });
   }
   function contentCard(p, history) {
-    var img = p.imageUrl ? '<img class="cp__img cp__img--' + p.kind.toLowerCase() + '" src="' + esc(p.imageUrl) + '" alt="" loading="lazy">' : '<div class="cp__img cp__img--empty">немає картинки</div>';
+    var img = p.imageUrl ? '<img class="cp__img cp__img--' + p.kind.toLowerCase() + '" src="' + esc(p.imageUrl) + '" alt="" loading="lazy">' : '<div class="cp__img cp__img--empty">' + (p.channels && p.channels.every(function (c) { return c === "THREADS"; }) ? "лише текст (Threads)" : "немає картинки") + "</div>";
     var ids = p.externalIds || {};
     var links = Object.keys(ids).map(function (ch) {
       var r = ids[ch] || {};
@@ -2396,6 +2674,11 @@
       '<section class="box"><h3>Згенерувати зараз</h3>' +
         '<p class="sub">ІІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження.</p>' +
         '<label class="field">Товар<select class="inp" id="genSku"><option value="">Автоматично</option></select></label>' +
+        '<details class="gen-own"' + (mk.genMedia ? " open" : "") + '><summary>Свій текст / фото з медіатеки</summary>' +
+          '<label class="field">Свій підпис (ІІ не переписує)<textarea class="inp" id="genText" rows="3" maxlength="2200" placeholder="Ваш текст поста. Порожньо — текст напише ІІ."></textarea></label>' +
+          '<label class="field">Фото з медіатеки (№)<input class="inp inp--num" id="genMedia" value="' + esc(mk.genMedia || "") + '" placeholder="напр. 12 — див. «Медіа»"></label>' +
+          '<label class="switch"><input type="checkbox" id="genThreads"> Лише Threads (без фото — пост лише з текстом)</label>' +
+        "</details>" +
         '<div class="row-inline" data-write><button class="btn btn--primary btn--sm" data-gen="STORY">+ Сторіс</button><button class="btn btn--primary btn--sm" data-gen="POST">+ Пост</button></div>' +
         '<p class="sub">Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент» (або в групи замовлень).</p>' +
       "</section></div>" +
@@ -2506,8 +2789,13 @@
       t.disabled = true;
       var label = t.textContent;
       t.textContent = "Готую…";
-      api("/marketing/content", { method: "POST", body: { kind: t.dataset.gen, sku: ($("#genSku") || {}).value || null } })
-        .then(function () { toast("Готово — дивіться в черзі"); loadAutopilot(); })
+      var genBody = { kind: t.dataset.gen, sku: ($("#genSku") || {}).value || null };
+      var gt = ($("#genText") || {}).value, gm = ($("#genMedia") || {}).value;
+      if (gt && gt.trim()) genBody.text = gt.trim();
+      if (gm && /^\d+$/.test(gm.trim())) genBody.mediaId = gm.trim();
+      if ($("#genThreads") && $("#genThreads").checked) genBody.channels = ["THREADS"];
+      api("/marketing/content", { method: "POST", body: genBody })
+        .then(function () { mk.genMedia = null; toast("Готово — дивіться в черзі"); loadAutopilot(); })
         .catch(function (ex) { toast(ex.message, true); t.disabled = false; t.textContent = label; });
       return;
     }
@@ -2586,7 +2874,7 @@
   });
   // ── Етап 9: «Товари» → «Склад» / «Інвентаризація» ─────────
   var wh = { view: "catalog", data: null, filter: "all", inv: null, invList: [] };
-  var PROD_VIEW = { catalog: "📋 Каталог", stock: "📦 Склад", inventory: "🧮 Інвентаризація" };
+  var PROD_VIEW = { catalog: "📋 Каталог", stock: "📦 Склад", inventory: "🧮 Інвентаризація", waitlist: "🔔 Лист очікування" };
   var WH_FILTER = { all: "Усі", low: "Мало", reorder: "Дозамовити", untracked: "Без обліку" };
   var INV_STATUS = { OPEN: "Відкрита", CLOSED: "Закрита", CANCELLED: "Скасована" };
   var INV_SOURCE = { monthly: "щомісячна", manual: "вручну" };
@@ -2610,6 +2898,35 @@
       hints.map(function (h) { return '<div class="sub">' + esc(h.hint) + "</div>"; }).join("") +
       '<div class="sub">Поки адмін не натисне Start, сповіщення складу й інвентаризації йому не приходять.</div></div>';
   }
+  // Етап 10: «Повідомити, коли з'явиться» — по товарах. Telegram — бот напише сам (раз); телефон — зателефонуйте.
+  function loadWaitlist() {
+    var box = $("#prodWarehouse");
+    return api("/waitlist").then(function (d) {
+      var rows = d.items.map(function (g) {
+        var entries = g.entries.filter(function (x) { return !x.notifiedAt; }).map(function (x) {
+          var how = x.tgChatId ? "✈️ Telegram — бот напише сам" : x.phone ? '📞 <a href="tel:' + esc(x.phone) + '">' + esc(x.phone) + "</a>" : "💬 діалог (" + esc(x.source) + ") — напишіть, коли клієнт буде на зв'язку";
+          return '<div class="row-inline" data-wl="' + esc(x.id) + '"><span>' + how + (x.name ? " · " + esc(x.name) : "") + ' <span class="sub">' + esc(dt(x.createdAt)) + "</span>" +
+            (x.error ? ' <span class="tag tag--warn" title="' + esc(x.error) + '">не доставлено</span>' : "") + "</span>" +
+            (x.tgChatId ? "" : ' <button class="btn btn--sm" data-wl-done data-write>✓ Повідомили</button>') + "</div>";
+        }).join("");
+        return '<div class="box"><b>' + esc(g.name) + "</b>" + (g.color ? " · " + esc(g.color) : "") + ' <span class="sub">' + esc(g.sku) + "</span> " +
+          (g.available ? '<span class="tag tag--ok">в наявності</span>' : '<span class="tag tag--warn">немає</span>') +
+          ' <span class="sub">чекають: ' + num(g.waiting) + " (Telegram " + num(g.telegram) + ", зателефонувати " + num(g.toCall) + ")</span>" + entries + "</div>";
+      }).join("");
+      box.innerHTML = '<div class="row-inline" style="margin-bottom:8px"><span class="sub">Коли товар знову в наявності (склад 0 → більше або «в наявності»), бот один раз пише тим, хто записався через Telegram. SMS не надсилаємо — номери телефонів для дзвінка менеджера.</span>' +
+        '<button class="btn btn--sm" data-wl-check data-write>Перевірити наявність зараз</button></div>' + (rows || '<p class="sub">Поки ніхто не чекає.</p>');
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  $("#prodWarehouse").addEventListener("click", function (e) {
+    if (e.target.closest("[data-wl-check]")) {
+      return api("/waitlist/check", { method: "POST" }).then(function (r) { toast("Написали: " + r.notified + (r.failed ? ", не доставлено: " + r.failed : "")); loadWaitlist(); }).catch(function (ex) { toast(ex.message, true); });
+    }
+    var d = e.target.closest("[data-wl-done]");
+    if (d) {
+      var id = d.closest("[data-wl]").dataset.wl;
+      api("/waitlist/" + id + "/done", { method: "POST" }).then(function () { toast("Позначено"); loadWaitlist(); }).catch(function (ex) { toast(ex.message, true); });
+    }
+  });
   function loadStock() {
     var box = $("#prodWarehouse");
     if (!wh.data) box.innerHTML = '<p class="sub">Завантажую склад…</p>';

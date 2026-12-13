@@ -26,6 +26,7 @@ import { registerThreadsRoutes, THREADS_OWNER_ONLY } from "./threads-routes.js";
 import { registerLiveCrmRoutes } from "./live-routes.js";
 import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-routes.js";
 import { registerAnalyticsRoutes } from "./analytics-routes.js";
+import { registerStage10Routes } from "./stage10-routes.js";
 import type { PrismaClient } from "@prisma/client";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
@@ -53,6 +54,9 @@ const PatchSchema = z
     warehouseText: nullableStr(300),
     courierAddress: nullableStr(300),
     paymentType: PaymentEnum,
+    /** Етап 10: true — менеджер перевірив чек клієнта (знімає «чек отримано — перевірити»). */
+    receiptChecked: z.literal(true),
+    prepayRequired: money,
   })
   .partial()
   .strict();
@@ -83,8 +87,13 @@ const ManualOrderSchema = z
       .min(1)
       .max(50),
     discount: money.optional(),
-    /** Не задано — за правилами магазину (80/120 ₴, безкоштовно від 5000 ₴). */
+    /**
+     * Етап 10: доставку оплачує покупець за тарифами НП (у суму не входить) → не задано = 0.
+     * Можна вказати суму, якщо менеджер домовився інакше.
+     */
     shippingCost: money.optional(),
+    /** Етап 10: мінімальна передоплата для наложки. Не задано — за правилами (200 грн); 0 — без передоплати. */
+    prepayRequired: money.optional(),
     prepaidAmount: money.optional(),
     comment: nullableStr(2000).optional(),
     managerNote: nullableStr(2000).optional(),
@@ -101,6 +110,7 @@ const ProductFields = {
   category: z.string().trim().max(80),
   price: z.number().int().min(1).max(1_000_000),
   oldPrice: z.number().int().min(1).max(1_000_000).nullable(),
+  oldPriceVerified: z.boolean(),
   inStock: z.boolean(),
   stockQty: z.number().int().min(0).max(1_000_000).nullable(),
   isActive: z.boolean(),
@@ -114,7 +124,7 @@ const ProductStockFields = {
 };
 const ProductCreateSchema = z
   .object({ sku: z.string().trim().min(1).max(80).regex(/^[\w.-]+$/, "лише латиниця, цифри, - _ ."), ...ProductFields })
-  .partial({ model: true, volume: true, color: true, category: true, oldPrice: true, inStock: true, stockQty: true, isActive: true, imageUrl: true, desc: true })
+  .partial({ model: true, volume: true, color: true, category: true, oldPrice: true, oldPriceVerified: true, inStock: true, stockQty: true, isActive: true, imageUrl: true, desc: true })
   .strict();
 const ProductPatchSchema = z.object({ ...ProductFields, ...ProductStockFields }).partial().strict();
 
@@ -151,6 +161,17 @@ const STAGE9_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/api\/crm\/marketing\/ads$/ },
   { method: "POST", path: /^\/api\/crm\/products$/ },
   { method: "POST", path: /^\/api\/crm\/products\/import-site$/ },
+];
+/**
+ * Етап 10: імпорт клієнтів, вивантаження аудиторії в Meta, медіатека — лише власник.
+ * (Реквізити ФОП — під /settings, теж лише власник.)
+ */
+const STAGE10_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
+  { method: "POST", path: /^\/api\/crm\/clients\/(import|audience)$/ },
+  { method: "GET", path: /^\/api\/crm\/media(\/|$)/ },
+  { method: "POST", path: /^\/api\/crm\/media(\/|$)/ },
+  { method: "PATCH", path: /^\/api\/crm\/media\// },
+  { method: "DELETE", path: /^\/api\/crm\/media\// },
 ];
 /** Етап 9: що менеджер може змінити в товарі (лише склад). Ціни, назви, приховування — власник. */
 const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "inStock", "lowStockThreshold", "stockReason"]);
@@ -235,7 +256,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         STAGE9_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         WAREHOUSE_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
+        THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
+        STAGE10_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
@@ -256,6 +278,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     // ── Етап 9: склад та аналітика ──────────────────────────
     if (deps.warehouse) await registerWarehouseRoutes(crm, deps.warehouse, actor);
     if (deps.analytics) await registerAnalyticsRoutes(crm, deps.analytics, actor);
+    // ── Етап 10: реквізити, клієнти, медіатека, лист очікування, «потрібен менеджер» ──
+    if (deps.stage10) await registerStage10Routes(crm, deps.stage10, actor);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
@@ -374,6 +398,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
           discount: b.discount ?? 0,
           shippingCost: b.shippingCost ?? shippingCost(b.deliveryType, Math.max(0, goods)),
           codFee: codFee(b.paymentType),
+          ...(b.prepayRequired !== undefined ? { prepayRequired: b.prepayRequired } : {}),
           comment: b.comment ?? null,
           raw: { createdIn: "crm", by: actor(req) },
         },
@@ -403,7 +428,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
       const body = PatchSchema.safeParse(req.body);
       if (!body.success) return badRequest(reply, body.error);
-      const r = await orders.update(id, body.data, actor(req));
+      const { receiptChecked, ...patch } = body.data;
+      const r = await orders.update(id, { ...patch, ...(receiptChecked ? { receiptAt: null } : {}) }, actor(req));
       if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 400).send({ ok: false, error: r.error.message });
       return { ok: true, order: await orders.get(id) };
     });

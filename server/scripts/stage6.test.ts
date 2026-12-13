@@ -102,9 +102,9 @@ async function main() {
   console.log("\n— Інструменти: одне джерело правди");
   const oaTools = TOOL_SPECS.map(toOpenAITool);
   assert(
-    oaTools.map((t) => t.function.name).join() === "search_catalog,np_find_city,np_find_warehouses,create_order,handoff_to_manager" &&
+    oaTools.map((t) => t.function.name).join() === "search_catalog,send_photos,quote_total,np_find_city,np_find_warehouses,create_order,send_requisites,waitlist_subscribe,handoff_to_manager" &&
       oaTools.map((t) => t.function.name).join() === TOOLS.map((t) => t.name).join(),
-    "ті самі 5 інструментів для GPT і Claude",
+    "ті самі 9 інструментів для GPT і Claude (етап 10: фото, сума, реквізити, лист очікування)",
   );
   assert(oaTools.every((t, i) => t.type === "function" && t.function.strict === true && JSON.stringify(t.function.parameters) === JSON.stringify(TOOLS[i]!.input_schema)), "function-схеми = input_schema Claude (strict)");
 
@@ -135,8 +135,8 @@ async function main() {
   const q1 = s1.reqs[0]!.body;
   assert(s1.reqs[0]!.url === "https://api.openai.com/v1/chat/completions" && s1.reqs[0]!.method === "POST", "Chat Completions API");
   assert(s1.reqs[0]!.headers.authorization === `Bearer ${OAI_KEY}`, "ключ лише в заголовку Authorization");
-  assert(q1.model === "gpt-5.5" && q1.tool_choice === "auto" && q1.tools.length === 5 && q1.reasoning_effort === "medium" && q1.max_completion_tokens > 0, "model, tools, tool_choice: auto, reasoning_effort", { model: q1.model, tc: q1.tool_choice });
-  assert(q1.messages[0].role === "system" && /консультант інтернет-магазину/.test(q1.messages[0].content) && q1.messages[0].content.includes("Q40-ROSE"), "системний промпт із правилами й каталогом — першим");
+  assert(q1.model === "gpt-5.5" && q1.tool_choice === "auto" && q1.tools.length === 9 && q1.reasoning_effort === "medium" && q1.max_completion_tokens > 0, "model, tools, tool_choice: auto, reasoning_effort", { model: q1.model, tc: q1.tool_choice });
+  assert(q1.messages[0].role === "system" && /продавчиня магазину StanSmay/.test(q1.messages[0].content) && q1.messages[0].content.includes("Q40-ROSE"), "системний промпт із правилами й каталогом — першим");
   assert(q1.messages.some((m: any) => m.role === "user" && m.content.includes("рожевий Quencher")) && q1.messages.at(-1).role === "system" && /Канал: Instagram/.test(q1.messages.at(-1).content), "повідомлення клієнта + контекст каналу");
   const m2 = s1.reqs[1]!.body.messages as any[];
   const ai = m2.findIndex((m) => m.role === "assistant" && m.tool_calls);

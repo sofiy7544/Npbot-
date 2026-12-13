@@ -7,6 +7,7 @@
 import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
+import { paymentState, prepayRequired } from "../../../domain/shop-rules.js";
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -59,6 +60,11 @@ export type OrderInput = {
   landing?: string | null;
   /** «Передзвонити»: лише ім'я й телефон, доставку уточнює менеджер. Може бути без товарів. */
   callback?: boolean;
+  /**
+   * Етап 10: мінімальна передоплата. Не задано — за правилами магазину (наложка — 200 грн, повна оплата — 0).
+   * 0 — без передоплати (напр. домовленість менеджера).
+   */
+  prepayRequired?: number;
 };
 
 export type OrderUpdate = Partial<{
@@ -78,7 +84,15 @@ export type OrderUpdate = Partial<{
   warehouseText: string | null;
   courierAddress: string | null;
   paymentType: PaymentType;
+  /** Етап 10: null — менеджер перевірив чек (знімає «чек отримано — перевірити»). */
+  receiptAt: Date | null;
+  prepayRequired: number;
 }>;
+
+/** Етап 10: підпис стану оплати (CRM, Telegram). */
+export function withPayment<T extends Order>(o: T): T & { payment: { code: string; label: string } } {
+  return { ...o, payment: paymentState(o) };
+}
 
 /** Етап 9: що OrderService повідомляє складу (StockService). Обидва методи ніколи не кидають. */
 export interface OrderStockHooks {
@@ -97,6 +111,12 @@ export class OrderService {
     /** Етап 9: склад (резерв / списання). Необов'язково — без нього залишки не рухаються. */
     private readonly stock?: OrderStockHooks,
   ) {}
+
+  /**
+   * Етап 10: менеджер підтвердив оплату (позначка «оплачено» або передоплата ≥ потрібної) — подяка
+   * клієнту в діалог (якщо замовлення з діалогу). Підставляє main.container.ts. Ніколи не автоматично за чеком.
+   */
+  onPaymentConfirmed: ((order: Order) => Promise<void>) | null = null;
 
   /** Створює замовлення. Ідемпотентно за externalId: повтор повертає існуюче (created=false). */
   async create(input: OrderInput, actor: string): Promise<Result<{ order: OrderWithItems; created: boolean }>> {
@@ -182,6 +202,7 @@ export class OrderService {
             utm: input.utm ? (input.utm as Prisma.InputJsonValue) : undefined,
             landing: input.landing ?? null,
             callback: input.callback ?? false,
+            prepayRequired: Math.max(0, Math.round(input.prepayRequired ?? prepayRequired(input.paymentType, total))),
             rawPayload: (input.raw ?? {}) as Prisma.InputJsonValue,
             items: {
               create: input.items.map((it) => ({
@@ -257,11 +278,11 @@ export class OrderService {
         },
       }),
     ]);
-    return { total, page, pageSize, items };
+    return { total, page, pageSize, items: items.map(withPayment) };
   }
 
-  get(id: bigint) {
-    return this.prisma.order.findUnique({
+  async get(id: bigint) {
+    const o = await this.prisma.order.findUnique({
       where: { id },
       include: {
         items: true,
@@ -269,6 +290,20 @@ export class OrderService {
         shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
         customer: true,
       },
+    });
+    return o ? withPayment(o) : null;
+  }
+
+  /**
+   * Етап 10: клієнт надіслав чек (фото / PDF) — «чек отримано — перевірити». Оплату НЕ підтверджує:
+   * isPaid / prepaidAmount змінює лише менеджер.
+   */
+  async markReceipt(id: bigint, actor: string, payload: Record<string, unknown> = {}): Promise<Order | null> {
+    const o = await this.prisma.order.findUnique({ where: { id } });
+    if (!o || o.isPaid) return o;
+    return this.prisma.order.update({
+      where: { id },
+      data: { receiptAt: new Date(), events: { create: { type: "receipt", actor, payload: { ...payload, note: "чек отримано — перевірити" } as Prisma.InputJsonValue } } },
     });
   }
 
@@ -296,6 +331,7 @@ export class OrderService {
     const plain = [
       "managerNote", "isPaid", "prepaidAmount", "firstName", "lastName", "email", "deliveryType",
       "cityName", "cityRef", "warehouseNumber", "warehouseRef", "warehouseText", "courierAddress", "paymentType",
+      "prepayRequired",
     ] as const;
     const changed: Record<string, unknown> = {};
     for (const k of plain) {
@@ -310,12 +346,20 @@ export class OrderService {
       delete changed.managerNote;
     }
     if ("isPaid" in changed) events.push({ type: "paid", actor, payload: { isPaid: Boolean(changed.isPaid) } });
+    // Етап 10: менеджер перевірив чек (або підтвердив оплату / передоплату) — знімаємо «чек отримано».
+    if (before.receiptAt && (patch.receiptAt === null || changed.isPaid === true || ("prepaidAmount" in changed && Number(changed.prepaidAmount) > 0))) {
+      data.receiptAt = null;
+      events.push({ type: "receipt_checked", actor, payload: {} });
+    }
     if (Object.keys(changed).length) events.push({ type: "edited", actor, payload: changed as Prisma.InputJsonValue });
 
     if (!events.length) return ok(before);
     data.events = { create: events };
 
     const order = await this.prisma.order.update({ where: { id }, data });
+    const need = before.prepayRequired > 0 ? before.prepayRequired : before.total;
+    const paidNow = (changed.isPaid === true && !before.isPaid) || ("prepaidAmount" in changed && order.prepaidAmount >= need && before.prepaidAmount < need && !before.isPaid);
+    if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order).catch(() => {});
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";

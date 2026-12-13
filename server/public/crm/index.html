@@ -79,10 +79,23 @@
 
     <!-- Клієнти -->
     <main id="tab-customers" class="panel" hidden>
+      <!-- Етап 10: аналітика клієнтів, сегменти, імпорт архіву, аудиторія Meta -->
+      <div id="clientsTop"></div>
       <div class="toolbar">
-        <input id="customerSearch" class="search" type="search" placeholder="Пошук: телефон, ім'я, місто">
+        <input id="customerSearch" class="search" type="search" placeholder="Пошук: телефон, ім'я, Instagram">
+        <div class="row-inline">
+          <select id="clSegment" class="inp inp--sm" aria-label="Сегмент"><option value="">Усі сегменти</option></select>
+          <select id="clLoss" class="inp inp--sm" aria-label="Причина"><option value="">Будь-яка причина</option></select>
+          <input id="clCity" class="inp inp--sm" placeholder="Місто" aria-label="Місто" style="max-width:130px">
+          <input id="clColor" class="inp inp--sm" placeholder="Колір" aria-label="Колір" style="max-width:110px">
+          <label class="switch"><input type="checkbox" id="clBuyers"> Лише покупці</label>
+          <button class="btn btn--sm" id="clImport" data-owner title="JSON-масив клієнтів (архів Instagram)">⬆︎ Імпорт архіву</button>
+          <input type="file" id="clImportFile" accept="application/json,.json" hidden>
+          <button class="btn btn--sm" id="clAudience" data-owner title="CSV для Meta Custom Audience">⬇︎ Аудиторія Meta</button>
+        </div>
       </div>
       <div id="customersList" class="list"></div>
+      <div class="pager" id="clPager"></div>
     </main>
 
     <!-- Товари -->

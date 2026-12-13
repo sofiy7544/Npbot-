@@ -1,35 +1,126 @@
 /**
- * Правила магазину, які сайт уже показує покупцям (docs/shop.html, checkout):
- *   - доставка НП: відділення / поштомат 80 ₴, кур'єр 120 ₴, безкоштовно від 5000 ₴;
- *   - комісія накладеного платежу 20 ₴.
- * ІІ-асистент рахує замовлення з соцмереж за тими самими правилами, щоб сума
- * збігалася з сайтом. Змінили ціни доставки на сайті — змініть і тут.
+ * Правила оплати й доставки — етап 10: ТІ САМІ, що магазин пише клієнтам в Instagram (рішення власника).
+ *
+ *   1) накладений платіж із мінімальною передоплатою 200 грн на рахунок ФОП, або
+ *   2) повна оплата на рахунок ФОП;
+ *   - при накладеному платежі «Нова пошта» стягує комісію 20 грн + 2% від суми (платить отримувач пошті);
+ *   - при повній оплаті комісії немає;
+ *   - доставку оплачує покупець за тарифами «Нової пошти» (у суму замовлення НЕ входить);
+ *   - відправка з Одеси, 1–2 дні;
+ *   - безкоштовна доставка — лише повторним клієнтам і військовим, за рішенням менеджера;
+ *   - обмін — якщо товар не був у використанні (з доплатою різниці); брак / пошкодження — обмін.
+ *
+ * Сайт (docs/app.js, docs/go/config.js) показує ті самі правила — змінили тут, змініть і там.
+ * Ціни товарів — ЛИШЕ з каталогу CRM («Товари»), тут їх немає.
+ *
+ * Сумісність: старі замовлення (до етапу 10) мають prepayRequired = 0 і, можливо, доставку / комісію в сумі —
+ * вони показуються й рахуються як раніше (наложка ТТН = сума − доставка − передоплата).
  */
 import type { DeliveryType, PaymentType } from "@prisma/client";
 
-export const FREE_SHIPPING_FROM = 5000;
-export const COD_FEE = 20;
-const SHIPPING: Record<DeliveryType, number> = {
-  NP_BRANCH: 80,
-  NP_POSTOMAT: 80,
-  NP_COURIER: 120,
+/** Мінімальна передоплата для накладеного платежу, грн. */
+export const PREPAY_MIN = 200;
+/** Комісія «Нової пошти» за накладений платіж: 20 грн + 2% від суми наложки (платить отримувач). */
+export const NP_COD_FEE_FIXED = 20;
+export const NP_COD_FEE_PERCENT = 2;
+export const SHIP_FROM = "Одеса";
+export const SHIP_DAYS = "1–2 дні";
+
+/** Доставка не входить у суму замовлення: покупець платить НП за тарифом. (Безкоштовну — вирішує менеджер.) */
+export function shippingCost(_delivery: DeliveryType, _goodsTotal: number): number {
+  return 0;
+}
+
+/** Комісію накладеного платежу стягує «Нова пошта» з отримувача — у суму замовлення не додаємо. */
+export function codFee(_payment: PaymentType): number {
+  return 0;
+}
+
+/** Скільки передоплати потрібно для нового замовлення: наложка — 200 грн (не більше суми), повна оплата — 0. */
+export function prepayRequired(payment: PaymentType, total: number): number {
+  if (payment !== "COD") return 0;
+  return Math.max(0, Math.min(PREPAY_MIN, Math.round(total)));
+}
+
+/** Орієнтовна комісія НП за наложку: 20 грн + 2% від суми, яку платять на пошті. */
+export function npCodFeeEstimate(codAmount: number): number {
+  if (codAmount <= 0) return 0;
+  return Math.round(NP_COD_FEE_FIXED + (codAmount * NP_COD_FEE_PERCENT) / 100);
+}
+
+export type OrderMoney = {
+  paymentType: PaymentType;
+  total: number;
+  shippingCost: number;
+  prepaidAmount: number;
+  prepayRequired: number;
+  isPaid: boolean;
+  receiptAt?: Date | string | null;
 };
 
-export function shippingCost(delivery: DeliveryType, goodsTotal: number): number {
-  return goodsTotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING[delivery];
+/** Підсумок для показу (Telegram, CRM, бот): до сплати, передоплата, наложка на пошті й орієнтовна комісія НП. */
+export function orderTerms(o: Pick<OrderMoney, "paymentType" | "total" | "shippingCost" | "prepaidAmount" | "prepayRequired">) {
+  const toPay = Math.max(0, o.total);
+  const isCod = o.paymentType === "COD";
+  const prepay = isCod ? Math.max(o.prepayRequired, o.prepaidAmount) : 0;
+  const cod = isCod ? Math.max(0, toPay - o.shippingCost - prepay) : 0;
+  return { toPay, prepay, cod, npFee: npCodFeeEstimate(cod), legacy: isCod && o.prepayRequired === 0 };
 }
 
-export function codFee(payment: PaymentType): number {
-  return payment === "COD" ? COD_FEE : 0;
+export type PaymentState = "PAID" | "RECEIPT" | "AWAIT_PREPAY" | "PREPAY_OK" | "AWAIT_FULL" | "COD_LEGACY";
+
+/**
+ * Стан оплати замовлення (для підписів у CRM і Telegram). Оплату підтверджує лише менеджер
+ * (isPaid / prepaidAmount) — чек від клієнта лише ставить «чек отримано — перевірити».
+ */
+export function paymentState(o: OrderMoney): { code: PaymentState; label: string } {
+  if (o.isPaid) return { code: "PAID", label: "Оплачено" };
+  const isCod = o.paymentType === "COD";
+  if (isCod && o.prepayRequired > 0 && o.prepaidAmount >= o.prepayRequired) {
+    const t = orderTerms(o);
+    return { code: "PREPAY_OK", label: `Передоплату отримано · наложка ${t.cod} грн` };
+  }
+  if (o.receiptAt) return { code: "RECEIPT", label: "Чек отримано — перевірити" };
+  if (isCod && o.prepayRequired > 0) return { code: "AWAIT_PREPAY", label: `Очікує передоплату ${o.prepayRequired} грн` };
+  if (isCod) return { code: "COD_LEGACY", label: "Накладений платіж" };
+  return { code: "AWAIT_FULL", label: `Очікує оплату ${Math.max(0, o.total - o.prepaidAmount)} грн` };
 }
 
-/** Короткий опис для системного промпту ІІ-асистента. */
+/** Блок умов — ДОСЛІВНО, як магазин пише в Instagram (sales-playbook). */
+export const TERMS_BLOCK = [
+  "✨ Умови оплати та доставки ✨",
+  "",
+  `1️⃣ Накладений платіж із мінімальною передоплатою ${PREPAY_MIN} грн`,
+  "2️⃣ Повна оплата на рахунок ФОП",
+  "",
+  "💡 Зверніть увагу:",
+  `• При накладеному платежі «Нова пошта» стягує комісію: ${NP_COD_FEE_FIXED} грн + ${NP_COD_FEE_PERCENT}% від суми`,
+  "• При повній оплаті комісії немає",
+  "• Доставку оплачує покупець згідно з тарифами «Нової пошти»",
+  "",
+  "Ми цінуємо ваш вибір 💖",
+  "",
+  "Який спосіб буде зручніший саме для вас?",
+].join("\n");
+
+/** Короткий рядок для сайту / підказок. */
+export const TERMS_SHORT = `Накладений платіж з передоплатою ${PREPAY_MIN} грн або повна оплата на рахунок ФОП · Відправка з Одеси ${SHIP_DAYS}`;
+
+/** Обмін і брак — як відповідає магазин. */
+export const EXCHANGE_TEXT =
+  "Обмін протягом 14 днів, якщо товар не був у використанні (з доплатою різниці, якщо обираєте дорожчий). Брак чи пошкодження — обмін. Перед відправкою кожен товар перевіряємо.";
+
+/** Опис для системного промпту ІІ-асистента. */
 export function shopRulesText(): string {
   return [
-    `Доставка Новою Поштою по всій Україні, відправка 1–2 дні.`,
-    `Вартість доставки: відділення або поштомат — ${SHIPPING.NP_BRANCH} ₴, кур'єр — ${SHIPPING.NP_COURIER} ₴; від ${FREE_SHIPPING_FROM} ₴ доставка безкоштовна.`,
-    `Оплата: накладений платіж (+${COD_FEE} ₴ комісія) або передоплата на картку / за рахунком.`,
-    `Повернення — 14 днів.`,
+    `Відправка з Одеси Новою Поштою по всій Україні (і за кордон через НП), ${SHIP_DAYS}.`,
+    `Оплата: 1) накладений платіж із мінімальною передоплатою ${PREPAY_MIN} грн на рахунок ФОП; 2) повна оплата на рахунок ФОП.`,
+    `При накладеному платежі «Нова пошта» стягує комісію ${NP_COD_FEE_FIXED} грн + ${NP_COD_FEE_PERCENT}% від суми; при повній оплаті комісії немає.`,
+    `Доставку оплачує покупець за тарифами «Нової пошти» — вона НЕ входить у суму «До сплати».`,
+    `Безкоштовна доставка — лише на повторне замовлення та для військових, і лише за рішенням менеджера (сам не обіцяй).`,
+    `Знижок немає (опт від 10 шт, товар із дефектом — вирішує менеджер).`,
+    `Бронювання кольору — передоплата ${PREPAY_MIN} грн на рахунок ФОП.`,
+    `Обмін: ${EXCHANGE_TEXT}`,
     `Усі товари — оригінальні Stanley.`,
   ].join("\n");
 }

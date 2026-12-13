@@ -59,6 +59,10 @@ export const SETTINGS_SCHEMA = {
    * у режим ACTIVE (CRM → Налаштування → Telegram-чати); інакше — як і типово, в особисті адмінам.
    */
   "inventory.suppliesGroup": z.boolean(),
+
+  // ── Етап 10 ──
+  /** Одне нагадування через ~24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00). */
+  "followup.enabled": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -86,6 +90,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "threadsObs.competitors": [],
   "threadsReplies.auto": true,
   "inventory.suppliesGroup": false,
+  "followup.enabled": true,
 };
 
 export const SettingsPatchSchema = z

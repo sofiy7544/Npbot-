@@ -32,6 +32,18 @@ export class TelegramCustomerSender implements ChannelSender {
       return err(new AppError("channel.send_failed", `Telegram не прийняв повідомлення: ${String(e)}`));
     }
   }
+
+  async sendImage(target: ChannelTarget, imageUrl: string, caption?: string): Promise<Result<{ externalId: string | null }>> {
+    const api = this.api();
+    if (!api) return err(new AppError("channel.send_failed", "Telegram-бот не підключений"));
+    try {
+      const m = await api.sendPhoto(Number(target.externalThreadId), imageUrl, caption ? { caption: caption.slice(0, 1000) } : {});
+      return ok({ externalId: String(m.message_id) });
+    } catch (e) {
+      log.warn({ err: String(e) }, "tg.customer_photo_failed");
+      return err(new AppError("channel.send_failed", `Telegram не прийняв фото: ${String(e)}`));
+    }
+  }
 }
 
 /** Без токенів: нічого не відправляє, лише логує (повідомлення все одно зберігається в CRM). */
@@ -45,6 +57,12 @@ export class MockChannelSender implements ChannelSender {
   async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
     this.sent.push({ target, text });
     log.info({ channel: target.channel, to: target.externalThreadId, len: text.length }, "channel.mock_send");
+    return ok({ externalId: null });
+  }
+
+  readonly images: Array<{ target: ChannelTarget; url: string; caption?: string }> = [];
+  async sendImage(target: ChannelTarget, url: string, caption?: string): Promise<Result<{ externalId: string | null }>> {
+    this.images.push({ target, url, caption });
     return ok({ externalId: null });
   }
 }
@@ -66,5 +84,11 @@ export class RoutingChannelSender implements ChannelSender {
 
   send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
     return this.pick(target.channel).send(target, text);
+  }
+
+  async sendImage(target: ChannelTarget, url: string, caption?: string): Promise<Result<{ externalId: string | null }>> {
+    const s = this.pick(target.channel);
+    if (!s.sendImage) return err(new AppError("channel.send_failed", "Канал не підтримує фото"));
+    return s.sendImage(target, url, caption);
   }
 }

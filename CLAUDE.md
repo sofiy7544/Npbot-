@@ -53,6 +53,21 @@ journal `StockMovement`; NULL `stockQty` = untracked), `InventoryService` + `inv
 `application/use-cases/analytics/` (`AnalyticsService`, pure `analytics-rules.ts`, manual `CompetitorOffer`, no fetching).
 Migration `8_staff_stock_analytics`. Test: `npm run test:stage9`.
 
+**Stage 10** (README «Етап 10», `server/INTEGRATIONS.md#етап-10-…`): shop voice + funnel — pure
+`domain/sales-playbook.ts` (verbatim templates, `detectHandoff` rules run BEFORE the LLM, `paymentDetailsLeak`,
+`stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment to
+ФОП, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`). Requisites live ONLY in
+the encrypted setting `secret.requisites` (`RequisitesService`, owner-only) and are sent by the server tool
+`send_requisites`, never written by the LLM nor kept in its history. A receipt photo/PDF only sets `receiptAt`
+(«чек отримано — перевірити») — payment is never auto-confirmed. Temperature hours + old-price gating
+(`oldPriceVerified`) + card footer per channel: `domain/product-specs.ts` (single source). Site orders are repriced
+from CRM `Product.price` in `server.ts acceptOrder`. Clients: `clients/ClientService` (import ≤5000, idempotent by
+phone, segments via `domain/client-segments.ts`, Meta audience CSV). `waitlist/WaitlistService` (bot notifies once,
+private chats only), `conversations/FollowUpService` (one follow-up, 10–21 Kyiv). `media/MediaLibrary` (bytea, sharp
+1600/400, `/media/lib/:id(.jpg|_thumb.jpg)`, autopilot pick by tags); `ContentService.create` takes `text`/`mediaId`
+(text-only = THREADS only). NP: public lookups never use mock in production (keyless real NP, 503 on failure).
+Routes: `presentation/http/stage10-routes.ts`. Migration `9_stage10`. Test: `npm run test:stage10`.
+
 ---
 
 ## `server/` — the hub
@@ -81,8 +96,8 @@ handles 264+ Ukrainian order formats, typo correction, postomat/branch detection
 ### HTTP surface (`presentation/http/`)
 - `POST /api/orders` and legacy `POST /api/tg/order` — `{ order: <site order>, np?: {cityRef, warehouseRef, …} }`,
   zod-validated, CORS by `SITE_ORIGINS`, rate-limited, honeypot field `website`, idempotent on the site order id.
-  The server recomputes totals and records a `warning` OrderEvent on mismatch. **Prices still come from the
-  client** (no server-side catalog yet) — the manager checks totals in CRM.
+  The server recomputes totals and records a `warning` OrderEvent on mismatch. Prices come from CRM «Товари»
+  (`Product.price`); the client price is used only for SKUs unknown to the CRM (flagged `unknown_product`).
 - `GET /api/np/cities?q=`, `GET /api/np/warehouses?cityRef=&type=branch|postomat&q=` — checkout autocomplete.
 - `/api/crm/*` — Bearer `ADMIN_API_TOKEN` (empty → 503, CRM off). Orders list/get/patch, `POST …/ttn`,
   `POST …/refresh-status`, customers, stats, `conversations` (list / get / `POST …/messages` manager reply /
@@ -95,7 +110,9 @@ handles 264+ Ukrainian order formats, typo correction, postomat/branch detection
 - Local, no Telegram: Postgres + Redis running, then in `server/`:
   `cp .env.example .env`, set `TG_BOT_DISABLED=true`, `ADMIN_API_TOKEN=<≥16 chars>`,
   `npx prisma migrate deploy`, `npm run dev` → http://localhost:3001/crm.
-- NP **mock mode** (empty `NP_API_KEY` or `NP_MOCK_MODE=true`): fake TTNs `9999…`, fake cities/warehouses.
+- NP **mock mode** (empty `NP_API_KEY` or `NP_MOCK_MODE=true`): fake TTNs `9999…`, fake cities/warehouses —
+  **outside production only**. With `NODE_ENV=production` lookups go to the real NP with an empty apiKey and a mock
+  TTN is refused.
 - `npm run start:migrate` = migrate + start (container start command). `npm run worker` = BullMQ jobs.
 - Full stack: `docker compose up -d --build` in `server/`.
 
@@ -114,8 +131,9 @@ Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm r
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `8_staff_stock_analytics`. Schema change → `npx prisma migrate dev --name <desc>`.
-- COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff).
+- Migrations: `prisma/migrations/0_init` … `9_stage10` (additive only). Schema change → `npx prisma migrate dev --name <desc>`.
+- COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff;
+  the 200 грн prepayment counts only once the manager records it).
 - Courier delivery sends the address as text (`RecipientAddressName`) — not yet verified against the live NP API.
 
 ---

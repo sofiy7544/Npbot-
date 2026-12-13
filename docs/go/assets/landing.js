@@ -25,7 +25,7 @@
 
   var T = cfg.texts || {};
   var ORDER = cfg.order || {};
-  var SHIP = cfg.shipping || { branch: 80, courier: 120, freeFrom: 5000, codFee: 20 };
+  var SHIP = cfg.shipping || { prepay: 200, npCodFee: "20 грн + 2%" };
   var CUR = cfg.currency || "₴";
   var API = String(window.STANLEY_API_BASE || "").replace(/\/+$/, "");
   var LS_LAST = "stl_go_last_order";
@@ -123,9 +123,9 @@
     setText("sumSaveLbl", T.discount);
     setText("sumShipLbl", T.shippingLbl);
     setText("sumCodLbl", T.codLbl);
-    setText("sumHint", String(T.freeHint || "").replace("{sum}", money(SHIP.freeFrom)).replace("{courier}", money(SHIP.courier)));
+    setText("sumHint", String(T.freeHint || "").replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
     setText("submitLabel", T.submit);
-    setText("note", T.note);
+    setText("note", String(T.note || "").replace("{prepay}", money(SHIP.prepay || 200)));
     setText("successTitle", T.successTitle);
     setText("successText", T.successText);
     setText("orderNoLbl", T.orderNo);
@@ -383,9 +383,9 @@
   function totals() {
     var p = P(), c = C(), unit = priceOf(p, c);
     var subtotal = unit * state.qty;
-    var shipping = subtotal >= SHIP.freeFrom ? 0 : SHIP.branch;
-    var cod = SHIP.codFee || 0;
-    return { unit: unit, subtotal: subtotal, shipping: shipping, cod: cod, total: subtotal + shipping + cod };
+    // Доставка (тариф НП) і комісія НП за наложку в суму не входять — їх сплачують пошті при отриманні.
+    var prepay = Math.min(SHIP.prepay || 200, subtotal);
+    return { unit: unit, subtotal: subtotal, shipping: 0, cod: 0, prepay: prepay, total: subtotal };
   }
 
   function updateSummary() {
@@ -393,8 +393,8 @@
     setText("sumLine", p.name + " · " + c.name + " × " + state.qty);
     setText("sumLinePrice", money((old || t.unit) * state.qty));
     if (old) setText("sumSave", "−" + money((old - t.unit) * state.qty));
-    setText("sumShip", t.shipping ? money(t.shipping) : (T.shippingFree || "безкоштовно"));
-    setText("sumCod", "+" + money(t.cod));
+    setText("sumShip", T.shippingFree || "за тарифами НП");
+    setText("sumCod", money(t.prepay));
     setText("sumTotal", money(t.total));
   }
 
@@ -479,10 +479,18 @@
 
   var np = { cityName: "", cityRef: "", warehouseRef: "", warehouseNumber: "", warehouseText: "" };
 
+  // Нова Пошта не відповіла — далі місто й відділення лише текстом (замовлення приймається, адресу звірить менеджер).
+  var npDown = false;
   function getJson(path) {
     return fetch(API + path, { credentials: "omit" }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) {
+        if (path.indexOf("/api/np/") === 0) npDown = true;
+        throw new Error("HTTP " + r.status);
+      }
       return r.json();
+    }, function (e) {
+      if (path.indexOf("/api/np/") === 0) npDown = true;
+      throw e;
     });
   }
 
@@ -533,6 +541,7 @@
     if (!API) return; // без сервера — звичайні текстові поля
     dropdown(city, $("npCityList"), function (q) {
       if (q.length < 2) return Promise.resolve([]);
+      if (npDown) return Promise.resolve([]);
       return getJson("/api/np/cities?q=" + encodeURIComponent(q)).then(function (d) {
         var arr = (d.items || []).map(function (c) { return { label: c.name, sub: c.area ? c.area + " обл." : "", data: c }; });
         return arr.length ? arr : [{ label: T.npNoCity || "Місто не знайдено", empty: true }];
@@ -548,6 +557,7 @@
     });
 
     dropdown(wh, $("npWhList"), function (q) {
+      if (npDown) return Promise.resolve([]);
       if (!np.cityRef) return Promise.resolve(city.value.trim() ? [{ label: T.npPickCity || "Спершу оберіть місто зі списку", empty: true }] : []);
       return getJson("/api/np/warehouses?cityRef=" + encodeURIComponent(np.cityRef) + "&type=branch&q=" + encodeURIComponent(q))
         .then(function (d) {

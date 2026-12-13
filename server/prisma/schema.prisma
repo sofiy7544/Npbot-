@@ -138,6 +138,36 @@ model Customer {
   firstSeenAt  DateTime @default(now())
   lastOrderAt  DateTime?
 
+  // ── Етап 10: база клієнтів (імпорт архіву Instagram, сегменти, аудиторія Meta) ──
+  /// Додаткові телефони (E.164), крім основного `phone`.
+  phones         String[]  @default([])
+  /// Ім'я в профілі Instagram (як показує Direct).
+  igName         String?
+  /// Логін Instagram без @ — може бути невідомий.
+  igLogin        String?
+  /// Підказка до логіна (частина ніка, як клієнт підписаний у переписці).
+  loginHint      String?
+  /// Відділення / поштомат НП, куди відправляли.
+  npBranch       String?
+  firstContactAt DateTime?
+  lastContactAt  DateTime?
+  /// Замовлення з архіву (до CRM). Усього замовлень = totalOrders + archiveOrders.
+  archiveOrders  Int       @default(0)
+  /// Звідки клієнт: «Instagram-архів 2025-2026», «сайт», …
+  source         String?
+  /// Ручні та імпортовані теги (подарунок, опт, …). Сегменти за правилами — окремо (segments).
+  tags           String[]  @default([])
+  /// Розраховані правилами (і зрідка ІІ) сегменти: подарунок, для себе, чоловік-дарувальник, повторний, опт.
+  segments       String[]  @default([])
+  /// Улюблені кольори (з замовлень і переписки).
+  favColors      String[]  @default([])
+  /// Чому не купив: no_stock | originality | price | prepayment | think.
+  lossReason     String?
+  /// Клієнт просив не писати («стоп») — без нагадувань і без вивантаження в Meta.
+  optOut         Boolean   @default(false)
+  importedAt     DateTime?
+  segmentsAt     DateTime?
+
   shipments     Shipment[]
   orders        Order[]
   conversations Conversation[]
@@ -145,6 +175,7 @@ model Customer {
   @@index([phone])
   @@index([cityName])
   @@index([lastOrderAt])
+  @@index([source])
 }
 
 /// Draft shipment — parsed from a Telegram message, awaiting confirmation.
@@ -574,6 +605,10 @@ model Order {
   callback        Boolean       @default(false)
   /// Етап 9: склад. null — замовлення до обліку (залишки не чіпаємо); RESERVED → RELEASED | SHIPPED → RETURNED.
   stockState      String?
+  /// Етап 10 (умови як в Instagram): мінімальна передоплата для накладеного платежу (200 ₴). 0 — старе замовлення / повна оплата.
+  prepayRequired  Int           @default(0)
+  /// Етап 10: клієнт надіслав чек — «чек отримано — перевірити» (оплату підтверджує лише менеджер).
+  receiptAt       DateTime?
 
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -635,12 +670,30 @@ model Conversation {
   lastMessageAt    DateTime           @default(now())
   createdAt        DateTime           @default(now())
 
+  // ── Етап 10: воронка продажу, передача менеджеру, чек, нагадування ──
+  /// asked | form | total | requisites | ordered — до якого кроку дійшов клієнт.
+  funnelStage      String?
+  funnelAt         DateTime?
+  /// «Потрібен менеджер»: причина передачі (опт, гравіювання, повернення…). null — не потрібен.
+  handoffReason    String?
+  handoffAt        DateTime?
+  requisitesSentAt DateTime?
+  /// Клієнт надіслав фото / PDF чека після реквізитів — «чек отримано — перевірити».
+  receiptAt        DateTime?
+  /// Одне нагадування через ~24 год (ніколи двічі).
+  followUpAt       DateTime?
+  /// Клієнт написав «стоп» — жодних нагадувань і розсилок.
+  optOut           Boolean            @default(false)
+  /// Чому не купив (за правилами): no_stock | originality | price | prepayment | think.
+  lossReason       String?
+
   messages         Message[]
   orders           Order[]
   drafts           ReplyDraft[]
 
   @@unique([channel, externalThreadId])
   @@index([status, lastMessageAt(sort: Desc)])
+  @@index([funnelStage, followUpAt])
 }
 
 model Message {
@@ -674,6 +727,8 @@ model Product {
   category   String   @default("")
   price      Int                                    // грн
   oldPrice   Int?                                   // закреслена ціна (акція)
+  /// Етап 10: закреслену ціну показуємо (сайт, бот, картки) лише якщо власник підтвердив її в CRM.
+  oldPriceVerified Boolean @default(false)
   inStock    Boolean  @default(true)
   stockQty   Int?                                   // залишок, якщо ведеться облік; NULL — не ведеться
   /// Етап 9: зарезервовано під відкриті замовлення (Нові / Підтверджені). Вільно = stockQty − reservedQty.
@@ -823,6 +878,8 @@ model ContentPost {
   /// Етап 7: підпис для Threads (≤500 символів, розмовний, 0–2 хештеги). null — Threads не обрано.
   threadsCaption String?      @db.Text
   imageFile     String?                                // файл у MEDIA_DIR (публічно: /media/<файл>)
+  /// Етап 10: фото з медіатеки (MediaItem.id), на якому зроблено картинку. null — намальована картка.
+  mediaId       BigInt?
   status        ContentStatus @default(DRAFT)
   slotKey       String?       @unique                  // слот автопілота, напр. STORY:2026-12-13T10:45 — без дублів
   scheduledAt   DateTime?
@@ -1111,4 +1168,60 @@ model CompetitorOffer {
 
   @@index([productSku])
   @@index([seenAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Етап 10: лист очікування, медіатека
+// ─────────────────────────────────────────────────────────────────────
+
+/// «Повідомити, коли з'явиться»: Telegram — бот напише сам (один раз); телефон — менеджер передзвонить (без SMS).
+model WaitlistEntry {
+  id             BigInt    @id @default(autoincrement())
+  sku            String
+  /// Назва й колір на момент запису (товар могли перейменувати).
+  productName    String    @default("")
+  color          String?
+  /// Особистий чат Telegram (= id користувача) — бот повідомить сам.
+  tgChatId       BigInt?
+  /// Телефон (E.164) — лише показ менеджеру, щоб зателефонувати.
+  phone          String?
+  name           String?
+  /// bot | site | crm | instagram | facebook
+  source         String
+  conversationId BigInt?
+  createdAt      DateTime  @default(now())
+  /// Бот уже повідомив (або менеджер позначив «зателефонували»). Ніколи двічі.
+  notifiedAt     DateTime?
+  notifiedBy     String?
+  error          String?
+
+  @@index([sku, notifiedAt])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Медіатека: справжні фото магазину. Railway-диск тимчасовий, тож байти — у Postgres (bytea).
+model MediaItem {
+  id         BigInt   @id @default(autoincrement())
+  /// Зменшене до 1600 px по довшій стороні (JPEG).
+  data       Bytes
+  /// Мініатюра 400 px (JPEG).
+  thumb      Bytes
+  width      Int
+  height     Int
+  bytes      Int
+  /// sha256 вихідного файлу — повторне завантаження того самого фото не створює дубль.
+  hash       String   @unique
+  originalName String?
+  tags       String[] @default([])
+  /// «Для автопілота» — автопілот може взяти це фото замість намальованої картки.
+  autopilot  Boolean  @default(false)
+  /// «Показувати на сайті» — лише такі йдуть у /api/public/media.
+  site       Boolean  @default(false)
+  usedCount  Int      @default(0)
+  lastUsedAt DateTime?
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@index([site, createdAt(sort: Desc)])
+  @@index([autopilot])
 }

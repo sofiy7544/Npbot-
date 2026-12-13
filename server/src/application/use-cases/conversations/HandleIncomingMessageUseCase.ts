@@ -11,6 +11,7 @@ import type { OrderNotifier } from "../../ports/notifier.js";
 import { type ConversationService, type IncomingInput, outsideWindow } from "./ConversationService.js";
 import type { AgentOutcome, SalesAgent } from "./SalesAgent.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { OPT_OUT_REPLY, RECEIPT_THANKS, isOptOut, isReceiptAttachment } from "../../../domain/sales-playbook.js";
 
 const log = makeLogger("conversations.incoming");
 
@@ -26,6 +27,10 @@ export type HandleIncomingDeps = {
   aiEnabled?: () => Promise<boolean>;
   /** true — сповіщати групи про кожне повідомлення клієнта, а не лише про перше непрочитане. */
   notifyEveryMessage?: () => Promise<boolean>;
+  /** Етап 10: «чек отримано — перевірити» на замовленні (оплату підтверджує лише менеджер). */
+  orders?: { markReceipt(id: bigint, actor: string, payload?: Record<string, unknown>): Promise<unknown> } | null;
+  /** Етап 10: адмінам в особисті. */
+  admins?: { send(text: string): Promise<number> } | null;
 };
 
 export type HandleIncomingResult =
@@ -56,7 +61,25 @@ export class HandleIncomingMessageUseCase {
     }
 
     const aiOn = this.agent() ? await this.globalAi() : false;
-    if (!this.agent() || !aiOn || !conv.aiEnabled) {
+    const aiActive = Boolean(this.agent()) && aiOn && conv.aiEnabled;
+
+    // Етап 10: «стоп» — без нагадувань і розсилок (клієнту — одне коротке підтвердження, якщо веде бот).
+    if (isOptOut(input.text)) {
+      await this.d.conversations.setOptOut(conv.id, true);
+      if (aiActive) {
+        await this.d.conversations.sendToCustomer(conv, "ai", OPT_OUT_REPLY).catch(() => undefined);
+        await this.d.conversations.markRead(conv.id);
+        return { status: "manager", conversationId: conv.id };
+      }
+    }
+
+    // Етап 10: фото / PDF чека після реквізитів — позначка для менеджера; оплату НЕ підтверджуємо.
+    if (isReceiptAttachment(input.meta) && (conv.requisitesSentAt || (await this.d.conversations.openOrderId(conv.id)))) {
+      await this.receipt(conv, aiActive);
+      return { status: "manager", conversationId: conv.id };
+    }
+
+    if (!aiActive) {
       // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити
       // (або про кожне — якщо так налаштовано в CRM).
       const every = (await this.d.notifyEveryMessage?.().catch(() => false)) ?? false;
@@ -126,6 +149,20 @@ export class HandleIncomingMessageUseCase {
       // ІІ відповів — менеджеру нічого читати.
       await this.d.conversations.markRead(conv.id);
       await this.d.conversations.update(conv.id, { status: "WAITING" });
+    }
+  }
+
+  private async receipt(conv: Conversation, aiActive: boolean): Promise<void> {
+    await this.d.conversations.markReceipt(conv.id);
+    const orderId = await this.d.conversations.openOrderId(conv.id);
+    if (orderId && this.d.orders) await this.d.orders.markReceipt(orderId, `customer:${conv.channel.toLowerCase()}`, { conversationId: String(conv.id) }).catch(() => undefined);
+    const num = orderId ? await this.d.conversations.orderNumber(orderId) : null;
+    const text = `🧾 Чек отримано — перевірити${num ? ` (замовлення ${num})` : ""}. Оплату підтверджує менеджер у CRM.`;
+    await this.alert(conv, text);
+    await this.d.admins?.send(`🧾 <b>Чек отримано — перевірити</b>${num ? ` · ${num}` : ""}\n${conv.title ? conv.title.replace(/[<>&]/g, "") : `діалог #${conv.id}`}`).catch(() => undefined);
+    if (aiActive) {
+      const r = await this.d.conversations.sendToCustomer(conv, "ai", RECEIPT_THANKS).catch(() => null);
+      if (r?.ok) await this.d.conversations.markRead(conv.id);
     }
   }
 

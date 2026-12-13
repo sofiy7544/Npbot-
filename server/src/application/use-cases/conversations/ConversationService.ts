@@ -7,6 +7,7 @@ import type { ChannelSender } from "../../ports/channel-sender.js";
 import { MAX_MESSAGE_LEN, splitMessage } from "../../ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { advanceStage, type FunnelStage } from "../../../domain/sales-playbook.js";
 
 const log = makeLogger("conversations");
 
@@ -155,6 +156,80 @@ export class ConversationService {
     return this.prisma.conversation.update({ where: { id }, data: patch }).catch(() => null);
   }
 
+  // ── Етап 10: воронка, передача менеджеру, чек, «стоп» ──────────────────
+
+  /** Крок воронки — лише вперед (див. advanceStage). */
+  async setFunnel(id: bigint, stage: FunnelStage, at = new Date()): Promise<void> {
+    const c = await this.prisma.conversation.findUnique({ where: { id }, select: { funnelStage: true } });
+    if (!c) return;
+    const next = advanceStage(c.funnelStage, stage);
+    if (next === c.funnelStage) return;
+    await this.prisma.conversation.update({ where: { id }, data: { funnelStage: next, funnelAt: at } }).catch(() => {});
+  }
+
+  /** «Потрібен менеджер»: ІІ вимикається, причина видна в CRM; чернетка для менеджера (не надсилається). */
+  async markHandoff(id: bigint, reason: string, draft: string | null): Promise<void> {
+    await this.prisma.conversation.update({ where: { id }, data: { aiEnabled: false, status: "OPEN", handoffReason: reason, handoffAt: new Date() } }).catch(() => {});
+    const replyTo = (await this.lastIncomingExternalId(id)) ?? "";
+    await this.prisma.replyDraft
+      .create({ data: { conversationId: id, replyToId: replyTo, text: draft?.trim() || "—", createdBy: "ai", handoff: reason, status: "PENDING" } })
+      .catch((e) => log.warn({ err: String(e) }, "handoff.draft_failed"));
+  }
+
+  /** Менеджер узяв діалог: знімає «потрібен менеджер» і «чек отримано» (чернетки — відхилено). */
+  async resolveFlags(id: bigint, manager: string, opts: { handoff?: boolean; receipt?: boolean } = { handoff: true, receipt: true }): Promise<void> {
+    const data: Prisma.ConversationUpdateInput = {};
+    if (opts.handoff) data.handoffReason = null;
+    if (opts.receipt) data.receiptAt = null;
+    await this.prisma.conversation.update({ where: { id }, data }).catch(() => {});
+    if (opts.handoff) {
+      await this.prisma.replyDraft
+        .updateMany({ where: { conversationId: id, status: "PENDING", handoff: { not: null }, conversation: { channel: { not: "THREADS" } } }, data: { status: "REJECTED", approvedBy: manager } })
+        .catch(() => {});
+    }
+  }
+
+  /** Останнє незакрите й неоплачене замовлення діалогу (для чека). */
+  async openOrderId(id: bigint): Promise<bigint | null> {
+    const o = await this.prisma.order.findFirst({
+      where: { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    return o?.id ?? null;
+  }
+
+  async orderNumber(orderId: bigint): Promise<string | null> {
+    return (await this.prisma.order.findUnique({ where: { id: orderId }, select: { number: true } }))?.number ?? null;
+  }
+
+  async markRequisitesSent(id: bigint): Promise<void> {
+    await this.prisma.conversation.update({ where: { id }, data: { requisitesSentAt: new Date() } }).catch(() => {});
+    await this.setFunnel(id, "requisites");
+  }
+
+  async markReceipt(id: bigint): Promise<void> {
+    await this.prisma.conversation.update({ where: { id }, data: { receiptAt: new Date(), status: "OPEN" } }).catch(() => {});
+  }
+
+  async setOptOut(id: bigint, optOut: boolean): Promise<void> {
+    const c = await this.prisma.conversation.update({ where: { id }, data: { optOut } }).catch(() => null);
+    if (c?.customerId) await this.prisma.customer.update({ where: { id: c.customerId }, data: { optOut } }).catch(() => {});
+  }
+
+  /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». */
+  async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string): Promise<boolean> {
+    if (!this.sender.sendImage || conv.channel === "THREADS") return false;
+    if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
+    const r = await this.sender.sendImage({ channel: conv.channel, externalThreadId: conv.externalThreadId }, imageUrl, caption);
+    if (!r.ok) {
+      log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.image_failed");
+      return false;
+    }
+    await this.recordOutgoing(conv.id, author, `[фото] ${imageUrl}${caption ? `\n${caption}` : ""}`, r.value.externalId, { image: imageUrl, live: this.sender.isLive(conv.channel) });
+    return true;
+  }
+
   async linkCustomer(id: bigint, customerId: bigint): Promise<void> {
     await this.prisma.conversation.update({ where: { id }, data: { customerId } }).catch(() => {});
   }
@@ -223,6 +298,7 @@ export class ConversationService {
     if (!conv) return err(new AppError("db.not_found", "Діалог не знайдено"));
     const r = await this.sendToCustomer(conv, manager, text);
     if (r.ok) await this.prisma.conversation.update({ where: { id }, data: { unreadCount: 0, status: "WAITING", aiEnabled: false } });
+    if (r.ok) await this.resolveFlags(id, manager, { handoff: true });
     return r;
   }
 

@@ -17,6 +17,8 @@ export interface ChannelSender {
   /** Чи вміє адаптер реально відправляти в цей канал (false — mock / не налаштовано). */
   isLive(channel: Channel): boolean;
   send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>>;
+  /** Етап 10: фото за публічним https-посиланням (Telegram, Instagram, Messenger). Немає — канал не вміє. */
+  sendImage?(target: ChannelTarget, imageUrl: string, caption?: string): Promise<Result<{ externalId: string | null }>>;
 }
 
 /** Обмеження довжини одного повідомлення в каналі. */

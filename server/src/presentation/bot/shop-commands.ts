@@ -122,22 +122,23 @@ export const T = {
         `🛍 Shop: ${site}\n📦 /catalog — bestsellers in stock\n🧾 /order — your orders\nℹ️ /help — delivery and payment\n\n` +
         (aiChat ? "💬 <b>Message a manager</b> — just type your question here and we will reply." : "💬 <b>Message a manager</b> — via Instagram Direct or the form on our site."),
     })[l],
+  // Етап 10: умови — як в Instagram (domain/shop-rules.ts): наложка з передоплатою 200 грн або повна оплата на ФОП.
   help: (l: Lang, site: string) =>
     ({
       uk:
-        "🚚 <b>Доставка</b> — Новою Поштою по всій Україні: відділення, поштомат або курʼєр. Відправка за 1–2 дні; від 5000 ₴ — безкоштовно.\n" +
-        "💳 <b>Оплата</b> — при отриманні (накладений платіж) або передоплата на картку.\n" +
-        "🔁 <b>Обмін і повернення</b> — 14 днів, якщо товар не використовувався.\n" +
+        "🚚 <b>Доставка</b> — Новою Поштою з Одеси по всій Україні: відділення, поштомат або курʼєр. Відправка 1–2 дні; доставку оплачує покупець за тарифами НП.\n" +
+        "💳 <b>Оплата</b> — накладений платіж з мінімальною передоплатою 200 грн на рахунок ФОП (НП бере за наложку 20 грн + 2%) або повна оплата на рахунок ФОП (без комісії). Реквізити надсилає менеджер.\n" +
+        "🔁 <b>Обмін</b> — протягом 14 днів, якщо товар не був у використанні; брак чи пошкодження — обмін.\n" +
         `📞 <b>Контакти</b> — ${site}/contacts.html · Instagram Direct · або напишіть сюди.`,
       ru:
-        "🚚 <b>Доставка</b> — Новой Почтой по всей Украине: отделение, почтомат или курьер. Отправка за 1–2 дня; от 5000 ₴ — бесплатно.\n" +
-        "💳 <b>Оплата</b> — при получении (наложенный платёж) или предоплата на карту.\n" +
-        "🔁 <b>Обмен и возврат</b> — 14 дней, если товар не использовался.\n" +
+        "🚚 <b>Доставка</b> — Новой Почтой из Одессы по всей Украине: отделение, почтомат или курьер. Отправка 1–2 дня; доставку оплачивает покупатель по тарифам НП.\n" +
+        "💳 <b>Оплата</b> — наложенный платёж с минимальной предоплатой 200 грн на счёт ФОП (НП берёт за наложку 20 грн + 2%) или полная оплата на счёт ФОП (без комиссии). Реквизиты присылает менеджер.\n" +
+        "🔁 <b>Обмен</b> — в течение 14 дней, если товар не был в использовании; брак или повреждение — обмен.\n" +
         `📞 <b>Контакты</b> — ${site}/contacts.html · Instagram Direct · или напишите сюда.`,
       en:
-        "🚚 <b>Delivery</b> — Nova Poshta across Ukraine: branch, parcel locker or courier. Dispatch within 1–2 days; free from 5000 ₴.\n" +
-        "💳 <b>Payment</b> — cash on delivery or card prepayment.\n" +
-        "🔁 <b>Exchange and returns</b> — within 14 days if unused.\n" +
+        "🚚 <b>Delivery</b> — Nova Poshta from Odesa across Ukraine: branch, parcel locker or courier. Dispatch in 1–2 days; the buyer pays Nova Poshta delivery rates.\n" +
+        "💳 <b>Payment</b> — cash on delivery with a 200 UAH prepayment to our FOP account (Nova Poshta charges 20 UAH + 2% for COD) or full payment to the FOP account (no fee). A manager sends the account details.\n" +
+        "🔁 <b>Exchange</b> — within 14 days if the item was not used; defects or damage — exchange.\n" +
         `📞 <b>Contacts</b> — ${site}/contacts.html · Instagram Direct · or write here.`,
     })[l],
   catalogTitle: (l: Lang) => ({ uk: "🔥 <b>Хіти в наявності</b>", ru: "🔥 <b>Хиты в наличии</b>", en: "🔥 <b>Bestsellers in stock</b>" })[l],
@@ -163,6 +164,7 @@ export function renderCatalog(items: ShopItem[], l: Lang, site: string): { text:
   const kb = new InlineKeyboard();
   if (!items.length) return { text: T.catalogEmpty(l, site), kb: kb.url(T.catalogAll(l), site) };
   const lines = items.map((p) => {
+    // oldPrice тут уже лише підтверджена власником (ShopBotQueries → shownOldPrice).
     const old = p.oldPrice && p.oldPrice > p.price ? ` <s>${uah(p.oldPrice, l)}</s>` : "";
     return `• ${esc(p.name)} — <b>${uah(p.price, l)}</b>${old}`;
   });

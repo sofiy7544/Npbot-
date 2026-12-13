@@ -85,7 +85,7 @@ async function processEvents(incoming: HandleIncomingMessageUseCase, events: Inc
         externalId: m.externalId,
         text: m.text,
         at: m.timestamp,
-        meta: { recipientId: m.recipientId, hasAttachments: m.hasAttachments },
+        meta: { recipientId: m.recipientId, hasAttachments: m.hasAttachments, attachments: m.attachmentTypes ?? [] },
       });
     } catch (e) {
       log.error({ err: e instanceof Error ? e.stack : String(e), mid: m.externalId }, "meta.webhook.process_failed");

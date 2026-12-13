@@ -36,6 +36,8 @@ async function main() {
   log.info({
     nodeEnv: cfg.NODE_ENV,
     mode: isMockMode() ? "MOCK" : "PRODUCTION",
+    // Етап 10: без ключа НП у продакшені довідники (міста, відділення) — справжні, без ключа; ТТН — не створюються.
+    npLookups: isMockMode() ? (cfg.NODE_ENV === "production" ? "keyless-live" : "mock") : "live",
     bot: cfg.TG_BOT_DISABLED ? "disabled" : "enabled",
     crm: cfg.ADMIN_API_TOKEN ? "enabled" : "disabled (no ADMIN_API_TOKEN)",
     orderNotifyChats: cfg.ORDER_NOTIFY_CHAT_IDS.length,
@@ -95,6 +97,15 @@ async function main() {
           botUsername: () => container.botControl.state().username || cfg.TG_BOT_USERNAME,
         },
         analytics: container.analytics,
+        // Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування.
+        stage10: {
+          prisma: container.prisma,
+          requisites: container.requisites,
+          clients: container.clients,
+          media: container.mediaLibrary,
+          waitlist: container.waitlist,
+          conversations: container.conversationService,
+        },
         stage5: {
           integration: {
             prisma: container.prisma,
@@ -164,6 +175,7 @@ async function main() {
         shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL },
         threads: container.threadsBot,
         inventory: container.inventory,
+        waitlist: container.waitlist,
       });
       return b;
     },
@@ -265,6 +277,18 @@ async function main() {
     setTimeout(tick, 45_000).unref();
   }
 
+  // ── Етап 10: нагадування (раз, 10:00–21:00), лист очікування, сегменти клієнтів ──
+  const stage10Timers: NodeJS.Timeout[] = [];
+  {
+    const followUp = () => void withLock("followup", 300, () => container.followUp.run());
+    stage10Timers.push(setInterval(followUp, 10 * 60_000));
+    const restock = () => void withLock("waitlist", 120, () => container.waitlist.checkRestock());
+    stage10Timers.push(setInterval(restock, 15 * 60_000));
+    const segments = () => void withLock("client-segments", 600, () => container.clients.recomputeStale());
+    stage10Timers.push(setInterval(segments, 30 * 60_000));
+    setTimeout(segments, 90_000).unref();
+  }
+
   log.info("app.ready");
 
   // ── Graceful shutdown ──────────────────────────────────────
@@ -277,6 +301,7 @@ async function main() {
     if (marketingTimer) clearInterval(marketingTimer);
     for (const t of threadsTimers) clearInterval(t);
     if (warehouseTimer) clearInterval(warehouseTimer);
+    for (const t of stage10Timers) clearInterval(t);
     await supervisor.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));

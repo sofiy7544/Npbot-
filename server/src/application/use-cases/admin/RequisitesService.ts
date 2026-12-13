@@ -1,0 +1,60 @@
+/**
+ * Етап 10: «Реквізити ФОП» — багаторядковий текст, який бот надсилає клієнту для оплати.
+ *
+ *  - задає ЛИШЕ власник у CRM → Налаштування → «Реквізити ФОП»;
+ *  - зберігається зашифрованим (SecretBox, AES-256-GCM — як ключі інтеграцій) у таблиці Setting
+ *    (`secret.requisites` = { box, keyId }); у репозиторії й у промпті ІІ їх немає;
+ *  - бот надсилає текст без змін (сервер, а не ІІ); порожньо — бот каже, що реквізити надішле менеджер,
+ *    і передає діалог менеджеру.
+ */
+import type { PrismaClient } from "@prisma/client";
+import type { SecretBox } from "../../../infrastructure/security/SecretBox.js";
+import { makeLogger } from "../../../shared/logger.js";
+
+const log = makeLogger("requisites");
+const KEY = "secret.requisites";
+export const REQUISITES_MAX = 2000;
+
+export class RequisitesService {
+  private cache: { at: number; value: string } | null = null;
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly box: SecretBox,
+  ) {}
+
+  /** Текст реквізитів або "" (не задано / не вдалося розшифрувати — змінився SECRETS_KEY). */
+  async get(): Promise<string> {
+    if (this.cache && Date.now() - this.cache.at < 10_000) return this.cache.value;
+    const row = await this.prisma.setting.findUnique({ where: { key: KEY } }).catch(() => null);
+    let value = "";
+    const v = row?.value as { box?: unknown } | null | undefined;
+    if (v && typeof v.box === "string" && v.box) {
+      try {
+        value = this.box.decrypt(v.box);
+      } catch (e) {
+        log.warn({ err: String(e) }, "requisites.decrypt_failed");
+      }
+    }
+    this.cache = { at: Date.now(), value };
+    return value;
+  }
+
+  /** Для CRM: чи задано, коли й ким змінено (сам текст — лише власнику, окремим запитом). */
+  async describe(): Promise<{ set: boolean; updatedAt: Date | null; updatedBy: string | null; lines: number; unreadable: boolean }> {
+    const row = await this.prisma.setting.findUnique({ where: { key: KEY } }).catch(() => null);
+    const text = await this.get();
+    const hasBox = Boolean((row?.value as { box?: unknown } | null)?.box);
+    return { set: Boolean(text), updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null, lines: text ? text.split("\n").length : 0, unreadable: hasBox && !text };
+  }
+
+  async set(text: string, actor: string): Promise<void> {
+    const clean = text.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim().slice(0, REQUISITES_MAX);
+    const value = clean ? { box: this.box.encrypt(clean), keyId: this.box.keyId } : { box: "", keyId: this.box.keyId };
+    await this.prisma.setting.upsert({ where: { key: KEY }, create: { key: KEY, value, updatedBy: actor }, update: { value, updatedBy: actor } });
+    await this.prisma.auditLog
+      .create({ data: { action: clean ? "requisites.set" : "requisites.clear", entityType: "Setting", after: { by: actor, lines: clean ? clean.split("\n").length : 0 } } })
+      .catch(() => undefined);
+    this.cache = null;
+  }
+}

@@ -31,16 +31,21 @@ const LINKS = {
   tel: "tel:+" + BRAND.phone.replace(/\D/g, ""),
 };
 
-/* Правила — копія server/src/domain/shop-rules.ts. Змінили там — змініть тут. */
+/* Правила — ті самі, що магазин пише в Instagram (server/src/domain/shop-rules.ts). Змінили там — змініть тут.
+   Доставку покупець оплачує Новій Пошті за її тарифами (у суму замовлення не входить);
+   накладений платіж — з передоплатою 200 грн на рахунок ФОП, НП бере за наложку 20 грн + 2%;
+   повна оплата на рахунок ФОП — без комісії. Відправка з Одеси за 1–2 дні. */
 const RULES = {
-  FREE_SHIPPING_FROM: 5000,
-  COD_FEE: 20,
-  SHIPPING: { "np-branch": 80, "np-locker": 80, "np-courier": 120 },
+  PREPAY_MIN: 200,
+  NP_COD_FEE: "20 грн + 2%",
+  SHIP_FROM: "Одеси",
+  SHIP_DAYS: "1–2 дні",
+  SHIP_NOTE: "за тарифами Нової Пошти",
+  EXCHANGE: "Обмін протягом 14 днів, якщо товар не був у використанні (з доплатою різниці, якщо обираєте дорожчий). Брак чи пошкодження — обмін.",
 };
-function shippingCost(method, goods) {
-  return goods >= RULES.FREE_SHIPPING_FROM ? 0 : (RULES.SHIPPING[method] ?? RULES.SHIPPING["np-branch"]);
-}
-function codFee(payment) { return payment === "cod" ? RULES.COD_FEE : 0; }
+function shippingCost() { return 0; }
+function codFee() { return 0; }
+const TERMS_SHORT = "Накладений платіж з передоплатою " + RULES.PREPAY_MIN + " грн або повна оплата на рахунок ФОП · відправка з " + RULES.SHIP_FROM + " " + RULES.SHIP_DAYS;
 
 /* ── Кольори ─────────────────────────────────────────────── */
 const COLORS = {
@@ -404,10 +409,10 @@ function faqItems(extra) {
   const items = [
     ["Це оригінальний Stanley?", "<p>Так, ми продаємо оригінальну продукцію Stanley. " + esc(BRAND.name) + " — незалежний магазин, не офіційний представник бренду. Найпростіше переконатися самому: оберіть накладений платіж і огляньте термокухоль на відділенні до оплати.</p>"],
     ["Як відрізнити оригінал від підробки?", "<p>Подивіться на якість нанесення логотипа й написів, маркування на дні, рівність покриття без патьоків і те, як щільно сідає кришка. Сумніваєтесь — надішліть нам фото в <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>, підкажемо. А на відділенні можна оглянути посилку перед оплатою.</p>"],
-    ["Чи можна оглянути посилку перед оплатою?", "<p>Так. При оплаті накладеним платежем ви оглядаєте товар на відділенні Нової Пошти й платите, лише якщо все гаразд. Якщо ні — відмовтеся від посилки на місці, і вона повернеться до нас.</p>"],
-    ["Скільки коштує доставка і коли я отримаю замовлення?", "<p>Відділення або поштомат Нової Пошти — " + fmt(RULES.SHIPPING["np-branch"]) + ", кур'єр — " + fmt(RULES.SHIPPING["np-courier"]) + ". Від " + fmt(RULES.FREE_SHIPPING_FROM) + " доставка безкоштовна, кур'єром теж. Відправляємо за 1–2 дні після підтвердження, зазвичай посилка в дорозі ще 1–2 дні — разом приблизно 1–3 дні.</p>"],
-    ["Як оплатити?", "<p>Накладеним платежем при отриманні (+" + fmt(RULES.COD_FEE) + " комісія) або передоплатою на картку — реквізити надішле менеджер після підтвердження. Комісію ви бачите в сумі ще до підтвердження замовлення.</p>"],
-    ["Як повернути товар?", "<p>Протягом 14 днів після отримання, якщо товар не був у використанні й збережена упаковка. Напишіть нам — підкажемо, куди відправити. Деталі — на сторінці <a href=\"#returns\">Повернення</a>.</p>"],
+    ["Як оплатити?", "<p>Два варіанти: <b>накладений платіж із передоплатою " + RULES.PREPAY_MIN + " грн</b> на рахунок ФОП (решту сплачуєте на пошті при отриманні; Нова Пошта бере за наложку " + RULES.NP_COD_FEE + ") або <b>повна оплата на рахунок ФОП</b> — без комісії. Реквізити надішле менеджер або наш бот після підтвердження замовлення.</p>"],
+    ["Скільки коштує доставка і коли я отримаю замовлення?", "<p>Доставку оплачує покупець " + RULES.SHIP_NOTE + " — у суму замовлення вона не входить. Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " після підтвердження, зазвичай посилка в дорозі ще 1–2 дні.</p>"],
+    ["Чому потрібна передоплата?", "<p>Передоплата " + RULES.PREPAY_MIN + " грн підтверджує замовлення й покриває доставку, якщо посилку не заберуть. Решту суми ви сплачуєте на пошті при отриманні.</p>"],
+    ["Як обміняти товар?", "<p>" + RULES.EXCHANGE + " Напишіть нам — підкажемо, що робити. Деталі — на сторінці <a href=\"#returns\">Обмін і повернення</a>.</p>"],
     ["Як доглядати за термокухлем?", "<p>Перед першим використанням промийте теплою водою з м'яким засобом. Кришку й трубочку мийте окремо, не використовуйте абразиви. Правила миття для конкретної моделі дивіться в інструкції виробника на упаковці.</p>"],
   ];
   return '<div class="faq">' + (extra || []).concat(items).map(([q, a]) => "<details><summary>" + esc(q) + '</summary><div class="faq__a">' + a + "</div></details>").join("") + "</div>";
@@ -450,19 +455,97 @@ function viewHome() {
     '<section class="sec" aria-labelledby="allTitle"><div class="wrap"><div class="sec__head"><h2 id="allTitle">Каталог</h2><a href="#shop">Відкрити каталог</a></div>' + gridHtml(list) + "</div></section>" +
     '<section class="sec sec--sand" aria-labelledby="howTitle"><div class="wrap"><h2 id="howTitle">Як ми працюємо</h2>' +
     '<ol class="steps"><li><h3>Оформлюєте за хвилину</h3><p>Без реєстрації: телефон, ім\'я та відділення Нової Пошти. Або просто напишіть нам у Telegram.</p></li>' +
-    "<li><h3>Відправляємо за 1–2 дні</h3><p>Менеджер підтверджує замовлення, номер ТТН приходить у SMS від Нової Пошти.</p></li>" +
-    "<li><h3>Оглядаєте й оплачуєте</h3><p>На відділенні перевіряєте термокухоль і платите, лише якщо все гаразд. 14 днів на повернення.</p></li></ol>" +
-    '<ul class="costs" aria-label="Вартість"><li><b>' + fmt(RULES.SHIPPING["np-branch"]) + "</b>відділення або поштомат</li><li><b>" + fmt(RULES.SHIPPING["np-courier"]) + "</b>кур'єр Нової Пошти</li>" +
-    "<li><b>0 ₴</b>доставка від " + fmt(RULES.FREE_SHIPPING_FROM) + "</li><li><b>+" + fmt(RULES.COD_FEE) + "</b>накладений платіж</li></ul></div></section>" +
+    "<li><h3>Передоплата або повна оплата</h3><p>Менеджер чи бот надсилає реквізити ФОП: " + RULES.PREPAY_MIN + " грн передоплати для накладеного платежу або вся сума.</p></li>" +
+    "<li><h3>Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + "</h3><p>Новою Поштою по всій Україні. Номер ТТН надішлемо в месенджер.</p></li></ol>" +
+    '<ul class="costs" aria-label="Умови"><li><b>' + RULES.PREPAY_MIN + " ₴</b>передоплата для накладеного платежу</li><li><b>0 ₴</b>комісії при повній оплаті</li>" +
+    "<li><b>" + RULES.NP_COD_FEE + "</b>комісія НП за наложку</li><li><b>НП</b>доставка за тарифами перевізника</li></ul></div></section>" +
     '<section class="sec" aria-labelledby="igTitle"><div class="wrap"><div class="sec__head"><div><h2 id="igTitle">З нашого Instagram</h2><p class="muted">Справжні фото товару з нашої сторінки @' + esc(BRAND.instagram) + "</p></div>" +
     '<a href="' + LINKS.ig + '" target="_blank" rel="noopener">Відкрити Instagram</a></div><div class="ig">' +
     IG_PHOTOS.map(([f, alt]) => '<img src="img/gallery/' + f + '.webp" width="724" height="1086" loading="lazy" decoding="async" alt="' + esc(alt) + ' — фото з нашого Instagram">').join("") + "</div></div></section>" +
+    realPhotosSection() +
     /* Місце для СПРАВЖНІХ відгуків (з дозволу покупців). Приховано, доки власник їх не додасть:
        заповніть .reviews__list і приберіть атрибут hidden. Не вигадувати відгуки й оцінки. */
     '<section class="sec" id="reviews" data-reviews-slot hidden aria-labelledby="revTitle"><div class="wrap"><h2 id="revTitle">Відгуки покупців</h2><div class="reviews__list"></div></div></section>' +
     '<section class="sec" aria-labelledby="faqTitle"><div class="wrap"><h2 id="faqTitle">Питання й відповіді</h2>' + faqItems() + "</div></section>" +
     '<section class="sec"><div class="wrap">' + contactBlock() + "</div></section>";
 }
+
+/* ── «Реальні фото від StanSmay»: медіатека CRM (позначка «сайт») ──
+   GET {STANLEY_API_BASE}/api/public/media?tag=site → { items: [{ url, thumb, width, height, thumbWidth, thumbHeight, alt }] }.
+   Блок прихований, доки фото немає (порожньо / сервер недоступний). Розміри задані атрибутами — без зсуву макета. */
+const API_BASE = String(window.STANLEY_API_BASE || "").replace(/\/+$/, "");
+let realPhotos = null; // null — ще не завантажували; [] — порожньо
+let realPhotosLoading = false;
+function realPhotosHtml(items) {
+  return items.slice(0, 12).map(m => {
+    const w = m.thumbWidth || 400, h = m.thumbHeight || 400;
+    return '<a href="' + esc(API_BASE + m.url) + '" target="_blank" rel="noopener"><img src="' + esc(API_BASE + (m.thumb || m.url)) + '" width="' + w + '" height="' + h +
+      '" loading="lazy" decoding="async" alt="' + esc(m.alt || "Фото товару від StanSmay") + '"></a>';
+  }).join("");
+}
+function realPhotosSection() {
+  const has = Array.isArray(realPhotos) && realPhotos.length > 0;
+  return '<section class="sec" id="realPhotos" aria-labelledby="rpTitle"' + (has ? "" : " hidden") + '><div class="wrap"><div class="sec__head"><div><h2 id="rpTitle">Реальні фото від StanSmay</h2>' +
+    '<p class="muted">Знімаємо самі — так товар виглядає насправді</p></div></div><div class="rp" data-rp>' + (has ? realPhotosHtml(realPhotos) : "") + "</div></div></section>";
+}
+function loadRealPhotos() {
+  const sec = $("#realPhotos");
+  if (!sec) return;
+  if (realPhotos !== null) {
+    if (realPhotos.length && sec.hidden) { $("[data-rp]", sec).innerHTML = realPhotosHtml(realPhotos); sec.hidden = false; }
+    return;
+  }
+  if (!API_BASE || realPhotosLoading || typeof fetch !== "function") return;
+  realPhotosLoading = true;
+  fetch(API_BASE + "/api/public/media?tag=site", { headers: { Accept: "application/json" } })
+    .then(r => r.ok ? r.json() : { items: [] })
+    .then(d => { realPhotos = d && Array.isArray(d.items) ? d.items.filter(m => m && m.url) : []; })
+    .catch(() => { realPhotos = []; })
+    .then(() => {
+      realPhotosLoading = false;
+      const s2 = $("#realPhotos");
+      if (s2 && realPhotos.length) { $("[data-rp]", s2).innerHTML = realPhotosHtml(realPhotos); s2.hidden = false; }
+    });
+}
+
+/* ── «Повідомити, коли з'явиться» (лист очікування) ──
+   POST {STANLEY_API_BASE}/api/public/waitlist { sku, phone, name?, website } — менеджер побачить у CRM;
+   або Telegram-бот: t.me/<бот>?start=wl_<артикул> — бот сам напише один раз, коли товар з'явиться. */
+function crmSku(id, color) {
+  const m = window.STANLEY_CATALOG_MAP;
+  return (m && typeof m.sku === "function" && m.sku(id, color)) || id;
+}
+function waitlistHtml(p, c) {
+  const sku = crmSku(p.id, c);
+  const bot = "https://t.me/" + BRAND.telegram + "?start=" + encodeURIComponent("wl_" + sku).slice(0, 64);
+  return '<form class="wl" id="wlForm" data-sku="' + esc(sku) + '" novalidate><p class="wl__t">Повідомимо, коли з\'явиться</p>' +
+    '<a class="btn btn--primary btn--block" href="' + esc(bot) + '" target="_blank" rel="noopener">Повідомити в Telegram</a>' +
+    '<p class="wl__or">або залиште телефон — менеджер напише:</p>' +
+    '<div class="wl__row"><label class="sr-only" for="wl-phone">Телефон</label><input class="input" id="wl-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380 67 123 45 67" required>' +
+    '<button type="submit" class="btn btn--ghost">Повідомити</button></div>' +
+    '<div class="sr-only" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>' +
+    '<p class="wl__msg" role="status" aria-live="polite"></p></form>';
+}
+document.addEventListener("submit", e => {
+  const f = e.target;
+  if (!f || f.id !== "wlForm") return;
+  e.preventDefault();
+  const msg = $(".wl__msg", f), btn = $("button[type=submit]", f);
+  const digits = String(f.phone.value || "").replace(/\D/g, "");
+  if (digits.length < 9) { msg.textContent = "Вкажіть номер телефону повністю"; return; }
+  if (!API_BASE) { msg.innerHTML = 'Напишіть нам у <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> — повідомимо.'; return; }
+  btn.disabled = true;
+  msg.textContent = "Надсилаємо…";
+  fetch(API_BASE + "/api/public/waitlist", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sku: f.dataset.sku, phone: f.phone.value.trim(), website: f.website.value || "" }),
+  }).then(r => r.json().catch(() => ({})).then(d => ({ ok: r.ok && d.ok !== false, d })))
+    .then(({ ok, d }) => {
+      msg.textContent = ok ? "Дякуємо! Повідомимо, щойно товар з'явиться." : (d && d.error) || "Не вдалося надіслати. Спробуйте ще раз або напишіть нам.";
+      if (!ok) btn.disabled = false;
+    })
+    .catch(() => { msg.textContent = "Не вдалося надіслати. Перевірте інтернет або напишіть нам у Telegram."; btn.disabled = false; });
+});
 
 /* ── Каталог ─────────────────────────────────────────────── */
 function viewShop(params) {
@@ -505,11 +588,10 @@ function viewProduct(params) {
   const x = priceFor(p.id, c);
   const facts = p.cat === "tumbler" ? (p._facts || []) : (p.features || []);
   const desc = p.cat === "tumbler" ? (p._desc || p.lead) : p.lead;
-  const ship = shippingCost("np-branch", x ? x.price : 0);
   const accs = (p.accessories || []).map(byId).filter(a => visible(a));
   const catLabel = p.cat === "acc" ? "Аксесуари" : "Термокухлі";
   const productFaq = [
-    ["Що буде, якщо колір на фото відрізняється?", "<p>Фото — товару, який ми продаємо, але відтінок на екрані може трохи відрізнятися. Огляньте посилку на відділенні: якщо колір не той, що ви чекали, можна відмовитися або повернути протягом 14 днів.</p>"],
+    ["Що буде, якщо колір на фото відрізняється?", "<p>Фото — товару, який ми продаємо, але відтінок на екрані може трохи відрізнятися. Якщо колір не той, що ви чекали, і товар не був у використанні — обміняємо протягом 14 днів. Перед відправкою можемо надіслати фото саме вашого кухля.</p>"],
   ];
   return '<div class="wrap">' +
     '<nav aria-label="Навігація"><p class="crumbs"><a href="#shop">Каталог</a> / <a href="#shop?cat=' + p.cat + '">' + catLabel + "</a> / " + esc(p.short) + "</p></nav>" +
@@ -532,14 +614,14 @@ function viewProduct(params) {
     (p.colors.length > 1 ? '<p class="opt-label" id="colorLbl">Колір: <span>' + esc(colorLabel(c)) + "</span></p>" + swatches(p, c) : '<p class="opt-label">Колір: <span>' + esc(colorLabel(c)) + "</span></p>") +
     '<div class="buy">' +
     (out
-      ? '<a class="btn btn--primary btn--block" id="addBtn" href="' + LINKS.tg + '" target="_blank" rel="noopener">Запитати про наявність у Telegram</a>'
+      ? waitlistHtml(p, c)
       : '<button type="button" class="btn btn--primary btn--block" id="addBtn" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '">' + ICON.bag + "Додати в кошик" + (x ? " · " + fmt(x.price) : "") + "</button>") +
     '<button type="button" class="fav" data-fav="' + esc(p.id) + '" aria-pressed="' + Favs.has(p.id) + '" aria-label="' + (Favs.has(p.id) ? "Прибрати з обраного" : "Додати в обране") + '">' + ICON.heart + "</button></div>" +
     '<p class="help-line">Є питання? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a></p>' +
     '<ul class="assure">' +
-    "<li>" + ICON.truck + "<span><b>Отримаєте ~ через 1–3 дні Новою Поштою.</b> Доставка на відділення — " + (ship ? fmt(ship) : "безкоштовно") + ", безкоштовно від " + fmt(RULES.FREE_SHIPPING_FROM) + ".</span></li>" +
-    "<li>" + ICON.eye + "<span><b>Оплата при отриманні.</b> Оглядаєте посилку на відділенні й платите, лише якщо все гаразд (+" + fmt(RULES.COD_FEE) + " комісія накладеного платежу).</span></li>" +
-    "<li>" + ICON.back + '<span><b>14 днів на повернення.</b> <a href="#returns">Умови повернення</a></span></li>' +
+    "<li>" + ICON.truck + "<span><b>Відправка з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " Новою Поштою.</b> Доставку оплачуєте " + RULES.SHIP_NOTE + ".</span></li>" +
+    "<li>" + ICON.eye + "<span><b>Наложка з передоплатою " + RULES.PREPAY_MIN + " грн або повна оплата на рахунок ФОП.</b> За накладений платіж НП бере " + RULES.NP_COD_FEE + "; при повній оплаті комісії немає.</span></li>" +
+    "<li>" + ICON.back + '<span><b>Обмін, якщо не у використанні; брак — обмін.</b> <a href="#returns">Умови обміну</a></span></li>' +
     "<li>" + ICON.shield + "<span>Оригінальна продукція Stanley.</span></li>" +
     "</ul>" +
     '<section class="pdp-sec" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Про товар</h2><p>' + esc(desc) + "</p>" +
@@ -572,16 +654,7 @@ function productLd(p, c) {
       itemCondition: "https://schema.org/NewCondition",
       availability: isOut(p.id, c) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       seller: { "@type": "Organization", name: BRAND.name },
-      shippingDetails: {
-        "@type": "OfferShippingDetails",
-        shippingRate: { "@type": "MonetaryAmount", value: String(shippingCost("np-branch", x.price)), currency: "UAH" },
-        shippingDestination: { "@type": "DefinedRegion", addressCountry: "UA" },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 2, unitCode: "DAY" },
-          transitTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 2, unitCode: "DAY" },
-        },
-      },
+      // Доставку оплачує покупець за тарифами НП — фіксованої вартості немає, тому shippingDetails не вказуємо.
       hasMerchantReturnPolicy: {
         "@type": "MerchantReturnPolicy", applicableCountry: "UA",
         returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow", merchantReturnDays: 14,
@@ -591,12 +664,8 @@ function productLd(p, c) {
 }
 
 /* ── Кошик ───────────────────────────────────────────────── */
-function shipProgress(goods) {
-  if (goods >= RULES.FREE_SHIPPING_FROM) return '<div class="ship-prog is-free">Доставка безкоштовна — і на відділення, і кур\'єром</div>';
-  const left = RULES.FREE_SHIPPING_FROM - goods;
-  const pct = Math.max(4, Math.min(100, Math.round(goods / RULES.FREE_SHIPPING_FROM * 100)));
-  return '<div class="ship-prog">Ще <b>' + fmt(left) + "</b> до безкоштовної доставки" +
-    '<div class="ship-prog__bar" role="progressbar" aria-label="До безкоштовної доставки" aria-valuemin="0" aria-valuemax="' + RULES.FREE_SHIPPING_FROM + '" aria-valuenow="' + Math.round(goods) + '"><i style="width:' + pct + '%"></i></div></div>';
+function shipProgress() {
+  return '<div class="ship-prog is-free">' + esc(TERMS_SHORT) + "</div>";
 }
 function linesHtml() {
   return Cart.items.map(i => {
@@ -619,11 +688,10 @@ function linesHtml() {
 }
 function cartSummary() {
   const goods = Cart.subtotal();
-  const ship = shippingCost("np-branch", goods);
   return '<dl class="sum"><div><dt>Товари</dt><dd>' + fmt(goods) + "</dd></div>" +
-    "<div><dt>Доставка на відділення</dt><dd>" + (ship ? fmt(ship) : "безкоштовно") + "</dd></div>" +
-    '<div class="sum__total"><dt>Разом</dt><dd>' + fmt(goods + ship) + "</dd></div></dl>" +
-    '<p class="note">Кур\'єр — ' + fmt(shippingCost("np-courier", goods)) + ". Накладений платіж +" + fmt(RULES.COD_FEE) + ". Точну суму побачите до підтвердження.</p>";
+    "<div><dt>Доставка</dt><dd>" + RULES.SHIP_NOTE + "</dd></div>" +
+    '<div class="sum__total"><dt>Разом за товари</dt><dd>' + fmt(goods) + "</dd></div></dl>" +
+    '<p class="note">Доставку оплачуєте Новій Пошті при отриманні. Накладений платіж — з передоплатою ' + RULES.PREPAY_MIN + " грн (комісія НП " + RULES.NP_COD_FEE + "), повна оплата на рахунок ФОП — без комісії.</p>";
 }
 function emptyCart() {
   return '<div class="empty"><h2>Кошик порожній</h2><p class="muted">Оберіть колір Quencher або подивіться весь каталог.</p><a class="btn btn--primary" href="#shop">До каталогу</a></div>';
@@ -673,7 +741,7 @@ const CO = (() => {
   // (server/src/presentation/http/site-order.ts → isCallbackOrder).
   const d = { mode: "order", phone: "", firstName: "", lastName: "", city: "", locker: "", shipping: "np-branch", payment: "cod", comment: "" };
   try { Object.assign(d, JSON.parse(sessionStorage.getItem(CO_KEY) || "{}")); } catch (e) {}
-  if (!RULES.SHIPPING[d.shipping]) d.shipping = "np-branch";
+  if (!["np-branch", "np-locker", "np-courier"].includes(d.shipping)) d.shipping = "np-branch";
   if (d.payment !== "card") d.payment = "cod";
   if (d.mode !== "callback") d.mode = "order";
   return d;
@@ -684,10 +752,10 @@ function isCallback() { return CO.mode === "callback"; }
 function coTotals() {
   const goods = Cart.subtotal();
   // «Передзвоніть мені»: доставку й комісію менеджер порахує після дзвінка.
-  if (isCallback()) return { goods, ship: 0, cod: 0, total: goods, callback: true };
-  const ship = shippingCost(CO.shipping, goods);
-  const cod = codFee(CO.payment);
-  return { goods, ship, cod, total: goods + ship + cod };
+  if (isCallback()) return { goods, ship: 0, cod: 0, total: goods, prepay: 0, callback: true };
+  // Доставка й комісія НП у суму не входять (сплачуються Новій Пошті при отриманні).
+  const prepay = CO.payment === "cod" ? Math.min(RULES.PREPAY_MIN, goods) : 0;
+  return { goods, ship: 0, cod: 0, total: goods, prepay };
 }
 function phoneDigits(v) {
   let d = String(v || "").replace(/\D/g, "");
@@ -747,10 +815,11 @@ function coSummaryHtml() {
     return '<li><img src="' + esc(imgFor(p, i.color)) + '" width="52" height="52" alt=""><span><b>' + esc(p.short) + "</b><br>" + esc(colorLabel(i.color)) + " × " + i.qty + "</span><b>" + fmt(Cart.linePrice(i) * i.qty) + "</b></li>";
   }).join("") + "</ul>" +
     '<dl class="sum"><div><dt>Товари</dt><dd>' + fmt(t.goods) + "</dd></div>" +
-    "<div><dt>Доставка</dt><dd>" + (t.callback ? (t.goods >= RULES.FREE_SHIPPING_FROM ? "безкоштовно" : "за тарифом, уточнить менеджер") : t.ship ? fmt(t.ship) : "безкоштовно") + "</dd></div>" +
-    (t.cod ? "<div><dt>Комісія накладеного платежу</dt><dd>" + fmt(t.cod) + "</dd></div>" : "") +
-    '<div class="sum__total"><dt>' + (t.callback ? "Товари разом" : "До сплати") + "</dt><dd>" + fmt(t.total) + "</dd></div></dl>" +
-    (t.goods < RULES.FREE_SHIPPING_FROM ? '<p class="note">Ще ' + fmt(RULES.FREE_SHIPPING_FROM - t.goods) + " — і доставка буде безкоштовною.</p>" : "");
+    "<div><dt>Доставка</dt><dd>" + RULES.SHIP_NOTE + "</dd></div>" +
+    '<div class="sum__total"><dt>' + (t.callback ? "Товари разом" : "Сума замовлення") + "</dt><dd>" + fmt(t.total) + "</dd></div>" +
+    (t.prepay ? "<div><dt>Передоплата на рахунок ФОП</dt><dd>" + fmt(t.prepay) + "</dd></div><div><dt>Решта — на пошті</dt><dd>" + fmt(t.total - t.prepay) + "</dd></div>" : "") +
+    "</dl>" +
+    '<p class="note">' + (t.prepay ? "За накладений платіж Нова Пошта бере " + RULES.NP_COD_FEE + ". " : "") + "Доставку оплачуєте Новій Пошті " + RULES.SHIP_NOTE + ".</p>";
 }
 function submitLabel(t) {
   return isCallback() ? "Передзвоніть мені" : 'Підтвердити замовлення · <span data-co-total>' + fmt(t.total) + "</span>";
@@ -759,9 +828,7 @@ function viewCheckout() {
   if (!Cart.count()) return '<div class="wrap">' + emptyCart() + "</div>";
   const t = coTotals();
   const [lLab, lPh, lAc] = lockerLabel();
-  const goods = t.goods;
-  const free = goods >= RULES.FREE_SHIPPING_FROM;
-  const shipP = m => free ? "0 ₴" : fmt(RULES.SHIPPING[m]);
+  const shipP = () => "тариф НП";
   return '<div class="wrap"><div class="co">' +
     '<aside class="co__aside"><details class="box co-sum"' + (window.innerWidth >= 960 ? " open" : "") + '><summary><span>Ваше замовлення · ' + Cart.count() + " шт.</span><span data-co-total-top>" + fmt(t.total) + "</span></summary>" +
     '<div data-co-summary>' + coSummaryHtml() + "</div></details></aside>" +
@@ -779,16 +846,16 @@ function viewCheckout() {
     '<div class="field" data-field="lastName" data-full-only' + (isCallback() ? " hidden" : "") + '><label for="f-last">Прізвище</label><input class="input" id="f-last" name="lastName" autocomplete="family-name" autocapitalize="words" value="' + esc(CO.lastName) + '" aria-describedby="f-last-e" required><div class="err" id="f-last-e" role="alert"></div></div></div>' +
     "</fieldset>" +
     '<div data-full-only' + (isCallback() ? " hidden" : "") + '><fieldset class="fs"><legend>Доставка Новою Поштою</legend><div class="opts" data-opts="ship">' +
-    optHtml("ship", "np-branch", "У відділення", "1–3 дні · огляд перед оплатою", shipP("np-branch")) +
-    optHtml("ship", "np-locker", "У поштомат", "1–3 дні · 24/7, без черг", shipP("np-locker")) +
-    optHtml("ship", "np-courier", "Кур'єром додому", "1–3 дні · до дверей", shipP("np-courier")) +
+    optHtml("ship", "np-branch", "У відділення", "Відправка з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS, shipP("np-branch")) +
+    optHtml("ship", "np-locker", "У поштомат", "24/7, без черг", shipP("np-locker")) +
+    optHtml("ship", "np-courier", "Кур'єром додому", "до дверей", shipP("np-courier")) +
     '</div><div style="height:12px"></div>' +
     '<div class="field" data-field="city"><label for="f-city">Місто або село</label><div><input class="input" id="f-city" name="city" autocomplete="address-level2" placeholder="Почніть вводити, напр. Київ" value="' + esc(CO.city) + '" aria-describedby="f-city-e" required></div><div class="err" id="f-city-e" role="alert"></div></div>' +
     '<div class="field" data-field="locker"><label for="f-locker" data-locker-label>' + lLab + '</label><div><input class="input" id="f-locker" name="locker" autocomplete="' + lAc + '" placeholder="' + esc(lPh) + '" value="' + esc(CO.locker) + '" aria-describedby="f-locker-e" required></div><div class="err" id="f-locker-e" role="alert"></div></div>' +
     "</fieldset>" +
     '<fieldset class="fs"><legend>Оплата</legend><div class="opts" data-opts="pay">' +
-    optHtml("pay", "cod", "При отриманні (накладений платіж)", "Оглядаєте посилку на відділенні й платите, якщо все гаразд", "+" + fmt(RULES.COD_FEE)) +
-    optHtml("pay", "card", "Передоплата на картку", "Реквізити надішле менеджер після підтвердження", "0 ₴") +
+    optHtml("pay", "cod", "Накладений платіж з передоплатою " + RULES.PREPAY_MIN + " грн", RULES.PREPAY_MIN + " грн — на рахунок ФОП, решту — на пошті (комісія НП " + RULES.NP_COD_FEE + ")", null) +
+    optHtml("pay", "card", "Повна оплата на рахунок ФОП", "Без комісії. Реквізити надішле менеджер або бот після підтвердження", null) +
     "</div></fieldset></div>" +
     '<div class="field" data-field="comment">' + (CO.comment ? "" : '<button type="button" class="link" data-show-comment aria-expanded="false" aria-controls="f-comment-wrap">+ Додати коментар до замовлення</button>') +
     '<div id="f-comment-wrap"' + (CO.comment ? "" : " hidden") + '><label for="f-comment">Коментар <small>(необов\'язково)</small></label><textarea class="input" id="f-comment" name="comment" rows="3" maxlength="1000">' + esc(CO.comment) + "</textarea></div></div>" +
@@ -804,8 +871,6 @@ function refreshCoTotals() {
   $$("[data-co-total]").forEach(e => { e.textContent = fmt(t.total); });
   $$("[data-co-total-top]").forEach(e => { e.textContent = fmt(t.total); });
   const s = $("[data-co-summary]"); if (s) s.innerHTML = coSummaryHtml();
-  const free = t.goods >= RULES.FREE_SHIPPING_FROM;
-  Object.keys(RULES.SHIPPING).forEach(m => { const e = $('[data-opt-price="' + m + '"]'); if (e) e.textContent = free ? "0 ₴" : fmt(RULES.SHIPPING[m]); });
 }
 function bindCheckout() {
   const form = $("#coForm");
@@ -942,19 +1007,19 @@ function viewConfirmation() {
       "<p>Заявку прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Товари на суму <b>" + fmt(o.subtotal) + "</b>.</p>" +
       '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +
       "<li>Менеджер зателефонує або напише на " + esc(o.contact && o.contact.phone) + " у робочий час.</li>" +
-      "<li>Уточнить місто, відділення Нової Пошти й спосіб оплати та назве підсумкову суму з доставкою.</li>" +
-      "<li>Після підтвердження відправимо замовлення — номер ТТН прийде в SMS.</li></ol></div>" +
+      "<li>Уточнить місто, відділення Нової Пошти й спосіб оплати та надішле реквізити ФОП для передоплати (" + RULES.PREPAY_MIN + " грн) або повної оплати.</li>" +
+      "<li>Після оплати відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li></ol></div>" +
       '<p style="margin-top:16px">Не хочете чекати? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a></p>" +
       '<a class="btn btn--ghost" href="#shop">Продовжити покупки</a></section></div>';
   }
   return '<div class="wrap"><section class="conf"><div class="conf__ok">' + ICON.check + "</div>" +
     "<h1>Дякуємо, " + esc(sh.firstName || "") + "!</h1>" +
-    "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". До сплати — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " при отриманні" : "") + ".</p>" +
+    "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + ", решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
     '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +
-    "<li>Менеджер підтвердить замовлення в месенджері або дзвінком на " + esc(o.contact && o.contact.phone) + ".</li>" +
-    (o.payment === "card" ? "<li>Надішле реквізити для оплати на картку.</li>" : "") +
-    "<li>Відправимо Новою Поштою за 1–2 дні — номер ТТН прийде в SMS.</li>" +
-    "<li>" + (o.payment === "cod" ? "На відділенні оглядаєте посилку й оплачуєте." : "Отримуєте посилку.") + "</li></ol>" +
+    "<li>Менеджер або наш бот напише на " + esc(o.contact && o.contact.phone) + " і надішле реквізити ФОП " + (o.payment === "cod" ? "для передоплати " + RULES.PREPAY_MIN + " грн" : "для повної оплати") + ".</li>" +
+    "<li>Після оплати надішліть чек у відповідь — менеджер перевірить його.</li>" +
+    "<li>Відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li>" +
+    "<li>" + (o.payment === "cod" ? "Решту суми сплачуєте на пошті при отриманні (комісія НП " + RULES.NP_COD_FEE + ")." : "Отримуєте посилку й оплачуєте лише доставку за тарифом НП.") + "</li></ol>" +
     '<p class="note">Доставка: ' + esc(sh.city || "") + (method ? ", " + method : "") + (sh.locker ? " — " + esc(sh.locker) : "") + ".</p></div>" +
     '<p style="margin-top:16px">Питання щодо замовлення: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a></p>" +
     '<a class="btn btn--ghost" href="#shop">Продовжити покупки</a></section></div>';
@@ -981,29 +1046,26 @@ function viewNotFound() {
   return '<div class="wrap"><div class="empty"><h1>Сторінку не знайдено</h1><p class="muted">Можливо, посилання застаріло.</p><a class="btn btn--primary" href="#shop">До каталогу</a></div></div>';
 }
 const DOCS = {
-  shipping: ["Доставка й оплата", "Доставка Новою Поштою по Україні та оплата при отриманні з оглядом посилки.", () =>
-    "<p>Доставляємо Новою Поштою по всій Україні. Відправляємо за 1–2 дні після підтвердження замовлення; зазвичай посилка в дорозі ще 1–2 дні.</p>" +
-    "<h2>Вартість доставки</h2><table><thead><tr><th>Спосіб</th><th>Вартість</th></tr></thead><tbody>" +
-    "<tr><td>Відділення Нової Пошти</td><td>" + fmt(RULES.SHIPPING["np-branch"]) + "</td></tr>" +
-    "<tr><td>Поштомат Нової Пошти</td><td>" + fmt(RULES.SHIPPING["np-locker"]) + "</td></tr>" +
-    "<tr><td>Кур'єр Нової Пошти</td><td>" + fmt(RULES.SHIPPING["np-courier"]) + "</td></tr>" +
-    "<tr><td>Замовлення від " + fmt(RULES.FREE_SHIPPING_FROM) + "</td><td>безкоштовно (і кур'єром теж)</td></tr></tbody></table>" +
-    "<h2>Оплата</h2><ul><li><b>При отриманні (накладений платіж)</b> — оглядаєте посилку на відділенні й оплачуєте. Комісія — " + fmt(RULES.COD_FEE) + ", вона одразу входить у суму замовлення.</li>" +
-    "<li><b>Передоплата на картку</b> — без комісії, реквізити надішле менеджер після підтвердження.</li></ul>" +
-    "<h2>Огляд посилки</h2><p>При накладеному платежі ви можете оглянути товар на відділенні до оплати. Якщо щось не так — відмовтеся від посилки, і вона повернеться до нас.</p>" +
-    "<h2>Відстеження</h2><p>Після відправки номер ТТН приходить у SMS від Нової Пошти. Статус — у застосунку або на сайті Нової Пошти.</p>"],
-  returns: ["Повернення", "14 днів на повернення товару належної якості.", () =>
-    "<p>Ви можете повернути товар протягом <b>14 днів</b> після отримання (Закон України «Про захист прав споживачів»).</p>" +
-    "<h2>Умови</h2><ul><li>Товар не був у використанні, збережено товарний вигляд і комплектність.</li><li>Збережено упаковку.</li><li>Доставку повернення оплачує покупець, крім випадків браку або нашої помилки.</li></ul>" +
-    "<h2>Як повернути</h2><ol><li>Напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a> або <a href=\"" + LINKS.viber + "\">Viber</a>: номер замовлення й причина.</li><li>Ми надішлемо дані для відправки Новою Поштою.</li><li>Повертаємо кошти після отримання й перевірки товару.</li></ol>" +
-    "<h2>Якщо товар з дефектом</h2><p>Зробіть фото або відео й надішліть нам — замінимо товар або повернемо гроші разом з вартістю доставки.</p>"],
+  shipping: ["Доставка й оплата", "Накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.", () =>
+    "<p>Відправляємо з " + RULES.SHIP_FROM + " Новою Поштою по всій Україні (і за кордон через НП) за " + RULES.SHIP_DAYS + " після оплати; зазвичай посилка в дорозі ще 1–2 дні.</p>" +
+    "<h2>Оплата</h2><ol><li><b>Накладений платіж із мінімальною передоплатою " + RULES.PREPAY_MIN + " грн</b> на рахунок ФОП. Решту суми сплачуєте на пошті при отриманні; Нова Пошта бере за накладений платіж комісію " + RULES.NP_COD_FEE + " від суми.</li>" +
+    "<li><b>Повна оплата на рахунок ФОП</b> — без комісії.</li></ol>" +
+    "<p>Реквізити ФОП надсилає менеджер або наш Telegram-бот після підтвердження замовлення. Після оплати надішліть, будь ласка, чек — менеджер перевірить його й підтвердить.</p>" +
+    "<h2>Вартість доставки</h2><p>Доставку оплачує покупець " + RULES.SHIP_NOTE + " — вона не входить у суму замовлення: відділення, поштомат або кур'єр НП.</p>" +
+    "<h2>Відстеження</h2><p>Після відправки надішлемо номер ТТН у месенджер. Статус — у застосунку або на сайті Нової Пошти.</p>"],
+  returns: ["Обмін і повернення", "Обмін, якщо товар не був у використанні; брак — обмін.", () =>
+    "<p>" + RULES.EXCHANGE + "</p>" +
+    "<h2>Умови обміну</h2><ul><li>Товар не був у використанні, збережено товарний вигляд, комплектність і упаковку.</li><li>Якщо обираєте дорожчу модель — доплачуєте різницю.</li><li>Доставку обміну оплачує покупець, крім випадків браку або нашої помилки.</li></ul>" +
+    "<h2>Як обміняти</h2><ol><li>Напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a> або <a href=\"" + LINKS.viber + "\">Viber</a>: номер замовлення й причина.</li><li>Ми надішлемо дані для відправки Новою Поштою.</li><li>Після отримання й перевірки відправимо інший товар.</li></ol>" +
+    "<h2>Брак або пошкодження</h2><p>Перед відправкою кожен товар перевіряємо. Якщо все ж є брак чи пошкодження — зробіть фото або відео й надішліть нам: обміняємо товар за наш рахунок.</p>" +
+    "<p class=\"note\">Ваші права за Законом України «Про захист прав споживачів» зберігаються.</p>"],
   contact: ["Контакти", "Зв'язатися з магазином StanSmay: Telegram, Instagram, Viber, телефон.", () =>
     "<ul><li>Telegram: <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">@" + esc(BRAND.telegram) + "</a></li>" +
     "<li>Instagram: <a href=\"" + LINKS.ig + "\" target=\"_blank\" rel=\"noopener\">@" + esc(BRAND.instagram) + "</a></li>" +
     "<li>Viber / телефон: <a href=\"" + LINKS.tel + "\">" + esc(BRAND.phone) + "</a></li></ul>" +
     "<h2>Опт / співпраця</h2><p>Оптові ціни, корпоративні подарунки — напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>: модель, кольори й кількість. <a href=\"b2b.html\">Детальніше про опт</a>.</p>" +
     contactBlock()],
-  faq: ["Питання й відповіді", "Оригінальність, огляд посилки, доставка, оплата й повернення.", () => faqItems()],
+  faq: ["Питання й відповіді", "Оригінальність, доставка, оплата й обмін.", () => faqItems()],
   privacy: ["Конфіденційність", "Які дані збирає магазин StanSmay і як їх використовує.", () =>
     "<h2>Які дані ми отримуємо</h2><ul><li>Ім'я, прізвище, телефон, місто та відділення / адресу — щоб оформити й доставити замовлення.</li><li>Коментар до замовлення, якщо ви його залишили.</li></ul>" +
     "<h2>Як використовуємо</h2><ul><li>Для підтвердження та доставки замовлення. Дані отримувача передаємо Новій Пошті для створення накладної.</li><li>Не продаємо й не передаємо дані для реклами.</li></ul>" +
@@ -1013,8 +1075,8 @@ const DOCS = {
   terms: ["Умови продажу", "Умови продажу в інтернет-магазині StanSmay.", () =>
     "<p>" + esc(BRAND.name) + " — незалежний магазин (ФОП, Україна), що продає оригінальну продукцію Stanley. Магазин не пов'язаний зі Stanley / PMI (Pacific Market International) і не є їхнім офіційним представником.</p>" +
     "<h2>Замовлення</h2><p>Замовлення вважається прийнятим після підтвердження менеджером. Ціни на сайті вказані в гривнях; ціна фіксується в момент підтвердження.</p>" +
-    "<h2>Оплата й доставка</h2><p>Накладений платіж (комісія " + fmt(RULES.COD_FEE) + ") або передоплата на картку. Доставка Новою Поштою: відділення / поштомат " + fmt(RULES.SHIPPING["np-branch"]) + ", кур'єр " + fmt(RULES.SHIPPING["np-courier"]) + ", від " + fmt(RULES.FREE_SHIPPING_FROM) + " — безкоштовно. Детальніше — <a href=\"#shipping\">Доставка й оплата</a>.</p>" +
-    "<h2>Повернення</h2><p>14 днів на повернення товару належної якості — див. <a href=\"#returns\">Повернення</a>.</p>"],
+    "<h2>Оплата й доставка</h2><p>Накладений платіж із передоплатою " + RULES.PREPAY_MIN + " грн на рахунок ФОП (комісія НП " + RULES.NP_COD_FEE + ") або повна оплата на рахунок ФОП без комісії. Доставку оплачує покупець " + RULES.SHIP_NOTE + "; відправка з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + ". Детальніше — <a href=\"#shipping\">Доставка й оплата</a>.</p>" +
+    "<h2>Обмін</h2><p>" + RULES.EXCHANGE + " Див. <a href=\"#returns\">Обмін і повернення</a>.</p>"],
 };
 function viewDoc(name) {
   const d = DOCS[name];
@@ -1034,14 +1096,14 @@ function render(opts) {
   switch (r.name) {
     case "home":
       html = viewHome();
-      title = "StanSmay — оригінальні термокухлі Stanley в Україні · оплата після огляду";
-      desc = "Оригінальні термокухлі Stanley Quencher 40oz, ProTour та аксесуари. Відправка Новою Поштою за 1–2 дні, оплата при отриманні з оглядом на відділенні, 14 днів на повернення.";
+      title = "StanSmay — оригінальні термокухлі Stanley в Україні · відправка з Одеси 1–2 дні";
+      desc = "Оригінальні термокухлі Stanley Quencher 40oz, ProTour та аксесуари. Накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.";
       break;
     case "shop": {
       const cat = r.params.get("cat");
       html = viewShop(r.params);
       title = (cat === "acc" ? "Аксесуари Stanley" : cat === "tumbler" ? "Термокухлі Stanley" : "Каталог: термокухлі Stanley та аксесуари") + TITLE_SUFFIX;
-      desc = "Оригінальні Stanley Quencher 40oz, ProTour 30oz і 20oz, аксесуари. Ціни й наявність — актуальні. Нова Пошта 1–2 дні, оплата при отриманні.";
+      desc = "Оригінальні Stanley Quencher 40oz, ProTour 30oz і 20oz, аксесуари. Ціни й наявність — актуальні. Відправка з Одеси Новою Поштою за 1–2 дні.";
       break;
     }
     case "product": {
@@ -1051,7 +1113,7 @@ function render(opts) {
         const c = pdpState.id === p.id ? pdpState.color : firstColor(p);
         const x = priceFor(p.id, c);
         title = p.name + (p.colors.length > 1 ? " · " + colorLabel(c) : "") + " — купити" + TITLE_SUFFIX;
-        desc = p.name + (x ? " за " + fmt(x.price) : "") + ". Оригінал Stanley. Нова Пошта 1–2 дні, оплата при отриманні з оглядом посилки, 14 днів на повернення.";
+        desc = p.name + (x ? " за " + fmt(x.price) : "") + ". Оригінал Stanley. Відправка з Одеси Новою Поштою за 1–2 дні, наложка з передоплатою 200 грн або повна оплата на рахунок ФОП.";
         if (stockReady() && visible(p)) ld = productLd(p, c);
       } else title = "Товар не знайдено" + TITLE_SUFFIX;
       break;
@@ -1085,6 +1147,7 @@ function afterRender(r) {
   setupSatc(r);
   if (r.name === "product") bindGallery();
   if (r.name === "checkout") bindCheckout();
+  if (r.name === "home") loadRealPhotos();
   updateHero();
 }
 function updateHero() {

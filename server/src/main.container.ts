@@ -81,6 +81,12 @@ import { ThreadsLinks } from "./application/use-cases/threads/ThreadsLinks.js";
 import { memoryPrompt } from "./application/use-cases/threads/memory.js";
 import { TelegramAdminNotifier } from "./infrastructure/telegram/TelegramAdminNotifier.js";
 import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
+import { RequisitesService } from "./application/use-cases/admin/RequisitesService.js";
+import { WaitlistService } from "./application/use-cases/waitlist/WaitlistService.js";
+import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
+import { ClientService } from "./application/use-cases/clients/ClientService.js";
+import { FollowUpService } from "./application/use-cases/conversations/FollowUpService.js";
+import { THANK_YOU } from "./domain/sales-playbook.js";
 
 const log = makeLogger("container");
 
@@ -212,9 +218,29 @@ export async function buildContainer() {
     path: config.CATALOG_PATH || undefined,
     db: () => products.catalogItems(),
   });
-  products = new ProductService(prisma, () => catalog.load());
-  catalogReload = () => catalog.load();
+  // ── Етап 10: лист очікування — після будь-якої зміни товарів / залишків перевіряємо, що з'явилось ──
+  const waitlist = new WaitlistService({
+    prisma,
+    // Лише особисті чати (id > 0) через Api зі сторожею режимів — у робочі групи не пише ніколи.
+    sendTelegram: async (chatId, text) => {
+      const api = tgApi();
+      if (!api) throw new Error("Telegram-бот не підключений");
+      if (chatId <= 0) throw new Error("Лише особисті чати");
+      await api.sendMessage(chatId, text, { link_preview_options: { is_disabled: true } });
+    },
+    siteUrl: () => config.SITE_URL,
+  });
+  const afterCatalogChange = async () => {
+    await catalog.load();
+    void waitlist.checkRestock().catch((e) => log.warn({ err: String(e) }, "waitlist.check_failed"));
+  };
+  products = new ProductService(prisma, afterCatalogChange);
+  catalogReload = afterCatalogChange;
   const settings = new SettingsService(prisma);
+  // Етап 10: «Реквізити ФОП» — лише з CRM (шифруються SecretBox), ніколи з коду чи промпту.
+  const requisites = new RequisitesService(prisma, secretBox);
+  const mediaLibrary = new MediaLibrary({ prisma, signKey: config.ADMIN_API_TOKEN || secretBox.keyId });
+  const clients = new ClientService(prisma);
   staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
   const dashboard = new DashboardService(prisma);
   const inventory = new InventoryService({
@@ -322,7 +348,39 @@ export async function buildContainer() {
     conversations: conversationService,
     notifier: liveNotifier,
     instructions: () => settings.get("ai.instructions"),
+    // Етап 10
+    requisites: () => requisites.get(),
+    admins: adminNotifier,
+    waitlist: { subscribe: (v) => waitlist.subscribeConversation(v) },
+    photos: (skus) => productPhotos(skus),
   });
+  /** Фото для send_photos: фото товару з сайту + до 2 фото з медіатеки з тегом-артикулом (лише схвалені). */
+  const productPhotos = async (skus: string[]): Promise<string[]> => {
+    const rows = await prisma.product.findMany({ where: { sku: { in: skus } }, select: { sku: true, imageUrl: true } });
+    const base = siteBase(config);
+    const out: string[] = [];
+    for (const sku of skus) {
+      const p = rows.find((r) => r.sku === sku);
+      if (p?.imageUrl) {
+        try {
+          out.push(/^https?:\/\//.test(p.imageUrl) ? p.imageUrl : new URL(p.imageUrl.replace(/^\/+/, ""), base || config.SITE_URL + "/").href);
+        } catch {
+          /* немає адреси сайту */
+        }
+      }
+    }
+    const pub = config.PUBLIC_URL.replace(/\/$/, "");
+    if (/^https:\/\//.test(pub)) {
+      const lib = await prisma.mediaItem.findMany({
+        where: { tags: { hasSome: skus.map((s) => s.toLowerCase()) }, OR: [{ site: true }, { autopilot: true }] },
+        select: { id: true },
+        orderBy: { id: "desc" },
+        take: 2,
+      });
+      for (const m of lib) out.push(`${pub}/media/lib/${m.id}.jpg`);
+    }
+    return out.filter((u) => /^https:\/\//.test(u)).slice(0, 6);
+  };
   const CH_NODE: Record<string, NodeId> = { INSTAGRAM: "instagram", FACEBOOK: "facebook", TELEGRAM: "tgbot", THREADS: "threads" };
   const handleIncomingRaw = new HandleIncomingMessageUseCase({
     conversations: conversationService,
@@ -332,6 +390,22 @@ export async function buildContainer() {
       channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
     aiEnabled: () => settings.get("ai.enabled"),
     notifyEveryMessage: () => settings.get("notify.everyMessage"),
+    // Етап 10: чек після реквізитів → «чек отримано — перевірити» (без автопідтвердження), адмінам в особисті.
+    orders: orderService,
+    admins: adminNotifier,
+  });
+  // Етап 10: менеджер підтвердив оплату → подяка клієнту в той самий діалог (шаблон магазину).
+  orderService.onPaymentConfirmed = async (order) => {
+    if (!order.conversationId) return;
+    const conv = await conversationService.getConversation(order.conversationId);
+    if (!conv || conv.channel === "THREADS" || conv.optOut) return;
+    await conversationService.sendToCustomer(conv, "ai", THANK_YOU, { thankYou: true, orderId: String(order.id) });
+  };
+  // Етап 10: одне нагадування через ~24 год (Telegram, 10:00–21:00, «стоп» — більше не пишемо).
+  const followUp = new FollowUpService({
+    prisma,
+    send: async (conv, author, text, meta) => ({ ok: (await conversationService.sendToCustomer(conv, author, text, meta)).ok }),
+    enabled: async () => (await settings.get("followup.enabled")) && (await settings.get("ai.enabled")),
   });
   // Подія «нове повідомлення» на вузлі каналу (Instagram / Facebook / Telegram) → сервер → база.
   const handleIncoming = Object.assign(Object.create(handleIncomingRaw) as HandleIncomingMessageUseCase, {
@@ -439,6 +513,8 @@ export async function buildContainer() {
     publicUrl: () => config.PUBLIC_URL,
     notifier: new TelegramContentNotifier(tgApi, () => telegramChats.content(), () => config.PUBLIC_URL),
     threads,
+    // Етап 10: справжні фото з медіатеки («для автопілота») замість намальованої картки.
+    library: mediaLibrary,
     onEvent: (type, data) => {
       const kind = String(data.kind ?? "") === "STORY" ? "сторіс" : "пост";
       if (type === "content.created") bus.emitEvent({ node: "autopilot", kind: type, text: `Нова чернетка: ${kind} #${data.id}`, path: ["autopilot", "api", "tggroups"] });
@@ -626,6 +702,12 @@ export async function buildContainer() {
     stock,
     inventory,
     analytics,
+    // етап 10
+    requisites,
+    waitlist,
+    mediaLibrary,
+    clients,
+    followUp,
   } as const;
 }
 

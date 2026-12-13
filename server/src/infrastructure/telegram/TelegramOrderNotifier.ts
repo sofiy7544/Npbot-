@@ -9,6 +9,7 @@ import type { Order } from "@prisma/client";
 import type { ConversationRef, OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
 import type { ChatTargets } from "../../application/use-cases/admin/TelegramChatService.js";
 import { makeLogger } from "../../shared/logger.js";
+import { orderTerms, paymentState } from "../../domain/shop-rules.js";
 
 const log = makeLogger("tg.notify");
 
@@ -65,6 +66,18 @@ export function renderNewOrder(o: OrderWithItems): string {
   if (callback && !o.items.length) lines.push("Товар — уточнити в розмові");
   else lines.push(`<b>Разом: ${uah(o.total)}</b>`);
   lines.push(`💳 ${esc(PAYMENT_LABEL[o.paymentType] ?? o.paymentType)}${o.paymentMethod ? ` (${esc(o.paymentMethod)})` : ""}`);
+  // Етап 10: умови як в Instagram — передоплата 200 грн для наложки, доставка за тарифами НП.
+  const prepay = (o as { prepayRequired?: number }).prepayRequired ?? 0;
+  if (prepay > 0 || o.paymentType !== "COD") {
+    const money = { ...o, prepayRequired: prepay, receiptAt: (o as { receiptAt?: Date | null }).receiptAt ?? null };
+    const st = paymentState(money);
+    lines.push(`⏳ <b>${esc(st.label)}</b>`);
+    if (o.paymentType === "COD") {
+      const t = orderTerms(money);
+      lines.push(`На пошті: ${uah(t.cod)} + комісія НП ≈ ${uah(t.npFee)} (20 грн + 2%)`);
+    }
+    if (!o.shippingCost) lines.push("🚚 Доставка — за тарифами НП (оплачує покупець)");
+  }
   lines.push("");
   lines.push(`👤 ${esc(o.lastName)} ${esc(o.firstName)}`);
   lines.push(`📞 ${esc(o.phone)}`);

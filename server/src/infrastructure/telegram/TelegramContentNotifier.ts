@@ -37,7 +37,7 @@ export class TelegramContentNotifier implements ContentApprovalNotifier {
     private readonly publicUrl: () => string,
   ) {}
 
-  async requestApproval(post: ContentPost, imagePath: string): Promise<ApprovalRef[]> {
+  async requestApproval(post: ContentPost, imagePath: string | null): Promise<ApprovalRef[]> {
     const api = this.api();
     if (!api) return [];
     const base = this.publicUrl().replace(/\/$/, "");
@@ -45,10 +45,10 @@ export class TelegramContentNotifier implements ContentApprovalNotifier {
     const refs: ApprovalRef[] = [];
     for (const chatId of await this.chats()) {
       try {
-        const m = await api.sendPhoto(chatId, new InputFile(imagePath), {
-          caption: approvalCaption(post),
-          reply_markup: approvalKeyboard(post.id, crmUrl),
-        });
+        // Етап 10: пост Threads без фото — звичайне повідомлення з тими самими кнопками.
+        const m = imagePath
+          ? await api.sendPhoto(chatId, new InputFile(imagePath), { caption: approvalCaption(post), reply_markup: approvalKeyboard(post.id, crmUrl) })
+          : await api.sendMessage(chatId, approvalCaption(post), { reply_markup: approvalKeyboard(post.id, crmUrl), link_preview_options: { is_disabled: true } });
         refs.push({ chatId, messageId: m.message_id });
       } catch (e) {
         log.warn({ chatId, err: String(e) }, "tg.content_send_failed");
@@ -61,8 +61,10 @@ export class TelegramContentNotifier implements ContentApprovalNotifier {
     const api = this.api();
     if (!api) return;
     for (const r of refs) {
-      await api
-        .editMessageCaption(r.chatId, r.messageId, { caption: `${note}\n\n${approvalCaption(post)}`.slice(0, 1024) })
+      const text = `${note}\n\n${approvalCaption(post)}`;
+      await (post.imageFile
+        ? api.editMessageCaption(r.chatId, r.messageId, { caption: text.slice(0, 1024) })
+        : api.editMessageText(r.chatId, r.messageId, text.slice(0, 4096)))
         .catch((e) => log.debug({ err: String(e) }, "tg.content_edit_failed"));
     }
   }

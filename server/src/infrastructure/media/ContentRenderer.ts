@@ -1,6 +1,8 @@
 /**
  * Картинки для сторіс (1080×1920) і постів (1080×1350): фото товару на фірмовому тлі,
- * заголовок, ціна (і закреслена стара), «Нова Пошта · накладений платіж».
+ * заголовок, ціна (закреслена стара — лише підтверджена власником), «Нова Пошта · відправка 1–2 дні».
+ * Підпис унизу — під канал (cardFooter з domain/product-specs.ts): Instagram/Facebook — «Пишіть в Direct →»,
+ * Threads — «stanleybrand.com.ua · @StanSmayBot».
  *
  * Текст малюється через SVG (librsvg у sharp) шрифтом DejaVu Sans — у Docker-образі він
  * ставиться пакетом font-dejavu (див. Dockerfile), підтримує кирилицю.
@@ -19,8 +21,11 @@ export type CardInput = {
   headline: string;
   subline: string;
   price: number;
+  /** Лише підтверджена власником (shownOldPrice), інакше null. */
   oldPrice: number | null;
   photo: Buffer | null;
+  /** Заклик унизу картки; за замовчуванням — «Пишіть в Direct →». */
+  footer?: string;
 };
 
 export const CARD_SIZE = { STORY: { w: 1080, h: 1920 }, POST: { w: 1080, h: 1350 } } as const;
@@ -103,6 +108,7 @@ export async function renderCard(input: CardInput): Promise<Buffer> {
   }
 
   const footY = h - (story ? 110 : 60);
+  const footer = input.footer || "Пишіть в Direct →";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.bg2}"/><stop offset="1" stop-color="${C.bg1}"/></linearGradient>
@@ -115,12 +121,12 @@ export async function renderCard(input: CardInput): Promise<Buffer> {
   <rect x="${photoBox.x}" y="${photoBox.y}" width="${photoBox.w}" height="${photoBox.h}" rx="48" fill="url(#glow)"/>
   ${lines.join("\n  ")}
   ${story
-    ? `<text x="${w / 2}" y="${footY - 120}" text-anchor="middle" font-family="${FONT}" font-size="34" fill="${C.cream}">Нова Пошта · накладений платіж</text>
+    ? `<text x="${w / 2}" y="${footY - 120}" text-anchor="middle" font-family="${FONT}" font-size="34" fill="${C.cream}">Нова Пошта · відправка 1–2 дні</text>
   <rect x="${w / 2 - 300}" y="${footY - 70}" width="600" height="100" rx="50" fill="${C.accent}"/>
-  <text x="${w / 2}" y="${footY - 6}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="40" fill="${C.bg1}">Пишіть в Direct →</text>`
+  <text x="${w / 2}" y="${footY - 6}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="40" fill="${C.bg1}">${xml(footer)}</text>`
     : `<rect x="${pad}" y="${footY - 44}" width="${w - pad * 2}" height="2" fill="#2f3d33"/>
-  <text x="${pad}" y="${footY}" font-family="${FONT}" font-size="28" fill="${C.cream}">Нова Пошта · накладений платіж</text>
-  <text x="${w - pad}" y="${footY}" text-anchor="end" font-family="${FONT}" font-weight="700" font-size="28" fill="${C.accent}">Пишіть в Direct →</text>`}
+  <text x="${pad}" y="${footY}" font-family="${FONT}" font-size="${footer.length > 24 ? 24 : 28}" fill="${C.cream}">${footer.length > 24 ? "Нова Пошта · 1–2 дні" : "Нова Пошта · відправка 1–2 дні"}</text>
+  <text x="${w - pad}" y="${footY}" text-anchor="end" font-family="${FONT}" font-weight="700" font-size="${footer.length > 24 ? 24 : 28}" fill="${C.accent}">${xml(footer)}</text>`}
 </svg>`;
 
   const layers: sharp.OverlayOptions[] = [];
@@ -141,6 +147,15 @@ export async function renderCard(input: CardInput): Promise<Buffer> {
     }
   }
   return sharp(Buffer.from(svg)).composite(layers).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+}
+
+/**
+ * Етап 10: справжнє фото з медіатеки як картинка публікації — без тексту поверх (нічого не стверджуємо),
+ * лише обрізка під формат (сторіс 9:16, пост 4:5).
+ */
+export async function photoCard(kind: "STORY" | "POST", photo: Buffer): Promise<Buffer> {
+  const { w, h } = CARD_SIZE[kind];
+  return sharp(photo).rotate().resize(w, h, { fit: "cover", position: "attention" }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
 }
 
 // ── Файли картинок ──────────────────────────────────────────

@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { DeliveryType, OrderSource, PaymentType } from "@prisma/client";
 import type { OrderInput } from "../../application/use-cases/orders/OrderService.js";
+import { codFee, shippingCost } from "../../domain/shop-rules.js";
 
 const money = z.coerce.number().min(0).max(10_000_000);
 const str = (max: number) => z.string().trim().max(max);
@@ -244,10 +245,13 @@ export function siteOrderToInput(body: OrderBody): OrderInput {
       unitPrice: Math.round(it.price ?? 0),
     })),
     discount: o.discount,
-    shippingCost: o.shippingCost,
-    codFee: o.codFee,
+    // Етап 10 (умови як в Instagram): доставка — за тарифами НП, комісію наложки бере НП з отримувача;
+    // у суму замовлення вони не входять. Старі версії сайту ще шлють 80 / 20 — не беремо їх у суму,
+    // а для перевірки розбіжності віднімаємо від їхнього «Разом».
+    shippingCost: shippingCost(deliveryType, 0),
+    codFee: codFee(paymentType),
     declaredSubtotal: o.subtotal ?? null,
-    declaredTotal: o.total ?? null,
+    declaredTotal: o.total == null ? null : Math.max(0, o.total - (o.shippingCost ?? 0) - (o.codFee ?? 0)),
     comment: o.comment ?? null,
     lang: o.lang ?? null,
     raw: body,

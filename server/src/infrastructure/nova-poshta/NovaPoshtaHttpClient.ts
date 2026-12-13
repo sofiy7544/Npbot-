@@ -79,10 +79,29 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     this.limiter = new RateLimiter(cfg.NP_API_RATE_LIMIT_PER_SEC * 2, cfg.NP_API_RATE_LIMIT_PER_SEC);
   }
 
+  /**
+   * Етап 10: довідники (міста, відділення) — НІКОЛИ не тестові в продакшені. Без ключа НП
+   * Address.getCities / getWarehouses працюють і з порожнім apiKey (перевірено на api.novaposhta.ua) —
+   * тоді питаємо справжню НП без ключа (кеш у Redis). Тестові дані — лише поза продакшеном.
+   */
+  private lookupsMock(): boolean {
+    return this.cfg.NODE_ENV !== "production" && isMockMode();
+  }
+
+  /** Ключ для запитів-довідників: справжній, або порожній (безключовий режим НП) у продакшені без ключа. */
+  private lookupKey(): string {
+    return isMockMode() ? "" : this.cfg.NP_API_KEY;
+  }
+
+  /** Довідники — кеш 12 год у безключовому режимі (НП може обмежувати такі запити), інакше як налаштовано. */
+  private lookupTtl(): number {
+    return isMockMode() ? Math.min(this.cfg.REDIS_CACHE_NP_TTL_S, 12 * 3600) : this.cfg.REDIS_CACHE_NP_TTL_S;
+  }
+
   // ── Public API ──────────────────────────────────────────────
 
   async findCity(query: string): Promise<Result<NpCity | null>> {
-    if (isMockMode()) {
+    if (this.lookupsMock()) {
       const m = await mockFindCity(query);
       return ok(m ? this.mapMockCity(m) : null);
     }
@@ -95,6 +114,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       "Address",
       "getCities",
       { FindByString: query, Limit: "5" },
+      this.lookupKey(),
     );
     if (!r.ok) return err(r.error);
 
@@ -104,14 +124,14 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       ? { ref: chosen.Ref, description: chosen.Description, descriptionRu: chosen.DescriptionRu, area: chosen.AreaDescription ?? "", areaRef: chosen.Area }
       : null;
 
-    await this.cache.set(cacheKey, "findCity", { query }, result, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+    await this.cache.set(cacheKey, "findCity", { query }, result, this.lookupTtl()).catch(() => {});
     return ok(result);
   }
 
   async searchCities(query: string, limit = 10): Promise<Result<NpCity[]>> {
     const q = query.trim();
     if (q.length < 2) return ok([]);
-    if (isMockMode()) return ok(mockSearchCities(q, limit).map((c) => this.mapMockCity(c)));
+    if (this.lookupsMock()) return ok(mockSearchCities(q, limit).map((c) => this.mapMockCity(c)));
 
     const args = { q: q.toLowerCase(), limit };
     const cacheKey = this.hash("searchCities", args);
@@ -122,19 +142,20 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       "Address",
       "getCities",
       { FindByString: q, Limit: String(limit) },
+      this.lookupKey(),
     );
     if (!r.ok) return err(r.error);
     const result: NpCity[] = r.value.data.map((c) => ({
       ref: c.Ref, description: c.Description, descriptionRu: c.DescriptionRu, area: c.AreaDescription ?? "", areaRef: c.Area,
     }));
-    await this.cache.set(cacheKey, "searchCities", args, result, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+    await this.cache.set(cacheKey, "searchCities", args, result, this.lookupTtl()).catch(() => {});
     return ok(result);
   }
 
   async listWarehouses(opts: { cityRef: string; kind: WarehouseKind; query?: string; limit?: number }): Promise<Result<NpWarehouse[]>> {
     const limit = opts.limit ?? 50;
     const isPostomat = opts.kind === "postomat";
-    if (isMockMode()) {
+    if (this.lookupsMock()) {
       return ok(mockListWarehouses({ cityRef: opts.cityRef, type: opts.kind, query: opts.query, limit })
         .map((m) => this.mapMockWarehouse(m, { cityRef: opts.cityRef, isPostomat })));
     }
@@ -148,6 +169,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
         "Address",
         "getWarehouses",
         { CityRef: opts.cityRef, TypeOfWarehouseRef: isPostomat ? POSTOMAT_TYPE_REF : BRANCH_TYPE_REF, Limit: "1000" },
+        this.lookupKey(),
       );
       if (!r.ok) return err(r.error);
       all = r.value.data.map((w) => ({
@@ -155,14 +177,14 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
         cityRef: w.CityRef, typeOfWarehouseRef: w.TypeOfWarehouse, isPostomat,
       }));
       all.sort((a, b) => Number(a.number) - Number(b.number));
-      await this.cache.set(cacheKey, "listWarehouses", args, all, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+      await this.cache.set(cacheKey, "listWarehouses", args, all, this.lookupTtl()).catch(() => {});
     }
     const q = (opts.query ?? "").toLowerCase().trim().replace(/^№/, "");
     return ok(all.filter((w) => !q || w.number.startsWith(q) || w.description.toLowerCase().includes(q)).slice(0, limit));
   }
 
   async findWarehouse(opts: { cityRef: string; number: string; isPostomat: boolean }): Promise<Result<NpWarehouse | null>> {
-    if (isMockMode()) {
+    if (this.lookupsMock()) {
       const m = await mockFindWarehouse({ cityRef: opts.cityRef, number: opts.number, type: opts.isPostomat ? "postomat" : "branch" });
       return ok(m ? this.mapMockWarehouse(m, opts) : null);
     }
@@ -176,6 +198,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       "Address",
       "getWarehouses",
       { CityRef: opts.cityRef, TypeOfWarehouseRef: typeRef, Limit: "500" },
+      this.lookupKey(),
     );
     if (!r.ok) return err(r.error);
 
@@ -192,11 +215,15 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
         }
       : null;
 
-    await this.cache.set(cacheKey, "findWarehouse", opts, result, this.cfg.REDIS_CACHE_NP_TTL_S).catch(() => {});
+    await this.cache.set(cacheKey, "findWarehouse", opts, result, this.lookupTtl()).catch(() => {});
     return ok(result);
   }
 
   async createTtn(input: CreateTtnInput): Promise<Result<CreateTtnOutput>> {
+    // Етап 10: у продакшені тестову ТТН не створюємо ніколи — лише справжню з ключем НП.
+    if (isMockMode() && this.cfg.NODE_ENV === "production") {
+      return err(new AppError("np.api_error", "Ключ Нової Пошти не задано (CRM → Налаштування → Інтеграції) — ТТН не створено"));
+    }
     if (isMockMode()) {
       const m = await mockCreateTtn({
         recipientName: input.recipientName,
@@ -313,9 +340,9 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
 
   // ── Private — HTTP / retry / cache helpers ──────────────────
 
-  private async call<T>(modelName: string, method: string, props: Record<string, unknown>): Promise<Result<NpResponse<T>>> {
+  private async call<T>(modelName: string, method: string, props: Record<string, unknown>, apiKey: string = this.cfg.NP_API_KEY): Promise<Result<NpResponse<T>>> {
     const body = {
-      apiKey: this.cfg.NP_API_KEY,
+      apiKey,
       modelName,
       calledMethod: method,
       methodProperties: props,

@@ -4,6 +4,7 @@
  * Thin layer: pulls Telegram payload → builds use-case input → dispatches.
  * NEVER puts business logic here. NEVER calls Prisma/NP/Redis directly.
  */
+import type { WaitlistService } from "../../application/use-cases/waitlist/WaitlistService.js";
 import type { Bot, Context } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { IngestMessageUseCase } from "../../application/use-cases/IngestMessageUseCase.js";
@@ -68,6 +69,8 @@ export type Handlers = {
    * Нічого не надсилає в групи.
    */
   inventory?: InventoryService | null;
+  /** Етап 10: «Повідомити, коли з'явиться» — посилання з сайту t.me/<бот>?start=wl_<артикул>. */
+  waitlist?: Pick<WaitlistService, "subscribe"> | null;
 };
 
 export function registerHandlers(bot: Bot, deps: Handlers): void {
@@ -93,6 +96,22 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   // ── Commands ──────────────────────────────────────────────
   bot.command("start", async (ctx) => {
+    // Етап 10: /start wl_<артикул> — запис у лист очікування (лише особистий чат клієнта).
+    const wl = /^wl_([A-Za-z0-9_-]{1,60})$/.exec(ctx.match?.toString().trim() ?? "");
+    if (wl && deps.waitlist && ctx.chat?.type === "private" && ctx.chat.id > 0) {
+      try {
+        const r = await deps.waitlist.subscribe({ sku: wl[1]!, source: "site", tgChatId: ctx.chat.id, name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null });
+        await ctx.reply(
+          r.available
+            ? `Вітаю💖 Цей товар зараз є в наявності ✨ Оформити можна на сайті ${site()} або напишіть тут — допоможемо.`
+            : "Вітаю💖 Записали Вас ✨ Щойно товар з'явиться в наявності — напишемо сюди один раз.\n\nЯкщо маєте питання — пишіть, будь ласка 🤍",
+          { link_preview_options: { is_disabled: true } },
+        );
+      } catch {
+        await ctx.reply(`Не знайшли цей товар 🙈 Подивіться каталог: ${site()}`, { link_preview_options: { is_disabled: true } });
+      }
+      return;
+    }
     if (isShopper(ctx) || !isStaff(ctx)) {
       await ctx.reply(T.start(langOf(ctx), site(), !!deps.customerChat), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
       return;
@@ -302,6 +321,27 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     const r = await deps.np.testConnection();
     const text = r.ok ? r.value.message : `❌ ${r.error.message}`;
     await ctx.api.editMessageText(ctx.chat.id, m.message_id, text).catch(() => {});
+  });
+
+  // Етап 10: клієнт надіслав фото / файл (чек оплати) — у діалог; після реквізитів — «чек отримано — перевірити».
+  bot.on(["message:photo", "message:document"], async (ctx) => {
+    if (!isCustomer(ctx) || !deps.customerChat) return;
+    const doc = ctx.message.document;
+    const kind = ctx.message.photo ? "image" : doc?.mime_type === "application/pdf" ? "pdf" : doc?.mime_type?.startsWith("image/") ? "image" : "file";
+    const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
+    try {
+      await deps.customerChat.execute({
+        channel: "TELEGRAM",
+        externalThreadId: String(ctx.chat.id),
+        externalId: String(ctx.message.message_id),
+        text: ctx.message.caption?.trim() || (kind === "image" ? "[фото]" : `[файл${doc?.file_name ? `: ${doc.file_name}` : ""}]`),
+        at: new Date(ctx.message.date * 1000),
+        title: name,
+        meta: { username: ctx.from.username ?? null, attachments: [kind], hasAttachments: true },
+      });
+    } catch (e) {
+      log.error({ err: e instanceof Error ? e.message : String(e) }, "customer_chat.media_failed");
+    }
   });
 
   // ── Main: incoming text → parse → preview ─────────────────
