@@ -44,6 +44,8 @@ export function toOpenAITool(t: ToolSpec) {
 
 /** Моделі з міркуваннями (gpt-5*, o*) приймають reasoning_effort. */
 const REASONING = /^(gpt-5|o\d)/i;
+/** Моделі, які відмовили на tools + reasoning_effort (запам'ятовуємо, щоб не робити зайвий запит). */
+const toolsNeedNoEffort = new Set<string>();
 const EFFORT: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
 
 export function toOpenAIMessages(system: LlmRequest["system"], messages: readonly LlmMessage[]): ChatMessage[] {
@@ -98,9 +100,21 @@ export class OpenAIClient implements LlmClient {
       body.tool_choice = "auto";
     }
     if (req.effort && REASONING.test(req.model)) body.reasoning_effort = EFFORT[req.effort] ?? "medium";
+    // Новіші моделі (напр. gpt-5.5) у /chat/completions не приймають tools разом з reasoning_effort —
+    // для них з інструментами шлемо reasoning_effort: "none" (так радить сама помилка OpenAI).
+    if (body.tools && body.reasoning_effort && toolsNeedNoEffort.has(req.model)) body.reasoning_effort = "none";
     if (req.json) body.response_format = { type: "json_schema", json_schema: { name: req.json.name, schema: req.json.schema, strict: true } };
 
-    const data = (await this.request("POST", "/chat/completions", body)) as {
+    let raw: unknown;
+    try {
+      raw = await this.request("POST", "/chat/completions", body);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!(body.tools && body.reasoning_effort && body.reasoning_effort !== "none" && /reasoning_effort/i.test(msg) && /tools/i.test(msg))) throw e;
+      toolsNeedNoEffort.add(req.model);
+      raw = await this.request("POST", "/chat/completions", { ...body, reasoning_effort: "none" });
+    }
+    const data = raw as {
       choices?: { finish_reason?: string; message?: { content?: string | null; refusal?: string | null; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[] } }[];
       usage?: unknown;
     };

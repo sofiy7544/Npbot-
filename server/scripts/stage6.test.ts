@@ -345,6 +345,26 @@ async function main() {
   assert(leaked.length === 0, "жодна відповідь CRM не містить ключа OpenAI", leaked.map((b) => b.slice(0, 120)));
   assert(apiCalls.every((x) => x.url.startsWith("https://api.openai.com/v1/")), "усі запити до OpenAI — лише в заглушку (мережі немає)");
 
+  // gpt-5.5: /chat/completions відмовляє на tools + reasoning_effort → повтор з reasoning_effort "none".
+  {
+    const bodies: Record<string, unknown>[] = [];
+    const f = (async (_url: string, init?: { body?: string }) => {
+      const b = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      bodies.push(b);
+      if (b.reasoning_effort !== "none") {
+        return new Response(JSON.stringify({ error: { message: "Function tools with reasoning_effort are not supported for gpt-5.5 in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'." } }), { status: 400, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "Вітаю💖" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const cli = new OpenAIClient({ apiKey: OAI_KEY, fetch: f, sleep: noSleep });
+    const tool = { name: "catalog_search", description: "x", parameters: { type: "object", properties: {}, required: [], additionalProperties: false } };
+    const req = { model: "gpt-5.5", system: [{ text: "s" }], messages: [{ role: "user", content: "привіт" }], maxTokens: 100, tools: [tool], effort: "medium" } as never;
+    const t1 = await cli.chat(req).catch((e) => e as Error);
+    assert(!(t1 instanceof Error) && bodies.length === 2 && bodies[1]!.reasoning_effort === "none", "gpt-5.5 + tools: 400 → повтор з reasoning_effort none", bodies.map((b) => b.reasoning_effort));
+    await cli.chat(req);
+    assert(bodies.length === 3 && bodies[2]!.reasoning_effort === "none", "далі одразу none, без зайвого запиту", bodies.length);
+  }
+
   await app.close();
   await prisma.integrationSecret.deleteMany();
   await prisma.staffUser.deleteMany({ where: { login: "s6-manager" } });
