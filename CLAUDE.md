@@ -160,7 +160,11 @@ Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm r
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `9_stage10` (additive only). Schema change → `npx prisma migrate dev --name <desc>`.
+- Migrations: `prisma/migrations/0_init` … `10_stock_flag` (additive only). Schema change → `npx prisma migrate dev --name <desc>`.
+  **Prisma applies folders in alphabetical order**: `10_stock_flag` runs right after `0_init`, before `2_control_center`.
+  A migration that touches a table created by a later-sorting folder must be guarded with
+  `to_regclass('"Table"') IS NOT NULL` (see `10_stock_flag`), otherwise a restore onto an empty DB fails.
+  `npm run test:migrations` checks this (no DB needed); it is the first step of `test:all`.
 - COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff;
   the 200 грн prepayment counts only once the manager records it).
 - Courier delivery sends the address as text (`RecipientAddressName`) — not yet verified against the live NP API.
