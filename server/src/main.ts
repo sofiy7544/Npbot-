@@ -255,23 +255,35 @@ async function main() {
       await container.redis.del(`lock:${name}`).catch(() => 0);
     }
   };
+  // Токен Threads відхилено (190) або доступ до API заблоковано → задачі мовчать до нового підключення
+  // (один запис threads.paused + одне повідомлення адмінам), а не стукають у Meta кожні кілька хвилин.
+  const threadsJob = (name: string, ttl: number, fn: () => Promise<unknown>) =>
+    withLock(name, ttl, async () => {
+      if (await container.threads.isPaused()) return;
+      try {
+        await fn();
+      } catch (e) {
+        if (await container.threads.pauseIfFatal(e)) return;
+        throw e;
+      }
+    });
   if (cfg.THREADS_POLL_MINUTES > 0) {
-    const poll = () => void withLock("threads-replies", 600, () => container.threads.pollReplies());
+    const poll = () => void threadsJob("threads-replies", 600, () => container.threads.pollReplies());
     threadsTimers.push(setInterval(poll, cfg.THREADS_POLL_MINUTES * 60_000));
-    const refresh = () => void withLock("threads-refresh", 300, () => container.threads.refreshIfDue());
+    const refresh = () => void threadsJob("threads-refresh", 300, () => container.threads.refreshIfDue());
     threadsTimers.push(setInterval(refresh, 6 * 3_600_000));
     setTimeout(refresh, 60_000).unref();
-    const observe = () => void withLock("threads-observer", 290, () => container.threadsObserver.tick());
+    const observe = () => void threadsJob("threads-observer", 290, () => container.threadsObserver.tick());
     threadsTimers.push(setInterval(observe, 5 * 60_000));
     const learn = () =>
-      void withLock("threads-learn", 1800, async () => {
+      void threadsJob("threads-learn", 1800, async () => {
         await container.threadsObserver.hourly();
         // Етап 8: щотижневий звіт адмінам (понеділок ≥ 10:00 за Києвом, один раз).
         await container.threadsLinks.weeklyIfDue();
       });
     threadsTimers.push(setInterval(learn, 60 * 60_000));
     // Етап 8: авто-відповіді під нашими постами — одна за прохід, ≥ 60 с + пауза (рейки — у ThreadsAutoReply).
-    const autoReply = () => void withLock("threads-auto", 55, () => container.threadsAuto.processDue());
+    const autoReply = () => void threadsJob("threads-auto", 55, () => container.threadsAuto.processDue());
     threadsTimers.push(setInterval(autoReply, 60_000));
   }
 

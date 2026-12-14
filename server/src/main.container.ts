@@ -473,6 +473,7 @@ export async function buildContainer() {
     memory: (topics) => memoryPrompt(prisma, topics),
     handoff: adminNotifier,
     afterPoll: () => threadsAuto.processDue(),
+    alert: (text) => adminNotifier.send(text),
   });
   threadsAuto = new ThreadsAutoReply({ prisma, redis, settings, threads, conversations: () => conversationService, onEvent: threadsEvent });
   const threadsObserver = new ThreadsObserver({
