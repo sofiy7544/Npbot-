@@ -257,16 +257,7 @@ async function main() {
   };
   // Токен Threads відхилено (190) або доступ до API заблоковано → задачі мовчать до нового підключення
   // (один запис threads.paused + одне повідомлення адмінам), а не стукають у Meta кожні кілька хвилин.
-  const threadsJob = (name: string, ttl: number, fn: () => Promise<unknown>) =>
-    withLock(name, ttl, async () => {
-      if (await container.threads.isPaused()) return;
-      try {
-        await fn();
-      } catch (e) {
-        if (await container.threads.pauseIfFatal(e)) return;
-        throw e;
-      }
-    });
+  const threadsJob = (name: string, ttl: number, fn: () => Promise<unknown>) => withLock(name, ttl, () => container.threads.guard(fn));
   if (cfg.THREADS_POLL_MINUTES > 0) {
     const poll = () => void threadsJob("threads-replies", 600, () => container.threads.pollReplies());
     threadsTimers.push(setInterval(poll, cfg.THREADS_POLL_MINUTES * 60_000));

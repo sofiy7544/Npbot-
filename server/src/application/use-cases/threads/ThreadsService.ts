@@ -247,6 +247,22 @@ export class ThreadsService {
     return true;
   }
 
+  /**
+   * Обгортка фонової задачі Threads (main.ts): на паузі — не викликає API; фатальна помилка
+   * (токен відхилено / доступ заблоковано) → пауза + одне сповіщення. Тимчасові збої (мережа, 5xx,
+   * ліміти) прокидаються далі — задача спробує в наступний свій запуск, без власних повторів.
+   */
+  async guard(fn: () => Promise<unknown>): Promise<"ran" | "paused"> {
+    if (await this.isPaused()) return "paused";
+    try {
+      await fn();
+      return "ran";
+    } catch (e) {
+      if (await this.pauseIfFatal(e)) return "paused";
+      throw e;
+    }
+  }
+
   // ── Підключення ───────────────────────────────────────────
 
   /** review — також запросити threads_keyword_search і threads_manage_mentions (для App Review / після схвалення). */
