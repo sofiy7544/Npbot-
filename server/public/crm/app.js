@@ -504,6 +504,8 @@
   function payTag(o) {
     var p = o.payment;
     if (!p || p.code === "PAID" || p.code === "COD_LEGACY") return "";
+    // Скасоване / відмова / повернення: «Очікує оплату» вводило в оману — чекати оплату вже нема чого.
+    if (o.status === "CANCELLED" || o.status === "REFUSED" || o.status === "RETURNED") return "";
     var cls = p.code === "RECEIPT" ? "tag--bad" : p.code === "PREPAY_OK" ? "tag--ok" : "tag--warn";
     return '<span class="tag ' + cls + '">' + (p.code === "RECEIPT" ? "🧾 " : p.code === "AWAIT_PREPAY" || p.code === "AWAIT_FULL" ? "⏳ " : "") + esc(p.label) + "</span>";
   }

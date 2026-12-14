@@ -160,7 +160,14 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     maxAge: 600,
   });
 
-  await app.register(rateLimit, { global: false });
+  await app.register(rateLimit, {
+    global: false,
+    // Відповідь українською (типово плагін пише англійською «Rate limit exceeded…», а CRM і сайт показують її як є).
+    errorResponseBuilder: (_req, ctx) => {
+      const sec = Math.max(1, Math.ceil(ctx.ttl / 1000));
+      return Object.assign(new Error(`Забагато спроб. Спробуйте ще раз через ${sec} с.`), { statusCode: 429 });
+    },
+  });
 
   app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
     const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;

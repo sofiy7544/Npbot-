@@ -279,6 +279,12 @@ async function main(): Promise<void> {
   for (let i = 0; i < 8; i++) lockStatus = (await call("POST", "/api/crm/login", null, { login: vLogin, password: "wrong-password-xx" })).status;
   const afterLock = await call("POST", "/api/crm/login", null, { login: vLogin, password: pw });
   check("Безпека", "підбір пароля: після серії помилок вхід блокується навіть з правильним паролем", afterLock.status !== 200, { lastWrong: lockStatus, correctAfter: afterLock.status });
+  let limited: R | null = null;
+  for (let i = 0; i < 30 && !limited; i++) {
+    const r = await call("POST", "/api/crm/login", null, { login: vLogin, password: "wrong-password-xx" });
+    if (r.status === 429) limited = r;
+  }
+  check("Безпека", "ліміт спроб входу: 429 і повідомлення українською", !!limited && /Забагато спроб/.test(limited.json?.error ?? ""), limited ? { http: limited.status, error: limited.json?.error } : "429 не отримано за 30 спроб");
   const xss = await order(`+38095${String(Date.now()).slice(-7)}`, [{ s: "A", qty: 1 }], { comment: `<img src=x onerror=alert(1)>` });
   note("Безпека", "HTML у коментарі зберігається як текст (екранування — у CRM, перевірка в браузері)", { http: xss.status });
   if (xss.status === 201) await patch(String(xss.json.order?.id), { status: "CANCELLED" });
