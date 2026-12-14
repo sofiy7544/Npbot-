@@ -11,7 +11,7 @@
  * Відповіді клієнтів (коментарі під нашими постами) → діалог THREADS «@нік» → ІІ лише пише чернетку
  * (ReplyDraft), надсилає менеджер. ConversationService окремо забороняє автору «ai» писати в Threads.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Conversation, PrismaClient, ReplyDraft } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
@@ -86,7 +86,21 @@ export type ThreadsDeps = {
   handoff?: ThreadsHandoffNotifier | null;
   /** Після опитування — надіслати авто-відповіді, що дозріли (ThreadsAutoReply.processDue). */
   afterPoll?: () => Promise<unknown>;
+  /** Одне повідомлення адмінам в особисті Telegram (напр. «Threads призупинено»). */
+  alert?: (text: string) => Promise<unknown>;
 };
+
+/** Redis: відбиток токена, з яким фонові задачі Threads призупинено (новий токен → знову працюють). */
+export const THREADS_PAUSE_KEY = "threads:paused";
+
+/** Помилка, після якої повтори безглузді, доки власник не підключить Threads знову. */
+export function isFatalThreadsError(e: unknown): boolean {
+  return e instanceof ThreadsApiError && (e.isAuth || /api access blocked/i.test(e.message));
+}
+
+function tokenPrint(token: string): string {
+  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
 
 export type CatalogLite = { name: string; price: number; oldPrice?: number | null; oldPriceVerified?: boolean; inStock: boolean; volume?: string; color?: string | null };
 
@@ -198,6 +212,41 @@ export class ThreadsService {
     this.d.onEvent?.(kind, text, ok);
   }
 
+  // ── Пауза фонових задач при недійсному токені ─────────────
+
+  /** true — фонові задачі Threads не ходять в API: поточний токен уже відхилено. */
+  async isPaused(): Promise<boolean> {
+    const token = this.token();
+    if (!token) return false;
+    const v = await this.d.redis.get(THREADS_PAUSE_KEY).catch(() => null);
+    return v === tokenPrint(token);
+  }
+
+  /**
+   * Токен недійсний / доступ до API заблоковано → призупинити фонові задачі до нового підключення
+   * і один раз повідомити адмінів. Повертає true, якщо помилку оброблено як паузу.
+   */
+  async pauseIfFatal(e: unknown): Promise<boolean> {
+    if (!isFatalThreadsError(e)) return false;
+    const token = this.token();
+    if (!token) return false;
+    const print = tokenPrint(token);
+    const prev = await this.d.redis.get(THREADS_PAUSE_KEY).catch(() => null);
+    if (prev === print) return true;
+    await this.d.redis.set(THREADS_PAUSE_KEY, print).catch(() => null);
+    const reason = explainThreadsError(e);
+    log.warn({ reason }, "threads.paused");
+    this.emit("token", "Threads призупинено: токен недійсний — підключіть знову", false);
+    if (this.d.alert) {
+      await this.d
+        .alert(
+          `⚠️ Threads призупинено.\n${reason}\n\nАвтопілот, відповіді й спостерігач Threads не працюють, доки ви не підключите Threads знову: CRM → Налаштування → Інтеграції → Threads → «Переподключить».`,
+        )
+        .catch((err) => log.warn({ err: String(err) }, "threads.pause_alert_failed"));
+    }
+    return true;
+  }
+
   // ── Підключення ───────────────────────────────────────────
 
   /** review — також запросити threads_keyword_search і threads_manage_mentions (для App Review / після схвалення). */
@@ -266,6 +315,7 @@ export class ThreadsService {
     };
     await this.rt.set(values, actor, "integration.connect");
     this.profileCache = null;
+    await this.d.redis.del(THREADS_PAUSE_KEY).catch(() => 0);
   }
 
   /**
