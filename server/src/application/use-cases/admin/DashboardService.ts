@@ -8,6 +8,12 @@
 import type { PrismaClient } from "@prisma/client";
 
 const TZ = "Europe/Kyiv";
+/**
+ * Не продаж: скасовані, відмова у відділенні, повернення. «Виручка» на головній, графік 14 днів, джерела й топ товарів
+ * рахують замовлення БЕЗ них — інакше повернення виглядало б як виручка. Неоплачені нові замовлення входять
+ * (це сума замовлень, не гроші на рахунку; оплату показує окремо «Оплата» в замовленні).
+ */
+const NOT_SALE = ["CANCELLED", "REFUSED", "RETURNED"] as const;
 const DAY = 86_400_000;
 
 type Range = { orders: number; sum: number };
@@ -24,7 +30,7 @@ export class DashboardService {
 
   private async range(since: Date): Promise<Range> {
     const r = await this.prisma.order.aggregate({
-      where: { createdAt: { gte: since }, status: { not: "CANCELLED" } },
+      where: { createdAt: { gte: since }, status: { notIn: [...NOT_SALE] } },
       _count: { _all: true },
       _sum: { total: true },
     });
@@ -64,7 +70,7 @@ export class DashboardService {
       }),
       this.prisma.order.groupBy({
         by: ["source"],
-        where: { createdAt: { gte: d30 }, status: { not: "CANCELLED" } },
+        where: { createdAt: { gte: d30 }, status: { notIn: [...NOT_SALE] } },
         _count: { _all: true },
         _sum: { total: true },
       }),
@@ -73,12 +79,12 @@ export class DashboardService {
                count(*)::int AS orders,
                coalesce(sum(total), 0)::int AS sum
         FROM "Order"
-        WHERE "createdAt" >= ${d14} AND status <> 'CANCELLED'
+        WHERE "createdAt" >= ${d14} AND status NOT IN ('CANCELLED', 'REFUSED', 'RETURNED')
         GROUP BY 1 ORDER BY 1`,
       this.prisma.$queryRaw<{ sku: string; name: string; qty: number; sum: number }[]>`
         SELECT i.sku, max(i.name) AS name, sum(i.qty)::int AS qty, sum(i.qty * i."unitPrice")::int AS sum
         FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
-        WHERE o."createdAt" >= ${d30} AND o.status <> 'CANCELLED'
+        WHERE o."createdAt" >= ${d30} AND o.status NOT IN ('CANCELLED', 'REFUSED', 'RETURNED')
         GROUP BY i.sku ORDER BY qty DESC, sum DESC LIMIT 8`,
       this.prisma.order.findMany({
         orderBy: { createdAt: "desc" },

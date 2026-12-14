@@ -99,6 +99,8 @@ const ManualOrderSchema = z
     managerNote: nullableStr(2000).optional(),
     conversationId: z.string().regex(/^\d{1,18}$/).nullable().optional(),
     confirm: z.boolean().optional(),
+    /** Продати більше, ніж вільно на складі (менеджер явно підтвердив). Без нього — 409 insufficient_stock. */
+    allowOversell: z.boolean().optional(),
   })
   .strict();
 
@@ -364,6 +366,27 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const bySku = new Map(products.map((p) => [p.sku, p]));
       const missing = b.items.filter((i) => !bySku.has(i.sku)).map((i) => i.sku);
       if (missing.length) return reply.code(400).send({ ok: false, error: `Немає таких товарів: ${missing.join(", ")}` });
+      // Склад: менеджер не продає більше, ніж вільно (фізичний − резерв), без явного підтвердження.
+      // Товари без обліку (stockQty = null) не перевіряються.
+      if (!b.allowOversell) {
+        const want = new Map<string, number>();
+        for (const i of b.items) want.set(i.sku, (want.get(i.sku) ?? 0) + i.qty);
+        const shortages = [...want.entries()]
+          .map(([s, qty]) => {
+            const p = bySku.get(s)!;
+            const free = p.stockQty == null ? null : p.stockQty - (p.reservedQty ?? 0);
+            return { sku: s, name: p.name, qty, free };
+          })
+          .filter((x) => x.free != null && x.qty > x.free);
+        if (shortages.length) {
+          return reply.code(409).send({
+            ok: false,
+            code: "insufficient_stock",
+            error: `Недостатньо на складі: ${shortages.map((x) => `${x.name} — вільно ${Math.max(0, x.free!)}, потрібно ${x.qty}`).join("; ")}`,
+            shortages,
+          });
+        }
+      }
       const items = b.items.map((i) => {
         const p = bySku.get(i.sku)!;
         return { sku: p.sku, name: p.name, color: p.color, qty: i.qty, unitPrice: i.unitPrice ?? p.price };

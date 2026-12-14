@@ -28,6 +28,7 @@
     phone_invalid: "Телефон не схожий на український мобільний",
     item_without_price: "Є товар без ціни — перевірте суму",
     unknown_product: "Невідомий товар — артикула немає в «Товарах»",
+    insufficient_stock: "Недостатньо на складі — продано більше, ніж є",
   };
 
   var ROLE = { OWNER: "власник", MANAGER: "менеджер", VIEWER: "перегляд" };
@@ -102,7 +103,7 @@
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (j) {
         if (r.status === 401 && token()) { logout(); throw new Error(j.error || "Потрібен вхід"); }
-        if (!r.ok || j.ok === false) throw new Error(j.error || "HTTP " + r.status);
+        if (!r.ok || j.ok === false) { var err = new Error(j.error || "HTTP " + r.status); err.code = j.code || null; err.status = r.status; throw err; }
         return j;
       });
     });
@@ -634,7 +635,8 @@
       (warnings.length ? '<div class="box box--warn">' + warnings.map(function (w) {
         return '<div><span class="tag tag--warn">⚠</span> ' + esc(WARN[w.payload.kind] || w.payload.kind) +
           (w.payload.kind === "total_mismatch" ? " (сайт: " + uah(w.payload.declared) + ", сервер: " + uah(w.payload.computed) + ")" : "") +
-          (w.payload.kind === "unknown_product" && w.payload.skus ? ": " + esc(w.payload.skus.join(", ")) : "") + "</div>";
+          (w.payload.kind === "unknown_product" && w.payload.skus ? ": " + esc(w.payload.skus.join(", ")) : "") +
+          (w.payload.kind === "insufficient_stock" ? ": " + esc(w.payload.sku) + " (фізично " + w.payload.stock + ", у резерві " + w.payload.reserved + ")" : "") + "</div>";
       }).join("") + "</div>" : "") +
       '<div class="actions">' + actions.join("") + "</div>" +
 
@@ -1359,7 +1361,7 @@
       }).join("") + "</div></div>" +
       '<div class="stats">' +
         kpi(String(r.orders), "Замовлення", ov.period === "today" ? "7 днів: " + d.week.orders : "", ' data-go="orders:"') +
-        kpi(uah(r.sum), "Виручка", "без скасованих") +
+        kpi(uah(r.sum), "Виручка", "без скасувань і повернень") +
         kpi(uah(ov.period === "month" ? d.avgCheck30d : avg), "Середній чек", o.buyoutRate == null ? "" : "викуп " + o.buyoutRate + "%") +
         adsTile(d, ov.period) +
       "</div>" +
@@ -1367,7 +1369,7 @@
       siteRow(d.site) +
       '<div class="grid-2">' +
         '<section class="box"><h3>Замовлення за 14 днів</h3><div class="bars">' + bars + "</div>" +
-          '<p class="sub">Висота — сума замовлень за день (без скасованих), число — кількість.</p></section>' +
+          '<p class="sub">Висота — сума замовлень за день (без скасувань і повернень), число — кількість.</p></section>' +
         '<section class="box"><h3>Звідки замовлення (30 дн.)</h3>' + sources +
           '<button class="btn btn--sm" data-go="marketing:sources" style="margin-top:8px">Джерела й кампанії →</button></section>' +
       "</div>" +
@@ -1853,12 +1855,22 @@
     if (dtp !== "NP_COURIER" && !body.warehouseNumber) { toast("Вкажіть відділення або поштомат", true); return; }
     var btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true;
-    api("/orders", { method: "POST", body: body }).then(function (d) {
-      toast("Замовлення " + d.order.number + " створено");
-      no = null;
-      renderDrawer(d.order);
-      refreshLists();
-      if (state.tab === "dialogs" && dlg.currentId) openDialog(dlg.currentId);
+    var send = function () {
+      return api("/orders", { method: "POST", body: body }).then(function (d) {
+        toast("Замовлення " + d.order.number + " створено");
+        no = null;
+        renderDrawer(d.order);
+        refreshLists();
+        if (state.tab === "dialogs" && dlg.currentId) openDialog(dlg.currentId);
+      });
+    };
+    send().catch(function (ex) {
+      // Склад: товару менше, ніж у замовленні — продаж понад залишок лише за явним підтвердженням менеджера.
+      if (ex.code === "insufficient_stock" && !body.allowOversell && window.confirm(ex.message + "\n\nОформити все одно? Склад піде в мінус — потрібна поставка.")) {
+        body.allowOversell = true;
+        return send();
+      }
+      throw ex;
     }).catch(function (ex) { toast(ex.message, true); btn.disabled = false; });
   });
 

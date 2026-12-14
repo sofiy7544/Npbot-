@@ -116,6 +116,15 @@ export class StockService {
           },
         });
         ids.push(p.id);
+        // Резерв більший за фізичний залишок — продано більше, ніж є (сайт/бот у гонці або менеджер погодив).
+        // Замовлення не відхиляємо (клієнта не втрачаємо), але це видно в картці замовлення й у журналі.
+        if (action === "reserve" && after.stockQty != null && after.reservedQty > after.stockQty) {
+          const shortBy = after.reservedQty - after.stockQty;
+          await tx.orderEvent.create({
+            data: { orderId, type: "warning", actor: "system", payload: { kind: "insufficient_stock", sku: p.sku, stock: after.stockQty, reserved: after.reservedQty, shortBy } },
+          });
+          log.warn({ orderId: String(orderId), sku: p.sku, stock: after.stockQty, reserved: after.reservedQty }, "stock.oversold");
+        }
       }
       return ids;
     });
