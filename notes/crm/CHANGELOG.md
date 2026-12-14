@@ -7,6 +7,10 @@
 | `e6f8479` | Міграція `10_stock_flag` під захистом `to_regclass`; тест порядку міграцій | БД не відновлювалась з нуля | `prisma/migrations/10_stock_flag/migration.sql`, `scripts/migrations-order.test.ts`, `package.json`, `CLAUDE.md` | `test:migrations` 58/58; порожня БД; копія стану production |
 | `0337510` | `ThreadsService.guard()`; тести паузи Threads | пауза не мала тестів | `ThreadsService.ts`, `main.ts`, `scripts/threads-pause.test.ts`, `package.json` | `test:threads-pause` 20/20 |
 | `abc765f` | fastify 5.12.9, find-my-way 9.10.2, fast-uri 3.1.9, fast-copy 3.1.0 | вразливості (`npm audit`) | `package-lock.json` | `test:all` 1304/1304 |
+| `1563798` | Документація `notes/crm/` | аудит і план | `notes/crm/*.md` | — |
+| `c846194` | Склад: CRM не продає понад вільний залишок без підтвердження; попередження в замовленні; «Виручка» без повернень і відмов; приймальний тест `test:qa` | QA: P-21, P-22 | `crm-routes.ts`, `StockService.ts`, `DashboardService.ts`, `public/crm/app.js`, `i18n.js`, `scripts/qa-acceptance.ts`, `package.json` | `test:all` 1304/1304; `test:qa` 47/47 |
+| `2a3eadd` | Синхронізація НП не відкриває закрите замовлення | QA: P-20, подвійне списання складу | `domain/order-status.ts`, `SyncOrderStatusesUseCase.ts`, тести | `test:orders` 57/57; `test:all` 1332/1332; `test:qa` 48/48 |
+| `a1b51f5` | Без «Очікує оплату» на закритих; ліміт спроб — українською | QA: P-26, P-27 | `public/crm/app.js`, `server.ts`, `scripts/qa-acceptance.ts` | `test:all` 1332/1332; `test:qa` 49/49 |
 
 ## 2026-12-14 — production
 
