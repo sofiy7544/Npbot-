@@ -1,5 +1,5 @@
 /** Run: npx tsx src/domain/order-status.test.ts */
-import { npCodeToShipmentStatus, shipmentToOrderStatus, formatOrderNumber } from "./order-status.js";
+import { npCodeToShipmentStatus, shipmentToOrderStatus, syncedOrderStatus, formatOrderNumber } from "./order-status.js";
 
 let passed = 0;
 let failed = 0;
@@ -30,6 +30,15 @@ eq(shipmentToOrderStatus("RECEIVED"), "DELIVERED", "received → DELIVERED");
 eq(shipmentToOrderStatus("REFUSED"), "REFUSED", "refused → REFUSED");
 eq(shipmentToOrderStatus("RETURNED"), "RETURNED", "returned → RETURNED");
 eq(shipmentToOrderStatus("CANCELLED"), null, "cancelled TTN does not move the order");
+
+// sync never reopens an order the manager already closed (QA: returned order became SHIPPED, stock deducted twice)
+eq(syncedOrderStatus("CONFIRMED", "IN_TRANSIT"), "SHIPPED", "sync: confirmed → shipped");
+eq(syncedOrderStatus("SHIPPED", "RECEIVED"), "DELIVERED", "sync: shipped → delivered");
+eq(syncedOrderStatus("SHIPPED", "ARRIVED"), null, "sync: shipped stays");
+eq(syncedOrderStatus("SHIPPED", "REFUSED"), "REFUSED", "sync: shipped → refused");
+for (const c of ["DELIVERED", "RETURNED", "CANCELLED", "REFUSED"] as const)
+  for (const sh of ["CREATED", "IN_TRANSIT", "ARRIVED", "RECEIVED", "REFUSED", "RETURNED"] as const)
+    eq(syncedOrderStatus(c, sh), null, `sync: closed ${c} not changed by ${sh}`);
 
 eq(formatOrderNumber("SB", 1n), "SB-1001", "order number");
 eq(formatOrderNumber("SB", 42n), "SB-1042", "order number 42");

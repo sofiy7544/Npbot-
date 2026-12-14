@@ -12,7 +12,7 @@ import {
   CLOSED_ORDER_STATUSES,
   SHIPMENT_STATUS_LABEL,
   npCodeToShipmentStatus,
-  shipmentToOrderStatus,
+  syncedOrderStatus,
 } from "../../../domain/order-status.js";
 import { makeLogger } from "../../../shared/logger.js";
 
@@ -97,7 +97,7 @@ export class SyncOrderStatusesUseCase {
     if (s.orderId) {
       const order = await this.prisma.order.findUnique({ where: { id: s.orderId } });
       if (order) {
-        const orderStatus = shipmentToOrderStatus(next);
+        const orderStatus = syncedOrderStatus(order.status, next);
         const closes = orderStatus && CLOSED_ORDER_STATUSES.includes(orderStatus);
         const updated = await this.prisma.order.update({
           where: { id: order.id },

@@ -142,6 +142,10 @@ async function main(): Promise<void> {
   await patch(id1, { status: "RETURNED" });
   pa = await getProduct(A.id);
   check("Повернення", "повторне повернення не додає товар вдруге", stock(pa).qty === 5, stock(pa));
+  // Синхронізація з НП (у тестовому режимі посилка «прибула у відділення») не повинна відкривати повернене замовлення.
+  const rs = await call("POST", `/api/crm/orders/${id1}/refresh-status`, OWNER);
+  pa = await getProduct(A.id);
+  check("Повернення", "синхронізація НП не відкриває повернене замовлення і не списує склад вдруге", rs.status === 200 && rs.json.order?.status === "RETURNED" && stock(pa).qty === 5, { http: rs.status, st: rs.json.order?.status, s: stock(pa) });
   note("Повернення", "повернення грошей", { isPaidAfterReturn: rt.json.order?.isPaid, fields: "окремого запису повернення коштів немає — лише статус RETURNED" });
 
   // ── Повторний клієнт ──────────────────────────────────────
@@ -210,11 +214,12 @@ async function main(): Promise<void> {
   };
   const s1 = await call("POST", "/api/orders", null, siteBody, { origin: "https://stanleybrand.com.ua" });
   const s2 = await call("POST", "/api/orders", null, siteBody, { origin: "https://stanleybrand.com.ua" });
-  const list = await call("GET", `/api/crm/orders?q=${encodeURIComponent(siteId)}`, OWNER);
-  const siteOrders = (list.json.items ?? []).filter((o: any) => o.externalId === siteId || o.siteOrderId === siteId || JSON.stringify(o).includes(siteId));
+  // Пошук CRM не шукає за номером сайту — беремо всі замовлення з сайту й фільтруємо за externalId.
+  const siteList = async () => (await call("GET", "/api/crm/orders?source=SITE&pageSize=200", OWNER)).json.items ?? [];
+  const siteOrders = (await siteList()).filter((o: any) => o.externalId === `site:${siteId}`);
   check("Замовлення", "одне й те саме замовлення з сайту двічі → одне замовлення", s1.status < 300 && s2.status < 300 && siteOrders.length === 1, { http: [s1.status, s2.status], found: siteOrders.length, err: s1.json?.error ?? s2.json?.error });
   const fake = await call("POST", "/api/orders", null, { ...siteBody, order: { ...siteBody.order, id: `${siteId}-P`, items: [{ ...siteBody.order.items[0], price: 1 }], subtotal: 1, total: 1 } }, { origin: "https://stanleybrand.com.ua" });
-  const fo = (await call("GET", `/api/crm/orders?q=${encodeURIComponent(`${siteId}-P`)}`, OWNER)).json.items?.[0];
+  const fo = (await siteList()).find((o: any) => o.externalId === `site:${siteId}-P`);
   check("Гроші", "ціну з сайту підмінити не можна: сервер бере ціну з CRM", fake.status < 300 && fo?.total === 1000, { http: fake.status, total: fo?.total });
 
   // ── Гроші: контрольний розрахунок ──────────────────────────

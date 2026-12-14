@@ -45,6 +45,19 @@ export function shipmentToOrderStatus(s: ShipmentStatus): OrderStatus | null {
 /** Фінальні статуси — замовлення закрите. */
 export const CLOSED_ORDER_STATUSES: readonly OrderStatus[] = ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"];
 
+/**
+ * Який статус замовлення поставити за посилкою під час синхронізації з НП (null — не змінювати).
+ * Закрите замовлення (менеджер уже поставив «Доставлено», «Повернення», «Скасовано», «Відмова») синхронізація
+ * НЕ відкриває знову: інакше повернення ставало б «Відправлене» і склад списувався вдруге.
+ * Статус посилки все одно записується в історію замовлення — менеджер бачить його й вирішує сам.
+ */
+export function syncedOrderStatus(current: OrderStatus, shipment: ShipmentStatus): OrderStatus | null {
+  const next = shipmentToOrderStatus(shipment);
+  if (!next || next === current) return null;
+  if (CLOSED_ORDER_STATUSES.includes(current)) return null;
+  return next;
+}
+
 /** Посилки, які ще варто відстежувати в НП. */
 export const ACTIVE_SHIPMENT_STATUSES: readonly ShipmentStatus[] = ["CREATED", "IN_TRANSIT", "ARRIVED", "UNKNOWN"];
 
