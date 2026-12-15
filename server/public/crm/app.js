@@ -377,7 +377,105 @@
   });
 
   // ── Orders list ────────────────────────────────────────────
+  // Редизайн, крок 4: вигляд замовлень на комп'ютері — список (як був), таблиця або канбан за статусами.
+  var ORDER_VIEWS = ["list", "table", "board"];
+  state.view = "list";
+  try { var sv = localStorage.getItem("stanley_crm_orders_view"); if (ORDER_VIEWS.indexOf(sv) >= 0) state.view = sv; } catch (e) { /* private mode */ }
+  function isDesk() { return window.matchMedia("(min-width: 768px)").matches; }
+  function orderView() { return isDesk() ? state.view : "list"; }
+  function markOrderView() {
+    var v = orderView();
+    document.querySelectorAll("#ordersView [data-view]").forEach(function (b) {
+      var on = b.dataset.view === v;
+      b.classList.toggle("is-active", on); b.setAttribute("aria-pressed", String(on));
+    });
+    $("#ordersBoard").hidden = v !== "board";
+    $("#ordersList").hidden = v === "board";
+    $("#pager").hidden = v === "board";
+    $("#statusPills").hidden = v === "board";
+    $("#ordersList").classList.toggle("list-inset--table", v === "table");
+    $("#ordersViewNote").textContent = v === "board" ? "Статус змінюється кнопкою дії: вона ж резервує й списує склад." : "";
+  }
+  $("#ordersView").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-view]");
+    if (!b) return;
+    state.view = b.dataset.view;
+    try { localStorage.setItem("stanley_crm_orders_view", state.view); } catch (er) { /* private mode */ }
+    state.page = 1;
+    loadOrders();
+  });
+  function orderFilterQs(extra) {
+    var qs = new URLSearchParams(extra);
+    if (state.q) qs.set("q", state.q);
+    if (state.source) qs.set("source", state.source);
+    if (state.callback) qs.set("callback", "1");
+    if (state.receipt) qs.set("receipt", "1");
+    return qs;
+  }
+  var BOARD_COLS = [["NEW", "Нові"], ["CONFIRMED", "В роботі"], ["SHIPPED", "Відправлені"], ["DELIVERED", "Отримані"]];
+  function loadBoard() {
+    return Promise.all(BOARD_COLS.map(function (c) { return api("/orders?" + orderFilterQs({ page: "1", pageSize: "30", status: c[0] })); }))
+      .then(function (cols) {
+        state.lastOrders = [].concat.apply([], cols.map(function (d) { return d.items; }));
+        $("#ordersBoard").innerHTML = cols.map(function (d, i) {
+          var c = BOARD_COLS[i];
+          return '<section class="board__col"><header class="board__h"><span class="badge s-' + c[0] + '">' + esc(c[1]) + '</span><span class="sub num">' + d.total + "</span></header>" +
+            '<div class="board__list">' + (d.items.map(boardCard).join("") || '<p class="sub board__empty">Порожньо</p>') +
+            (d.total > d.items.length ? '<button type="button" class="btn btn--sm btn--ghost" data-board-more="' + c[0] + '">Ще ' + (d.total - d.items.length) + " →</button>" : "") +
+            "</div></section>";
+        }).join("");
+      }).catch(function (e) { toast(e.message, true); });
+  }
+  function boardCard(o) {
+    var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
+    var na = nextAction(o);
+    return '<article class="ocard" data-id="' + esc(o.id) + '" tabindex="0">' +
+      '<div class="ocard__top"><b class="num">' + esc(o.number) + '</b><span class="sub">' + esc(dt(o.createdAt)) + "</span></div>" +
+      '<div class="ocard__name">' + esc((o.lastName + " " + o.firstName).trim() || o.phone) + "</div>" +
+      '<div class="ocard__meta"><b class="num">' + uah(o.total) + '</b><span class="sub">' + esc(qty + " шт" + (o.cityName ? " · " + o.cityName : "")) + "</span></div>" +
+      (payTag(o) ? '<div class="ocard__tags">' + payTag(o) + "</div>" : "") +
+      (na ? '<div data-write><button type="button" class="btn btn--sm ocard__act" data-qa="' + na.act + '">' + icon(na.icon, "ico--sm") + esc(na.label) + "</button></div>" : "") +
+      "</article>";
+  }
+  function orderTable(items) {
+    return '<table class="table otable"><thead><tr><th>№</th><th>Дата</th><th>Клієнт</th><th>Товари</th><th class="r">Сума</th><th>Оплата</th><th>Статус</th><th>ТТН</th><th></th></tr></thead><tbody>' +
+      items.map(function (o) {
+        var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
+        var ship = o.shipments && o.shipments.filter(function (x) { return x.status !== "CANCELLED"; })[0];
+        var na = nextAction(o);
+        var names = o.items.map(function (it) { return it.name + (it.qty > 1 ? " ×" + it.qty : ""); }).join(", ");
+        return '<tr class="orow" data-id="' + esc(o.id) + '" tabindex="0">' +
+          '<td class="num"><b>' + esc(o.number) + "</b></td>" +
+          '<td class="sub num">' + esc(dt(o.createdAt)) + "</td>" +
+          "<td>" + esc((o.lastName + " " + o.firstName).trim()) + '<div class="sub num">' + esc(o.phone || "") + "</div></td>" +
+          '<td><span class="otable__items" title="' + esc(names) + '">' + esc(names) + '</span><div class="sub">' + qty + " шт</div></td>" +
+          '<td class="r num"><b>' + uah(o.total) + "</b></td>" +
+          "<td>" + (payTag(o) || '<span class="sub">' + esc(o.isPaid ? "оплачено" : PAYMENT[o.paymentType] || "") + "</span>") + "</td>" +
+          "<td>" + badge(o.status) + "</td>" +
+          '<td class="num sub">' + esc(ship ? ship.ttn : "—") + "</td>" +
+          '<td class="r" data-write>' + (na ? '<button type="button" class="btn btn--sm" data-qa="' + na.act + '">' + esc(na.label) + "</button>" : "") + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+  function onOrderCardClick(e) {
+    var row = e.target.closest(".orow, .ocard");
+    var more = e.target.closest("[data-board-more]");
+    if (more) { state.view = "list"; state.status = more.dataset.boardMore; state.page = 1; renderStatusSeg(); loadOrders(); return; }
+    if (!row) return;
+    var qa = e.target.closest("[data-qa]");
+    if (qa) { e.stopPropagation(); quickAction(row.dataset.id, qa.dataset.qa, qa); return; }
+    openOrder(row.dataset.id);
+  }
+  $("#ordersBoard").addEventListener("click", onOrderCardClick);
+  $("#ordersList").addEventListener("click", function (e) { if (e.target.closest(".orow")) onOrderCardClick(e); });
+  ["#ordersBoard", "#ordersList"].forEach(function (sel) {
+    $(sel).addEventListener("keydown", function (e) {
+      var row = e.target.closest(".orow, .ocard");
+      if (row && e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openOrder(row.dataset.id); }
+    });
+  });
   function loadOrders() {
+    markOrderView();
+    if (orderView() === "board") return loadBoard();
     var qs = new URLSearchParams({ page: String(state.page), pageSize: "50" });
     if (state.status) qs.set("status", state.status);
     if (state.q) qs.set("q", state.q);
@@ -425,7 +523,7 @@
       $("#pager").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("orders", "ico--xl") + "</div><p>Замовлень не знайдено.</p></div>";
       return;
     }
-    $("#ordersList").innerHTML = d.items.map(orderRow).join("");
+    $("#ordersList").innerHTML = orderView() === "table" ? orderTable(d.items) : d.items.map(orderRow).join("");
     var pages = Math.ceil(d.total / d.pageSize);
     $("#pager").innerHTML = pages > 1
       ? '<button class="btn btn--sm" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? " disabled" : "") + ' aria-label="Попередня сторінка">←</button>' +
@@ -780,7 +878,32 @@
   });
 
   // ── Клієнти (етап 10 + 11): пошук, сегменти чипами, фільтри в аркуші, догрузка списку ──
-  var cl = { page: 1, analytics: null, total: 0, shown: 0, pageSize: 50, loading: false, more: false };
+  var cl = { page: 1, analytics: null, total: 0, shown: 0, pageSize: 50, loading: false, more: false, sort: "recent" };
+  // Редизайн, крок 5: на комп'ютері клієнти — таблиця з сортуванням за стовпцями (сервер сортує всю базу, не сторінку).
+  var CL_COLS = [["name", "Клієнт"], ["", "Телефон"], ["", "Місто"], ["", "Джерело"], ["orders", "Замовлень"], ["spent", "Сума покупок"], ["lastOrder", "Остання покупка"], ["", "Сегменти"]];
+  function clTableHead() {
+    return '<table class="table ctable"><thead><tr>' + CL_COLS.map(function (c, i) {
+      var num_ = i >= 4 && i <= 5 ? ' class="r"' : "";
+      if (!c[0]) return "<th" + num_ + ">" + esc(c[1]) + "</th>";
+      var on = cl.sort === c[0];
+      return "<th" + num_ + ' aria-sort="' + (on ? (c[0] === "name" ? "ascending" : "descending") : "none") + '"><button type="button" class="th-sort' + (on ? " is-active" : "") + '" data-cl-sort="' + c[0] + '">' + esc(c[1]) + (on ? (c[0] === "name" ? " ↑" : " ↓") : "") + "</button></th>";
+    }).join("") + "</tr></thead><tbody></tbody></table>";
+  }
+  function clientTr(c) {
+    var name = c.fullName || c.igName || c.phone || "—";
+    var ig = c.igLogin ? "@" + c.igLogin : c.igName && c.fullName ? c.igName : "";
+    var tags = (c.segments || []).slice(0, 2).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ") +
+      (c.lossLabel ? ' <span class="tag tag--warn">' + esc(c.lossLabel) + "</span>" : "") + (c.optOut ? ' <span class="tag">стоп</span>' : "");
+    return '<tr class="crow" data-customer="' + esc(c.id) + '" tabindex="0">' +
+      '<td><span class="crow__who"><span class="ava ava--sm" aria-hidden="true">' + esc(initials(name)) + '</span><span><b>' + esc(name) + "</b>" + (ig ? '<span class="sub">' + esc(ig) + "</span>" : "") + "</span></span></td>" +
+      '<td class="num">' + esc(c.phone || "—") + "</td>" +
+      "<td>" + esc(c.cityName || "—") + "</td>" +
+      '<td class="sub">' + esc(c.source || "—") + "</td>" +
+      '<td class="r num">' + esc(c.orders || 0) + "</td>" +
+      '<td class="r num">' + (c.totalSpent ? uah(c.totalSpent) : "—") + "</td>" +
+      '<td class="sub num">' + esc(c.lastOrderAt ? shortTime(c.lastOrderAt) : "—") + "</td>" +
+      "<td>" + (tags || '<span class="sub">—</span>') + "</td></tr>";
+  }
   var SEG_ICON = { "подарунок": "🎁", "для себе": "☕", "чоловік-дарувальник": "🤵", "повторний": "🔁", "опт": "📦" };
   function clFilter() {
     var q = [];
@@ -791,6 +914,7 @@
     add("city", $("#clCity").value.trim());
     add("color", $("#clColor").value.trim().toLowerCase());
     if ($("#clBuyers").checked) q.push("buyers=1");
+    if (cl.sort !== "recent") q.push("sort=" + cl.sort);
     q.push("page=" + cl.page);
     return "?" + q.join("&");
   }
@@ -844,9 +968,17 @@
     api("/clients" + clFilter()).then(function (d) {
       if (reqPage !== cl.page) return;
       cl.total = d.total; cl.pageSize = d.pageSize || 50;
-      var html = d.items.map(clientRow).join("");
-      if (more) $("#customersList").insertAdjacentHTML("beforeend", html);
-      else $("#customersList").innerHTML = html;
+      var table = isDesk();
+      $("#customersList").classList.toggle("list-inset--table", table);
+      if (table) {
+        if (!more || !$("#customersList tbody")) $("#customersList").innerHTML = d.items.length ? clTableHead() : "";
+        var tb = $("#customersList tbody");
+        if (tb) tb.insertAdjacentHTML("beforeend", d.items.map(clientTr).join(""));
+      } else {
+        var html = d.items.map(clientRow).join("");
+        if (more) $("#customersList").insertAdjacentHTML("beforeend", html);
+        else $("#customersList").innerHTML = html;
+      }
       cl.shown = (more ? cl.shown : 0) + d.items.length;
       cl.more = cl.shown < d.total;
       if (!d.total) {
@@ -870,6 +1002,17 @@
   });
   ["#clSegment", "#clLoss", "#clBuyers"].forEach(function (sel) { $(sel).addEventListener("change", function () { loadCustomers(); }); });
   $("#clPager").addEventListener("click", function (e) { if (e.target.closest("[data-clmore]")) clMore(); });
+  $("#customersList").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-cl-sort]");
+    if (!b) return;
+    e.stopPropagation();
+    cl.sort = cl.sort === b.dataset.clSort ? "recent" : b.dataset.clSort;
+    loadCustomers();
+  }, true);
+  $("#customersList").addEventListener("keydown", function (e) {
+    var r = e.target.closest(".crow");
+    if (r && e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openCustomer(r.dataset.customer); }
+  });
   $("#clChips").addEventListener("click", function (e) {
     var b = e.target.closest("[data-cl-seg],[data-cl-buyers]");
     if (!b) return;
@@ -1572,6 +1715,26 @@
     var tr = e.target.closest("[data-customer]");
     if (tr) openCustomer(tr.dataset.customer);
   });
+  /** Редизайн, крок 5: хронологія клієнта — перший контакт, замовлення (зі статусом), діалоги; новіші зверху. */
+  function clientTimeline(c) {
+    var ev = [];
+    (c.orders || []).forEach(function (o) {
+      var bad = ["CANCELLED", "REFUSED", "RETURNED"].indexOf(o.status) >= 0;
+      ev.push({ at: o.createdAt, kind: bad ? "bad" : o.status === "DELIVERED" ? "ok" : "order", html: "Замовлення <b>" + esc(o.number) + "</b> · " + uah(o.total) + " " + badge(o.status), attrs: ' data-order="' + esc(o.id) + '"' });
+    });
+    (c.conversations || []).forEach(function (x) {
+      var ch = CHANNEL[x.channel] || ["💬", x.channel];
+      ev.push({ at: x.lastMessageAt, kind: "msg", html: "Діалог · " + esc(x.title || ch[1]), attrs: ' data-dialog="' + esc(x.id) + '"' });
+    });
+    var first = c.firstContactAt || c.firstSeenAt;
+    if (first) ev.push({ at: first, kind: "start", html: "Перший контакт" + (c.source ? " · " + esc(c.source) : ""), attrs: "" });
+    ev = ev.filter(function (x) { return x.at; }).sort(function (a, b) { return new Date(b.at) - new Date(a.at); }).slice(0, 15);
+    if (ev.length < 2) return "";
+    return '<section class="group"><h2 class="group__h">Хронологія</h2><ol class="tl">' + ev.map(function (x) {
+      var tag = x.attrs ? "button" : "div";
+      return '<li class="tl__i tl__i--' + x.kind + '"><' + tag + (x.attrs ? ' type="button" class="tl__b"' + x.attrs : ' class="tl__b"') + '><span class="tl__t">' + x.html + '</span><span class="sub">' + esc(dt(x.at)) + "</span></" + tag + "></li>";
+    }).join("") + "</ol></section>";
+  }
   function openCustomer(id) {
     api("/customers/" + id).then(function (d) {
       var c = d.customer;
@@ -1610,6 +1773,7 @@
             '<label class="cell cell--static switch"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + '><span class="cell__body"><span class="cell__title">Не писати клієнту</span><span class="cell__sub cell__sub--wrap">Без нагадувань і без аудиторії Meta</span></span></label>',
             "Теги — через кому.") +
           '<div class="row-inline"><button class="btn btn--primary btn--block" type="submit">Зберегти</button></div></form>' +
+        clientTimeline(c) +
         group("Замовлення", orders || '<div class="cell cell--static"><span class="sub">Замовлень немає.</span></div>') +
         (convs ? group("Діалоги", convs) : ""));
     }).catch(function (e) { toast(e.message, true); });
@@ -1655,11 +1819,33 @@
     if (p.stockQty == null) return '<span class="tag tag--ok">є</span>';
     return '<span class="tag ' + (p.stockQty > 0 ? "tag--ok" : "tag--warn") + '">' + num(p.stockQty) + " шт</span>";
   }
+  /** Стан складу для картки: вільно / резерв; «мало» — спокійний жовтий, а не аварійний червоний. */
+  function stockPill(p) {
+    if (!p.inStock) return '<span class="pill-st pill-st--off">Немає в наявності</span>';
+    if (p.stockQty == null) return '<span class="pill-st pill-st--ok">Є · без обліку</span>';
+    var free = p.stockQty - (p.reservedQty || 0);
+    var low = free <= 0 ? "off" : p.lowStockThreshold != null && free <= p.lowStockThreshold ? "low" : "ok";
+    return '<span class="pill-st pill-st--' + low + '">' + (free <= 0 ? "Немає вільних" : "Вільно " + num(free)) + "</span>" +
+      '<span class="sub num">склад ' + num(p.stockQty) + (p.reservedQty ? " · резерв " + num(p.reservedQty) : "") + "</span>";
+  }
+  function productCard(p) {
+    var meta = [p.volume, p.color].filter(function (v) { return v && v !== "—" && v !== "-"; }).join(" · ");
+    return '<button type="button" class="pcard' + (p.isActive ? "" : " is-off") + '" data-product="' + esc(p.id) + '">' +
+      '<span class="pcard__img">' + img(p, "pcard__thumb") + (p.isActive ? "" : '<span class="tag pcard__flag">приховано</span>') + "</span>" +
+      '<span class="pcard__body"><span class="pcard__name">' + esc(p.name) + "</span>" +
+      '<span class="sub">' + esc((meta ? meta + " · " : "") + p.sku) + "</span>" +
+      '<span class="pcard__price"><b class="num">' + uah(p.price) + "</b>" + (p.oldPrice ? ' <s class="sub num">' + uah(p.oldPrice) + "</s>" : "") + "</span>" +
+      '<span class="pcard__stock">' + stockPill(p) + "</span></span></button>";
+  }
   function renderProducts() {
     if (!prod.list.length) {
       $("#productsList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("products", "ico--xl") + "</div><p>Товарів не знайдено.</p></div>";
       return;
     }
+    // Редизайн, крок 6: на комп'ютері — сітка карток із фото; на телефоні — список, як був.
+    var grid = isDesk();
+    $("#productsList").classList.toggle("pgrid", grid);
+    if (grid) { $("#productsList").innerHTML = prod.list.map(productCard).join(""); return; }
     $("#productsList").innerHTML = prod.list.map(function (p) {
       return '<button type="button" class="cell cell--thumb' + (p.isActive ? "" : " is-off") + '" data-product="' + esc(p.id) + '">' + img(p) +
         '<span class="cell__body"><span class="cell__title">' + esc(p.name) + "</span>" +

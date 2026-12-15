@@ -79,7 +79,22 @@ const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a,
 const normTag = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60);
 const login = (v: string | null | undefined) => blank(v)?.replace(/^@+/, "").toLowerCase().slice(0, 100) ?? null;
 
-export type ClientFilter = { q?: string; segment?: string; city?: string; color?: string; loss?: string; source?: string; buyers?: boolean; page?: number; pageSize?: number };
+export type ClientFilter = { q?: string; segment?: string; city?: string; color?: string; loss?: string; source?: string; buyers?: boolean; page?: number; pageSize?: number; sort?: ClientSort };
+
+/** Редизайн, крок 5: сортування таблиці клієнтів. id — завжди останній ключ, щоб сторінки не перетасовувались. */
+export const CLIENT_SORTS = ["recent", "new", "name", "orders", "spent", "lastOrder"] as const;
+export type ClientSort = (typeof CLIENT_SORTS)[number];
+export function clientOrderBy(sort: ClientSort = "recent"): Prisma.CustomerOrderByWithRelationInput[] {
+  const last = { id: "desc" as const };
+  switch (sort) {
+    case "new": return [{ firstSeenAt: "desc" }, last];
+    case "name": return [{ fullName: { sort: "asc", nulls: "last" } }, { igName: { sort: "asc", nulls: "last" } }, last];
+    case "orders": return [{ totalOrders: "desc" }, { archiveOrders: "desc" }, last];
+    case "spent": return [{ totalSpent: "desc" }, last];
+    case "lastOrder": return [{ lastOrderAt: { sort: "desc", nulls: "last" } }, last];
+    default: return [{ lastContactAt: { sort: "desc", nulls: "last" } }, last];
+  }
+}
 
 export class ClientService {
   constructor(private readonly prisma: PrismaClient, private readonly now: () => Date = () => new Date()) {}
@@ -314,7 +329,7 @@ export class ClientService {
     const [items, total] = await Promise.all([
       this.prisma.customer.findMany({
         where,
-        orderBy: [{ lastContactAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+        orderBy: clientOrderBy(f.sort),
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {

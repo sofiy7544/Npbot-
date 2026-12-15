@@ -1005,3 +1005,86 @@ textarea.cp__cap { resize: vertical; }
   .dh__period .seg { width: 100%; }
   .dh__period .seg > button { flex: 1; }
 }
+
+/* ── Редизайн, крок 4: замовлення — таблиця й канбан (комп'ютер) ── */
+.only-desk { display: none !important; }
+@media (min-width: 768px) { .only-desk { display: flex !important; } }
+.viewbar { align-items: center; gap: 12px; margin: 0 0 12px; flex-wrap: wrap; }
+.viewbar .sub { font-size: 12px; }
+.seg--sm > button { padding: 4px 12px; font-size: 13px; }
+.list-inset--table { padding: 0; overflow-x: auto; }
+.otable { font-size: 13.5px; }
+.otable th { position: sticky; top: 0; background: var(--card-2); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 12px; }
+.otable td { padding: 10px 12px; vertical-align: middle; }
+.otable .r { text-align: right; }
+.otable tr.orow { cursor: pointer; }
+.otable tr.orow:hover td { background: var(--fill); }
+.otable tr.orow:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.otable__items { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otable .btn--sm { min-height: 30px; font-size: 13px; padding: 4px 10px; }
+.board { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+.board__col { background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-width: 0; }
+.board__h { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
+.board__list { display: grid; gap: 8px; }
+.board__empty { padding: 10px 4px; margin: 0; }
+.ocard {
+  display: grid; gap: 4px; padding: 11px 12px; cursor: pointer; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow);
+  transition: border-color .15s, box-shadow .15s;
+}
+.ocard:hover { border-color: var(--line-strong); box-shadow: var(--shadow-lg); }
+.ocard:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ocard__top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ocard__name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ocard__meta { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+.ocard__meta .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ocard__tags .tag { font-size: 11.5px; }
+.ocard__act { width: 100%; margin-top: 4px; min-height: 30px; font-size: 13px; }
+
+/* ── Редизайн, крок 5: клієнти — таблиця з сортуванням, хронологія ── */
+.ctable { font-size: 13.5px; }
+.ctable th { background: var(--card-2); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 12px; }
+.ctable td { padding: 9px 12px; vertical-align: middle; }
+.ctable .r { text-align: right; }
+.ctable tr.crow { cursor: pointer; }
+.ctable tr.crow:hover td { background: var(--fill); }
+.ctable tr.crow:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.crow__who { display: flex; align-items: center; gap: 10px; min-width: 180px; }
+.crow__who > span:last-child { display: grid; min-width: 0; }
+.crow__who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.th-sort:hover, .th-sort.is-active { color: var(--accent); }
+.tl { list-style: none; margin: 0; padding: 4px 0 4px 6px; }
+.tl__i { position: relative; padding: 0 0 0 20px; }
+.tl__i::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.tl__i:last-child::before { bottom: 50%; }
+.tl__i::after { content: ""; position: absolute; left: 0; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--card); border: 2px solid var(--muted-2); }
+.tl__i--ok::after { border-color: var(--success); background: var(--success); }
+.tl__i--bad::after { border-color: var(--danger); }
+.tl__i--order::after { border-color: var(--accent); }
+.tl__i--msg::after { border-color: var(--info); }
+.tl__b { display: grid; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; text-align: left; font: inherit; color: inherit; }
+button.tl__b { cursor: pointer; }
+button.tl__b:hover { background: var(--fill); }
+.tl__t { font-size: 14px; }
+
+/* ── Редизайн, крок 6: товари — сітка карток із фото ── */
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; background: none; border: 0; box-shadow: none; padding: 0; }
+.pcard {
+  display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s;
+}
+.pcard:hover { border-color: var(--line-strong); box-shadow: var(--shadow-lg); }
+.pcard.is-off { opacity: .62; }
+.pcard__img { position: relative; display: block; aspect-ratio: 1 / 1; background: var(--card-2); border-bottom: 1px solid var(--line); }
+.pcard__img .pcard__thumb { width: 100%; height: 100%; object-fit: contain; border-radius: 0; padding: 10px; display: grid; place-items: center; }
+.pcard__flag { position: absolute; top: 8px; left: 8px; }
+.pcard__body { display: grid; gap: 4px; padding: 10px 12px 12px; align-content: start; }
+.pcard__name { font-size: 14px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pcard__price { font-size: 15px; }
+.pcard__stock { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.pill-st { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill-st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill-st--ok { color: var(--success); background: var(--success-tint); }
+.pill-st--low { color: var(--warn); background: var(--warn-tint); }
+.pill-st--off { color: var(--muted); background: var(--fill); }

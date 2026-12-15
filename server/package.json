@@ -15,7 +15,7 @@
     "test:orders": "tsx src/domain/order-status.test.ts",
     "test:migrations": "tsx scripts/migrations-order.test.ts",
     "test:threads-pause": "tsx scripts/threads-pause.test.ts",
-    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts",
+    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts",
     "test:qa": "tsx scripts/qa-acceptance.ts",
     "test:meta": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/infrastructure/meta/meta.test.ts",
     "test:agent": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/application/use-cases/conversations/agent.test.ts",

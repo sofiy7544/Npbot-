@@ -143,6 +143,10 @@
           <button class="icon-btn" id="ordersFilters" title="Фільтри" aria-label="Фільтри"><svg class="ico"><use href="#i-filter"/></svg><i class="dotmark" id="filtersMark" hidden></i></button>
         </div>
         <div class="chips" id="activeFilters"></div>
+        <div class="viewbar only-desk"><div class="seg seg--sm" id="ordersView" role="group" aria-label="Вигляд">
+          <button type="button" data-view="list">Список</button><button type="button" data-view="table">Таблиця</button><button type="button" data-view="board">Канбан</button>
+        </div><span class="sub" id="ordersViewNote"></span></div>
+        <div id="ordersBoard" class="board" hidden></div>
         <div id="ordersList" class="list-inset list-inset--rows"></div>
         <div class="pager" id="pager"></div>
       </main>

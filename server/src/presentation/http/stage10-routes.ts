@@ -26,7 +26,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import type { RequisitesService } from "../../application/use-cases/admin/RequisitesService.js";
-import { ClientError, ClientService } from "../../application/use-cases/clients/ClientService.js";
+import { CLIENT_SORTS, ClientError, ClientService } from "../../application/use-cases/clients/ClientService.js";
 import { MEDIA_MAX_BYTES, MediaError, type MediaLibrary } from "../../application/use-cases/media/MediaLibrary.js";
 import { WaitlistError, type WaitlistService } from "../../application/use-cases/waitlist/WaitlistService.js";
 import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
@@ -78,6 +78,7 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
         buyers: z.string().optional(),
         page: z.coerce.number().int().min(1).max(10_000).optional(),
         pageSize: z.coerce.number().int().min(1).max(200).optional(),
+        sort: z.enum(CLIENT_SORTS).optional(),
       })
       .safeParse(req.query);
     if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
