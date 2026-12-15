@@ -112,6 +112,7 @@
         <button class="tab" data-tab="marketing"><svg class="ico"><use href="#i-marketing"/></svg><span>Маркетинг</span></button>
         <button class="tab" data-tab="marketing" data-sub="media" data-owner><svg class="ico"><use href="#i-media"/></svg><span>Медіа</span></button>
         <div class="sidebar__group">Керування</div>
+        <button class="tab" data-tab="finance" data-owner><svg class="ico"><use href="#i-calc"/></svg><span>Фінанси</span></button>
         <button class="tab" data-tab="analytics" data-owner><svg class="ico"><use href="#i-analytics"/></svg><span>Аналітика</span></button>
         <button class="tab" data-tab="schema"><svg class="ico"><use href="#i-schema"/></svg><span>Схема</span></button>
         <button class="tab" data-tab="settings" data-owner><svg class="ico"><use href="#i-settings"/></svg><span>Налаштування</span></button>
@@ -189,6 +190,12 @@
         </div>
         <!-- Етап 9: склад та інвентаризація -->
         <div id="prodWarehouse" hidden></div>
+      </main>
+
+      <!-- Фінанси (лише власник): собівартість, витрати, прибуток, рух коштів -->
+      <main id="tab-finance" class="screen" data-title="Фінанси" hidden>
+        <header class="lt"><h1>Фінанси</h1></header>
+        <div id="finBody"></div>
       </main>
 
       <!-- Етап 9: аналітика (лише власник) -->

@@ -51,6 +51,7 @@ import { StaffService, describeActor } from "./application/use-cases/admin/Staff
 import { StockService } from "./application/use-cases/warehouse/StockService.js";
 import { InventoryService } from "./application/use-cases/warehouse/InventoryService.js";
 import { AnalyticsService } from "./application/use-cases/analytics/AnalyticsService.js";
+import { FinanceService } from "./application/use-cases/finance/FinanceService.js";
 import { AdminReach } from "./infrastructure/telegram/AdminReach.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
 import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
@@ -546,6 +547,7 @@ export async function buildContainer() {
   // ── Етап 5: сайт, інтеграції, «Схема» ─────────────────────
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
   // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
+  const finance = new FinanceService({ prisma });
   const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days), adsConnected: () => adsCreds() !== null });
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
@@ -730,6 +732,7 @@ export async function buildContainer() {
     stock,
     inventory,
     analytics,
+    finance,
     // етап 10
     requisites,
     waitlist,

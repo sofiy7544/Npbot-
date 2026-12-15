@@ -173,7 +173,7 @@
     if (tab === state.tab && tab === "dialogs" && dlg.currentId) closeDialogView();
     showTab(tab);
   }
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "schema", "settings", "more"];
+  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "finance", "schema", "settings", "more"];
   var MAIN_TABS = ["overview", "orders", "dialogs", "customers"];
   function navKey() {
     if (state.tab === "products") return "products:" + (wh.view === "stock" ? "stock" : "catalog");
@@ -227,7 +227,7 @@
   });
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
-    if ((name === "settings" || name === "analytics") && !isOwner()) name = "overview";
+    if ((name === "settings" || name === "analytics" || name === "finance") && !isOwner()) name = "overview";
     if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
     if (typeof renderBulkBar === "function") setTimeout(renderBulkBar, 0);
@@ -243,6 +243,7 @@
     if (name === "marketing") loadMarketing();
     if (name === "settings") { applySetSection(); loadSettings(); }
     if (name === "analytics") loadAnalytics();
+    if (name === "finance") loadFinance();
     if (name === "more") renderMore();
     if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#schemaRoot"), CRM, isOwner());
     setNavTitle();
@@ -266,6 +267,7 @@
       group("Маркетинг і дані",
         cell({ icon: "marketing", tone: "pink", title: "Маркетинг", attrs: ' data-tab="marketing" data-sub="' + (isOwner() ? "ads" : "autopilot") + '"' }) +
         (isOwner() ? cell({ icon: "analytics", tone: "blue", title: "Аналітика", attrs: ' data-tab="analytics"' }) : "") +
+        (isOwner() ? cell({ icon: "calc", tone: "ok", title: "Фінанси", attrs: ' data-tab="finance"' }) : "") +
         (isOwner() ? cell({ icon: "media", tone: "teal", title: "Медіа", attrs: ' data-tab="marketing" data-sub="media"' }) : "") +
         cell({ icon: "schema", tone: "indigo", title: "Схема", attrs: ' data-tab="schema"' })) +
       (isOwner() ? group("", cell({ icon: "settings", tone: "grey", title: "Налаштування", attrs: ' data-tab="settings" data-sub=""' })) : "") +
@@ -1612,8 +1614,10 @@
   var OV_PERIOD = [[1, "Сьогодні"], [7, "7 днів"], [30, "30 днів"], [90, "90 днів"]];
   try { var savedPeriod = Number(localStorage.getItem("stanley_crm_period")); if ([1, 7, 30, 90].indexOf(savedPeriod) >= 0) ov.period = savedPeriod; } catch (e) { /* private mode */ }
   function loadOverview() {
-    return Promise.all([api("/dashboard"), api("/dashboard/period?days=" + ov.period)])
-      .then(function (r) { ov.data = r[0]; ov.per = r[1]; renderOverview(r[0]); })
+    // Фінанси: прибуток за той самий період — лише власнику (для інших /finance заборонений).
+    var t = kyivToday(), finQ = isOwner() ? api("/finance?from=" + dayAdd(t, -(ov.period - 1)) + "&to=" + t).catch(function () { return null; }) : Promise.resolve(null);
+    return Promise.all([api("/dashboard"), api("/dashboard/period?days=" + ov.period), finQ])
+      .then(function (r) { ov.data = r[0]; ov.per = r[1]; ov.fin = r[2] && r[2].report; renderOverview(r[0]); })
       .catch(function (e) { toast(e.message, true); });
   }
   function kpi(value, label, sub, attrs, cls) {
@@ -1688,6 +1692,19 @@
       '<line class="ch__grid" x1="0" x2="' + W + '" y1="' + T + '" y2="' + T + '"/>' +
       '<path class="ch__area" d="' + area + '"/><polyline class="ch__line" points="' + line + '"/>' + cols + "</svg></div>";
   }
+  /** Картка «Прибуток» на «Огляді»: справжній чистий прибуток із «Фінансів» або що саме бракує. */
+  function profitCard(f) {
+    if (!isOwner()) return kcard({ label: "Прибуток", value: "—", go: "overview", cls: "kc--off", foot: '<span class="kc__prev">Видно лише власнику</span>', hint: "Фінанси бачить лише власник." });
+    if (!f) return kcard({ label: "Прибуток", value: "—", go: "finance", cls: "kc--off", foot: '<span class="kc__prev">Відкрийте «Фінанси»</span>', hint: "Не вдалося порахувати фінанси." });
+    if (f.netProfit == null) {
+      var why = f.cogs.missing.length ? "Немає собівартості: " + f.cogs.missing.length + " тов." : f.expenses.ads.other.length ? "Реклама в іншій валюті" : "Не вистачає даних";
+      return kcard({ label: "Прибуток", value: "—", go: "finance", cls: "kc--off", foot: '<span class="kc__prev">' + esc(why) + "</span>",
+        hint: "Чистий прибуток за отриманими замовленнями. Не рахується, поки бракує собівартості — натисніть, щоб заповнити." });
+    }
+    return kcard({ label: "Прибуток", value: uah(f.netProfit), go: "finance", cls: f.netProfit < 0 ? "kc--warn" : "",
+      foot: '<span class="kc__prev">' + esc(f.margin == null ? "чистий" : "рентабельність " + num(f.margin, 1) + " %") + "</span>",
+      hint: "Чистий прибуток: виручка отриманих замовлень − собівартість − витрати (разом із Meta Ads). Деталі — у «Фінансах»." });
+  }
   function greeting() {
     var h = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Kyiv" }));
     return h < 5 ? "Доброї ночі" : h < 12 ? "Доброго ранку" : h < 18 ? "Добрий день" : "Добрий вечір";
@@ -1746,9 +1763,7 @@
         kcard({ label: "Повернення й відмови", value: num(cur.returns), go: "orders:RETURNED", cls: cur.returns ? "kc--warn" : "",
           foot: deltaChip(dl.returns, prev.returns, true) + '<span class="kc__prev">' + esc(uah(cur.returnsSum)) + "</span>",
           hint: "Замовлення, закриті за період як «Відмова» або «Повернення»." }) +
-        kcard({ label: "Прибуток", value: "—", go: "products", cls: "kc--off",
-          foot: '<span class="kc__prev">Потрібна собівартість товарів</span>',
-          hint: "Прибуток не рахуємо без собівартості: у товарів її ще не вказано. Жодних вигаданих цифр." }) +
+        profitCard(ov.fin) +
       "</div>" +
       '<div class="dgrid">' +
         '<section class="box dgrid__wide"><div class="box__h"><h3>Продажі</h3><span class="sub">' + esc(days === 1 ? "сьогодні по годинах" : "за " + days + " дн. по днях") + "</span></div>" +
@@ -2305,7 +2320,6 @@
     var goods = no.lines.reduce(function (s, l) { return s + l.price * l.qty; }, 0);
     var discount = Math.max(0, Number($("#noDiscount").value) || 0);
     var shipRaw = $("#noShip").value.trim();
-    var dtp = $("#noDelivery").value;
     var ship = shipRaw === "" ? 0 : Math.max(0, Number(shipRaw) || 0);
     var cod = 0;
     var total = Math.max(0, goods - discount + ship + cod);
@@ -4344,6 +4358,224 @@
   var AN_DAYS = { 7: "7 днів", 30: "30 днів", 90: "90 днів", 365: "Рік" };
   var FUNNEL_STEP = { page_view: "Відвідали сайт", product_view: "Дивились товар", add_to_cart: "Додали в кошик", checkout_start: "Почали оформлення", order_sent: "Надіслали замовлення" };
   var WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+  // ── Фінанси (лише власник) ─────────────────────────────────
+  // Усі цифри — із сервера (/finance). Якщо даних бракує, показуємо ЩО саме бракує, а не цифру.
+  var fin = { preset: "month", from: "", to: "", data: null, cats: [], costs: null, exp: null, costFilter: false, costQ: "" };
+  var FIN_PRESETS = [["month", "Цей місяць"], ["prev", "Минулий місяць"], ["7", "7 днів"], ["30", "30 днів"], ["90", "90 днів"], ["custom", "Свій період"]];
+  function kyivToday() { return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }); }
+  function dayAdd(d, n) { var t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  function finRange() {
+    var today = kyivToday();
+    if (fin.preset === "custom" && fin.from && fin.to) return { from: fin.from, to: fin.to };
+    if (fin.preset === "prev") { var end = dayAdd(today.slice(0, 8) + "01", -1); return { from: end.slice(0, 8) + "01", to: end }; }
+    if (/^\d+$/.test(fin.preset)) return { from: dayAdd(today, -(Number(fin.preset) - 1)), to: today };
+    return { from: today.slice(0, 8) + "01", to: today };
+  }
+  function shortDay(d) { return d.slice(8, 10) + "." + d.slice(5, 7); }
+  function loadFinance() {
+    var r = finRange(); fin.from = r.from; fin.to = r.to;
+    var qs = "?from=" + r.from + "&to=" + r.to;
+    if (!fin.data) $("#finBody").innerHTML = '<p class="sub">Рахую фінанси…</p>';
+    return Promise.all([api("/finance" + qs), api("/finance/expenses" + qs), api("/finance/costs")]).then(function (x) {
+      fin.data = x[0].report; fin.cats = x[0].categories; fin.exp = x[1].items; fin.costs = x[2].items;
+      renderFinance();
+    }).catch(function (e) { $("#finBody").innerHTML = '<p class="sub">' + esc(e.message) + "</p>"; });
+  }
+  function fcard(label, value, foot, hint, cls) {
+    return '<div class="kc kc--static' + (cls ? " " + cls : "") + '" title="' + esc(hint || "") + '"><span class="kc__label">' + esc(label) + "</span>" +
+      '<b class="kc__value num">' + esc(value) + '</b><span class="kc__foot">' + (foot || "") + "</span></div>";
+  }
+  function note(t) { return '<span class="kc__prev">' + esc(t) + "</span>"; }
+  function catLabel(k) { var c = fin.cats.find(function (x) { return x.key === k; }); return c ? c.label : k; }
+  function finChart(series) {
+    if (!series.length) return '<p class="sub">Немає даних.</p>';
+    var W = 640, H = 180, B = 22, T = 10, n = series.length, colW = W / n, bw = Math.max(2, Math.min(14, colW / 2 - 2));
+    var max = Math.max.apply(null, series.map(function (s) { return Math.max(s.revenue, s.expenses); }).concat([1]));
+    var every = Math.max(1, Math.ceil(n / 8));
+    var bars = series.map(function (s, i) {
+      var x = i * colW + colW / 2, hr = (H - T - B) * s.revenue / max, he = (H - T - B) * s.expenses / max;
+      return '<g class="ch__col"><title>' + esc(shortDay(s.day) + ": виручка " + uah(s.revenue) + " · витрати " + uah(s.expenses) + " · надійшло " + uah(s.inflow)) + "</title>" +
+        '<rect x="' + (i * colW).toFixed(1) + '" y="0" width="' + colW.toFixed(1) + '" height="' + (H - B) + '" class="fch__hit"/>' +
+        '<rect class="fch__rev" x="' + (x - bw - 1).toFixed(1) + '" y="' + (H - B - hr).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hr.toFixed(1) + '"/>' +
+        '<rect class="fch__exp" x="' + (x + 1).toFixed(1) + '" y="' + (H - B - he).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + he.toFixed(1) + '"/>' +
+        (i % every === 0 || i === n - 1 ? '<text x="' + x.toFixed(1) + '" y="' + (H - 6) + '">' + esc(shortDay(s.day)) + "</text>" : "") + "</g>";
+    }).join("");
+    return '<div class="ch"><span class="ch__max num">' + esc(uah(max)) + '</span><svg class="ch__svg" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="Виручка і витрати по днях">' +
+      '<line class="ch__base" x1="0" x2="' + W + '" y1="' + (H - B) + '" y2="' + (H - B) + '"/>' + bars + "</svg>" +
+      '<div class="fch__legend"><span><i class="fch__rev"></i>Виручка (отримані)</span><span><i class="fch__exp"></i>Витрати</span></div></div>';
+  }
+  function renderFinance() {
+    var d = fin.data, c = d.cogs, ex = d.expenses;
+    var seg = '<div class="seg fin-seg" role="group" aria-label="Період">' + FIN_PRESETS.map(function (p) {
+      var on = fin.preset === p[0];
+      return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-fin-preset="' + p[0] + '">' + esc(p[1]) + "</button>";
+    }).join("") + "</div>" +
+      (fin.preset === "custom" ? '<form class="fin-range" id="finRange"><input class="inp inp--sm" type="date" name="from" value="' + esc(d.from) + '" max="' + kyivToday() + '" aria-label="Від">' +
+        '<span>—</span><input class="inp inp--sm" type="date" name="to" value="' + esc(d.to) + '" max="' + kyivToday() + '" aria-label="До"><button class="btn btn--sm">Показати</button></form>' : "") +
+      '<span class="sub">' + esc(shortDay(d.from) + "." + d.from.slice(0, 4) + " — " + shortDay(d.to) + "." + d.to.slice(0, 4)) + "</span>";
+
+    var warn = [];
+    if (c.missing.length) {
+      warn.push("<b>Прибуток не рахується:</b> немає собівартості для " + c.missing.length + " " + (c.missing.length === 1 ? "товару" : "товарів") +
+        " (" + c.missing.reduce(function (s, m) { return s + m.units; }, 0) + " шт отримано за період): " +
+        esc(c.missing.slice(0, 6).map(function (m) { return m.name; }).join(", ")) + (c.missing.length > 6 ? "…" : "") +
+        ' <button type="button" class="btn btn--sm" data-fin-fill>Вказати собівартість</button>');
+    }
+    if (ex.ads.other.length) warn.push("<b>Реклама в іншій валюті</b> (" + esc(ex.ads.other.map(function (o) { return num(o.amount, 2) + " " + o.currency; }).join(", ")) + ") — без курсу чистий прибуток не рахуємо.");
+    if (c.unitsLate) warn.push(c.unitsLate + " шт пораховано за собівартістю, внесеною пізніше за дату замовлення (оцінка).");
+    if (!d.costsSet) warn.push("Собівартість ще не вказана в жодного товару — заповніть таблицю «Собівартість» нижче.");
+
+    var profitCls = d.netProfit == null ? "kc--off" : d.netProfit < 0 ? "kc--warn" : "";
+    var html = '<div class="toolbar dh__period fin-bar">' + seg + "</div>" +
+      (warn.length ? '<div class="fin-warn">' + warn.map(function (w) { return "<p>" + w + "</p>"; }).join("") + "</div>" : "") +
+      '<h3 class="fin-h">Прибуток</h3><div class="kgrid">' +
+        fcard("Виручка", uah(d.revenue.sum), note(d.revenue.orders + " отриманих замовл."), "Замовлення, які клієнт отримав за період (статус «Отримано»). Від неї рахується прибуток.") +
+        fcard("Собівартість", c.missing.length ? "—" : uah(c.known), note(c.missing.length ? "бракує даних" : c.unitsKnown + " шт"), "Кількість × закупівельна ціна, що діяла на дату замовлення.", c.missing.length ? "kc--off" : "") +
+        fcard("Валовий прибуток", d.grossProfit == null ? "—" : uah(d.grossProfit), note(d.grossProfit == null ? "потрібна собівартість" : d.grossMargin == null ? "немає виручки" : "маржа " + num(d.grossMargin, 1) + " %"), "Виручка − собівартість.", d.grossProfit == null ? "kc--off" : "") +
+        fcard("Витрати", uah(ex.profitTotal), note(ex.ads.uah ? "з них Meta Ads " + uah(ex.ads.uah) : "внесені вручну"), "Витрати, що зменшують прибуток: внесені вручну + Meta Ads. Закупівля товару й повернення коштів сюди не входять.") +
+        fcard("Чистий прибуток", d.netProfit == null ? "—" : uah(d.netProfit), note(d.netProfit == null ? "не вистачає даних" : "валовий − витрати"), "Валовий прибуток − витрати. Не рахується, якщо бракує собівартості чи курсу валюти.", profitCls) +
+        fcard("Рентабельність", d.margin == null ? "—" : num(d.margin, 1) + " %", note("чистий прибуток ÷ виручка"), "Скільки копійок прибутку з кожної гривні виручки.", d.margin == null ? "kc--off" : "") +
+      "</div>" +
+      '<h3 class="fin-h">Гроші</h3><div class="kgrid">' +
+        fcard("Надійшло", uah(d.cash.inflow), note("передопл. " + uah(d.cash.prepay) + " · наложка " + uah(d.cash.cod) + (d.cash.full ? " · повна оплата " + uah(d.cash.full) : "")), "Гроші за замовленнями: передоплата — на дату замовлення, наложка — коли посилку отримано. Одна оплата рахується один раз.") +
+        fcard("Витрачено", uah(d.cash.outflow), note("усі витрати, з закупівлею"), "Усі внесені витрати (включно із закупівлею товару й поверненнями) + Meta Ads.") +
+        fcard("Рух коштів", uah(d.cash.net), note("надійшло − витрачено"), "Скільки грошей додалось (або зменшилось) за період.", d.cash.net < 0 ? "kc--warn" : "") +
+        fcard("Очікуємо наложку", uah(d.receivables.sum), note(d.receivables.orders + " посилок у дорозі"), "Наложка за відправленими, ще не отриманими посилками (зараз, не за період).") +
+        fcard("Чекають оплати", uah(d.awaitingPayment.sum), note(d.awaitingPayment.orders + " замовл. з передоплатою"), "Нові й підтверджені замовлення з повною передоплатою, які ще не сплачені.") +
+        fcard("Оборот замовлень", uah(d.turnover.sum), note(d.turnover.orders + " замовл. · відмови " + d.returns.orders), "Усі замовлення, створені за період, без скасованих, відмов і повернень (як на «Огляді»). Це ще не гроші.") +
+      "</div>" +
+      '<div class="dgrid"><section class="box dgrid__wide"><div class="box__h"><h3>По днях</h3><span class="sub">виручка й витрати</span></div>' + finChart(d.series) + "</section>" +
+        '<section class="box"><div class="box__h"><h3>Витрати за категоріями</h3></div>' + expCats(d) + "</section></div>" +
+      expensesBox() + costsBox() +
+      '<details class="box fin-how"><summary>Як рахуються цифри</summary><ul>' +
+        "<li><b>Виручка</b> — лише отримані клієнтом замовлення, за датою отримання. Скасовані, відмови й повернення — не виручка.</li>" +
+        "<li><b>Собівартість</b> — ціна закупівлі, що діяла на дату замовлення. Зміна ціни не переписує минулі місяці.</li>" +
+        "<li><b>Витрати</b> — те, що ви внесли, плюс Meta Ads. «Закупівля товару» і «Повернення коштів» — лише рух грошей: у прибутку товар уже врахований через собівартість.</li>" +
+        "<li><b>Надійшло</b> — передоплата на дату замовлення, наложка — у день отримання посилки. Повернення передоплати після відмови внесіть витратою «Повернення коштів».</li>" +
+        "<li>Гроші — цілі гривні; реклама округлюється до гривні. Якщо даних бракує, CRM показує «—» і пише, чого саме бракує.</li>" +
+      "</ul></details>";
+    $("#finBody").innerHTML = html;
+  }
+  function expCats(d) {
+    var rows = d.expenses.byCategory.map(function (c) { return [c.label + (c.profit ? "" : " *"), c.amount]; });
+    if (d.expenses.ads.uah) rows.unshift(["Meta Ads (автоматично)", d.expenses.ads.uah]);
+    if (!rows.length) return '<p class="sub">Витрат за період немає.</p>';
+    var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }));
+    return rows.map(function (r) {
+      return '<div class="hbar"><span>' + esc(r[0]) + '</span><i><u style="width:' + Math.round((r[1] / max) * 100) + '%"></u></i><b class="num">' + esc(uah(r[1])) + "</b></div>";
+    }).join("") + (d.expenses.byCategory.some(function (c) { return !c.profit; }) ? '<p class="sub">* лише гроші, не зменшує прибуток</p>' : "");
+  }
+  function expensesBox() {
+    var opts = fin.cats.map(function (c) { return '<option value="' + c.key + '">' + esc(c.label) + "</option>"; }).join("");
+    var rows = fin.exp.map(function (e) {
+      return "<tr><td data-l=\"Дата\">" + esc(shortDay(e.day)) + '</td><td data-l="Категорія">' + esc(catLabel(e.category)) + '</td><td data-l="Сума" class="num">' + esc(uah(e.amount)) +
+        '</td><td data-l="Коментар">' + esc(e.note || "—") + '</td><td class="tr-act"><button type="button" class="btn btn--sm btn--ghost btn--danger" data-exp-del="' + esc(e.id) + '" title="Видалити витрату">' + icon("trash") + "</button></td></tr>";
+    }).join("");
+    return '<section class="box" id="finExpenses"><div class="box__h"><h3>Витрати</h3><span class="sub">' + fin.exp.length + " за період</span></div>" +
+      '<form id="expForm" class="fin-form">' +
+        '<label class="field">Дата<input class="inp" type="date" name="day" required value="' + esc(kyivToday()) + '" max="' + esc(kyivToday()) + '"></label>' +
+        '<label class="field">Категорія<select class="inp" name="category" required>' + opts + "</select></label>" +
+        '<label class="field">Сума, ₴<input class="inp" type="number" name="amount" min="1" step="1" required inputmode="numeric"></label>' +
+        '<label class="field fin-form__note">Коментар<input class="inp" name="note" maxlength="300" placeholder="напр. реклама у блогера"></label>' +
+        '<button class="btn btn--primary">Додати витрату</button></form>' +
+      (rows ? '<table class="table"><thead><tr><th>Дата</th><th>Категорія</th><th>Сума</th><th>Коментар</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>" : '<p class="sub">Витрат за період ще немає.</p>') +
+      "</section>";
+  }
+  function costRows() {
+    var q = fin.costQ.toLowerCase();
+    return fin.costs.filter(function (p) {
+      if (fin.costFilter && p.cost != null) return false;
+      return !q || (p.name + " " + p.sku + " " + (p.color || "")).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+  function costTable() {
+    var rows = costRows();
+    if (!rows.length) return '<p class="sub">Нічого не знайдено.</p>';
+    return '<table class="table"><thead><tr><th>Товар</th><th>Ціна</th><th>Собівартість, ₴</th><th>Націнка</th><th>Маржа</th></tr></thead><tbody>' +
+      rows.map(function (p) {
+        return "<tr" + (p.cost == null ? ' class="is-short"' : "") + '><td data-l="Товар">' + esc(p.name) + '<div class="sub">' + esc([p.volume, p.color, p.sku].filter(Boolean).join(" · ")) + (p.isActive ? "" : " · прихований") + "</div></td>" +
+          '<td data-l="Ціна" class="num">' + esc(uah(p.price)) + "</td>" +
+          '<td data-l="Собівартість"><input class="inp inp--sm fin-cost" type="number" min="0" step="1" inputmode="numeric" data-cost-sku="' + esc(p.sku) + '" value="' + (p.cost == null ? "" : p.cost) + '" placeholder="не вказано" aria-label="Собівартість ' + esc(p.name) + '"></td>' +
+          '<td data-l="Націнка" class="num">' + (p.markup == null ? "—" : esc(num(p.markup, 1) + " %")) + "</td>" +
+          '<td data-l="Маржа" class="num">' + (p.margin == null ? "—" : esc(num(p.margin, 1) + " %")) + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+  function costsBox() {
+    var missing = fin.costs.filter(function (p) { return p.cost == null && p.isActive; }).length;
+    return '<section class="box" id="finCosts"><div class="box__h"><h3>Собівартість товарів</h3><span class="sub">' +
+      (missing ? esc("без собівартості: " + missing) : "усі активні товари заповнено") + "</span></div>" +
+      '<p class="sub">Ціна закупівлі за 1 шт. Видно лише власнику. Нова ціна діє з моменту збереження — минулі замовлення рахуються за старою. ' +
+      "Збереження — коли виходите з поля (або Enter).</p>" +
+      '<div class="fin-form"><input class="inp" id="costQ" placeholder="Пошук товару" value="' + esc(fin.costQ) + '">' +
+      '<label class="fin-chk"><input type="checkbox" id="costMissing"' + (fin.costFilter ? " checked" : "") + "> лише без собівартості</label></div>" +
+      '<div id="costTable">' + costTable() + "</div></section>";
+  }
+  function saveCost(inp) {
+    var raw = inp.value.trim();
+    var p = fin.costs.find(function (x) { return x.sku === inp.dataset.costSku; });
+    if (!p || raw === "" || Number(raw) === p.cost) return;
+    var v = Number(raw);
+    if (!Number.isInteger(v) || v < 0) { toast("Собівартість — ціле число гривень", true); inp.value = p.cost == null ? "" : p.cost; return; }
+    if (v >= p.price && !confirm("Собівартість " + uah(v) + " не менша за ціну продажу " + uah(p.price) + ". Зберегти?")) { inp.value = p.cost == null ? "" : p.cost; return; }
+    inp.disabled = true;
+    api("/finance/costs/" + encodeURIComponent(p.sku), { method: "PUT", body: { cost: v } }).then(function () {
+      toast("Собівартість збережено: " + p.name);
+      return loadFinance();
+    }).catch(function (e) { toast(e.message, true); inp.disabled = false; });
+  }
+  var finEl = $("#finBody");
+  finEl.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-fin-preset]");
+    if (b) {
+      fin.preset = b.dataset.finPreset;
+      try { localStorage.setItem("stanley_crm_fin", fin.preset); } catch (x) { /* private mode */ }
+      if (fin.preset === "custom") { fin.from = fin.data.from; fin.to = fin.data.to; renderFinance(); return; }
+      loadFinance(); return;
+    }
+    if (e.target.closest("[data-fin-fill]")) {
+      fin.costFilter = true;
+      $("#costMissing").checked = true; $("#costTable").innerHTML = costTable();
+      $("#finCosts").scrollIntoView({ behavior: "smooth", block: "start" });
+      var first = $("#costTable .fin-cost"); if (first) setTimeout(function () { first.focus(); }, 400);
+      return;
+    }
+    var del = e.target.closest("[data-exp-del]");
+    if (del) {
+      var x = fin.exp.find(function (it) { return it.id === del.dataset.expDel; });
+      if (!x || !confirm("Видалити витрату " + uah(x.amount) + " («" + catLabel(x.category) + "», " + shortDay(x.day) + ")?")) return;
+      del.disabled = true;
+      api("/finance/expenses/" + x.id, { method: "DELETE" }).then(function () { toast("Витрату видалено"); loadFinance(); })
+        .catch(function (er) { toast(er.message, true); del.disabled = false; });
+    }
+  });
+  finEl.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target;
+    if (f.id === "finRange") {
+      if (!f.from.value || !f.to.value || f.from.value > f.to.value) { toast("Перевірте дати періоду", true); return; }
+      fin.from = f.from.value; fin.to = f.to.value; loadFinance(); return;
+    }
+    if (f.id === "expForm") {
+      var amount = Number(f.amount.value);
+      if (!Number.isInteger(amount) || amount < 1) { toast("Сума — ціле число гривень, більше 0", true); return; }
+      var btn = f.querySelector("button"); btn.disabled = true;
+      api("/finance/expenses", { method: "POST", body: { day: f.day.value, category: f.category.value, amount: amount, note: f.note.value.trim() } })
+        .then(function () { toast("Витрату додано"); return loadFinance(); })
+        .catch(function (er) { toast(er.message, true); btn.disabled = false; });
+    }
+  });
+  finEl.addEventListener("change", function (e) {
+    if (e.target.matches(".fin-cost")) saveCost(e.target);
+    if (e.target.id === "costMissing") { fin.costFilter = e.target.checked; $("#costTable").innerHTML = costTable(); }
+  });
+  finEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target.matches(".fin-cost")) { e.preventDefault(); e.target.blur(); }
+  });
+  finEl.addEventListener("input", function (e) {
+    if (e.target.id === "costQ") { fin.costQ = e.target.value; $("#costTable").innerHTML = costTable(); }
+  });
+  try { var savedFin = localStorage.getItem("stanley_crm_fin"); if (savedFin && savedFin !== "custom" && FIN_PRESETS.some(function (p) { return p[0] === savedFin; })) fin.preset = savedFin; } catch (e) { /* private mode */ }
+
   function loadAnalytics() {
     var box = $("#anBody");
     if (!an.data) box.innerHTML = '<p class="sub">Рахую аналітику…</p>';

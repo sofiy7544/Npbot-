@@ -1125,3 +1125,34 @@ body.has-bulk main { padding-bottom: 90px; }
 #ordersMine.is-active { background: var(--primary); color: #fff; }
 .bulkbar select.inp--sm { min-width: 210px; }
 body:has(#drawer:not([hidden])) .bulkbar { display: none; }
+
+/* ── Фінанси ── */
+.kc--static { cursor: default; }
+.kc--static:hover { border-color: var(--line); box-shadow: var(--shadow); }
+.kc--static:active { transform: none; }
+.fin-h { margin: 6px 0 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.fin-bar .seg { flex-wrap: wrap; }
+.fin-range { display: inline-flex; align-items: center; gap: 6px; }
+.fin-warn { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--warn-tint); background: color-mix(in srgb, var(--warn-tint) 45%, var(--card)); border-radius: var(--radius); font-size: 14px; }
+.fin-warn p { margin: 4px 0; }
+.fin-warn .btn { margin-left: 6px; }
+.fin-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 4px 0 14px; }
+.fin-form .field { flex: 0 1 170px; margin: 0; }
+.fin-form .field:nth-child(2) { flex-basis: 260px; }
+.fin-form .fin-form__note { flex: 1 1 220px; }
+.fin-form > .inp { flex: 1 1 220px; }
+.fin-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+.fin-cost { width: 130px; }
+#finCosts tr.is-short td { background: var(--warn-tint); }
+#finBody .box { margin-bottom: 16px; }
+#finBody .hbar { grid-template-columns: minmax(120px, 1.3fr) 1fr 100px; }
+.tr-act { text-align: right; width: 48px; }
+.fch__hit { fill: transparent; }
+.ch__col rect.fch__rev, i.fch__rev { fill: var(--chart); background: var(--chart); }
+.ch__col rect.fch__exp, i.fch__exp { fill: var(--warn-dot); background: var(--warn-dot); }
+.ch__col:hover rect.fch__hit { fill: var(--fill); }
+.fch__legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.fch__legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.fin-how summary { cursor: pointer; font-weight: 600; }
+.fin-how ul { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.55; color: var(--muted); }
+@media (max-width: 767px) { .fin-cost { width: 100%; } .fin-form .field { flex: 1 1 100%; } }

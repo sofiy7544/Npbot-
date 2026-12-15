@@ -1237,3 +1237,32 @@ model MediaItem {
   @@index([site, createdAt(sort: Desc)])
   @@index([autopilot])
 }
+
+// ── Фінанси (лише власник) ──────────────────────────────────────
+// Собівартість — ОКРЕМОЮ історією, не полем Product: товари читають сайт, бот і менеджери,
+// тож закупівельна ціна туди не потрапляє. Поточна = остання за validFrom/createdAt.
+model ProductCostChange {
+  id        BigInt   @id @default(autoincrement())
+  sku       String
+  cost      Int                                    // грн за 1 шт
+  note      String   @default("")
+  actor     String?
+  createdAt DateTime @default(now())
+
+  @@index([sku, createdAt])
+}
+
+// Витрати магазину, внесені вручну. Видалення — м'яке (deletedAt), для історії.
+model Expense {
+  id        BigInt    @id @default(autoincrement())
+  day       String                                  // YYYY-MM-DD за Києвом
+  category  String                                  // domain/finance-rules.ts EXPENSE_CATEGORIES
+  amount    Int                                     // грн, > 0
+  note      String    @default("")
+  actor     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([deletedAt, day])
+}

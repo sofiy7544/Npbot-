@@ -99,6 +99,7 @@ async function main() {
           botUsername: () => container.botControl.state().username || cfg.TG_BOT_USERNAME,
         },
         analytics: container.analytics,
+        finance: container.finance,
         // Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування.
         stage10: {
           prisma: container.prisma,

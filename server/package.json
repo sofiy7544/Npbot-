@@ -15,7 +15,7 @@
     "test:orders": "tsx src/domain/order-status.test.ts",
     "test:migrations": "tsx scripts/migrations-order.test.ts",
     "test:threads-pause": "tsx scripts/threads-pause.test.ts",
-    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts && tsx src/application/use-cases/health/db-watch.test.ts && tsx src/domain/bulk-rules.test.ts",
+    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts && tsx src/application/use-cases/health/db-watch.test.ts && tsx src/domain/bulk-rules.test.ts && tsx src/domain/finance-rules.test.ts",
     "test:qa": "tsx scripts/qa-acceptance.ts",
     "test:stage7api": "tsx scripts/stage7-api.ts",
     "test:meta": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/infrastructure/meta/meta.test.ts",
@@ -47,7 +47,8 @@
     "test:stage11": "tsx scripts/stage11.test.ts",
     "test:stage12": "tsx scripts/stage12.test.ts",
     "test:stage13": "tsx scripts/stage13.test.ts",
-    "lint:strict": "eslint . --max-warnings=0"
+    "lint:strict": "eslint . --max-warnings=0",
+    "test:finance-api": "tsx scripts/finance-api.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
