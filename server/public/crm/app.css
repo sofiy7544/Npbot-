@@ -1173,3 +1173,14 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
 .pur-seg { margin-bottom: 12px; }
 #purBody tr.is-short td { background: var(--warn-tint); }
 @media (max-width: 767px) { .pur-sum { margin-left: 0; width: 100%; } .pur-lines .pur-in { width: 100%; } }
+
+/* Соцмережі */
+.soc-pl h3 .ico { vertical-align: -3px; }
+.soc-form .field { flex: 1 1 200px; }
+.soc-form .soc-url { flex-basis: 100%; }
+.soc-cands { display: grid; gap: 6px; margin: 10px 0; }
+.soc-cand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 400; }
+.soc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#socForm .seg { display: inline-flex; margin: 0 6px 10px 0; }
+#socForm textarea.inp { width: 100%; resize: vertical; }
+

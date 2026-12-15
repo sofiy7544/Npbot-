@@ -50,6 +50,7 @@
     "lint:strict": "eslint . --max-warnings=0",
     "test:bot-roles": "tsx scripts/bot-roles.test.ts",
     "test:group-posts": "tsx scripts/group-posts-db.ts",
+    "test:social": "tsx scripts/social-db.ts",
     "test:purchase-api": "tsx scripts/purchase-api.ts",
     "test:finance-api": "tsx scripts/finance-api.ts"
   },

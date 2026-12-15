@@ -173,7 +173,7 @@
     if (tab === state.tab && tab === "dialogs" && dlg.currentId) closeDialogView();
     showTab(tab);
   }
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "finance", "purchases", "schema", "settings", "more"];
+  var TABS = ["overview", "orders", "dialogs", "social", "customers", "products", "marketing", "analytics", "finance", "purchases", "schema", "settings", "more"];
   var MAIN_TABS = ["overview", "orders", "dialogs", "customers"];
   function navKey() {
     if (state.tab === "products") return "products:" + (wh.view === "stock" ? "stock" : "catalog");
@@ -245,6 +245,7 @@
     if (name === "analytics") loadAnalytics();
     if (name === "finance") loadFinance();
     if (name === "purchases") loadPurchases();
+    if (name === "social") loadSocial();
     if (name === "more") renderMore();
     if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#schemaRoot"), CRM, isOwner());
     setNavTitle();
@@ -268,6 +269,7 @@
       group("Маркетинг і дані",
         cell({ icon: "marketing", tone: "pink", title: "Маркетинг", attrs: ' data-tab="marketing" data-sub="' + (isOwner() ? "ads" : "autopilot") + '"' }) +
         (isOwner() ? cell({ icon: "analytics", tone: "blue", title: "Аналітика", attrs: ' data-tab="analytics"' }) : "") +
+        cell({ icon: "instagram", tone: "pink", title: "Соцмережі", attrs: ' data-tab="social"' }) +
         (isOwner() ? cell({ icon: "calc", tone: "ok", title: "Фінанси", attrs: ' data-tab="finance"' }) : "") +
         (isOwner() ? cell({ icon: "truck", tone: "info", title: "Закупівлі", attrs: ' data-tab="purchases"' }) : "") +
         (isOwner() ? cell({ icon: "media", tone: "teal", title: "Медіа", attrs: ' data-tab="marketing" data-sub="media"' }) : "") +
@@ -1419,7 +1421,7 @@
     var orders = (c.orders || []).map(function (o) {
       return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
     }).join(" ");
-    var isThreads = c.channel === "THREADS";
+    var isThreads = c.channel === "THREADS" && !c.manual;
     var warn = "";
     if (!c.windowOpen) warn = '<p class="notice">Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
     else if (!c.live) warn = '<p class="notice">Відправка в ' + esc(CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel) + " не налаштована на сервері — відповідь збережеться лише в CRM.</p>";
@@ -1445,9 +1447,10 @@
       (isThreads ? '<div id="dvDrafts"></div>' : '<div id="dvHandoff"></div>') +
       warn +
       '<form class="dv__compose" id="dvCompose">' +
-      '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="Повідомлення" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
+      '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="' + (c.manual ? "Що Ви відповіли на платформі" : "Повідомлення") + '" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
       '<button class="btn btn--primary send" type="submit" aria-label="Надіслати" title="Надіслати"' + (c.windowOpen ? "" : " disabled") + ">" + icon("send") + "</button>" +
       "</form>" +
+      (c.manual ? '<p class="sub">Діалог додано вручну: CRM нічого не надсилає сама. Надішліть відповідь на платформі, а тут збережіть її текст — це історія для команди.</p>' : "") +
       (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
         : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>') +
       "</div>";
@@ -4604,6 +4607,129 @@
     if (e.target.id === "costQ") { fin.costQ = e.target.value; $("#costTable").innerHTML = costTable(); }
   });
   try { var savedFin = localStorage.getItem("stanley_crm_fin"); if (savedFin && savedFin !== "custom" && FIN_PRESETS.some(function (p) { return p[0] === savedFin; })) fin.preset = savedFin; } catch (e) { /* private mode */ }
+
+  // ── Соцмережі: стан підключень і ручні звернення (власник і менеджери) ──
+  // Статус «Працює» — лише за доказом із бази (сервер), не за наявністю ключа.
+  var soc = { caps: null, form: { platform: "INSTAGRAM", kind: "dm" }, preview: null, choice: "auto", last: null };
+  var SOC_PLATFORM = { INSTAGRAM: ["Instagram", "instagram"], FACEBOOK: ["Facebook", "facebook"], THREADS: ["Threads", "threads"] };
+  var SOC_KIND = { dm: "Повідомлення", comment: "Коментар", mention: "Згадка" };
+  var SOC_FEATURE = { messages: "Вхідні повідомлення", replies: "Відповіді клієнту", comments: "Коментарі", publishing: "Публікації", history: "Історія", analytics: "Статистика" };
+  var SOC_STATUS = {
+    AVAILABLE: ["Працює", "ok"], LIMITED: ["Обмежено", "warn"], USER_ASSISTED: ["Вручну", "info"], IMPORT_ONLY: ["Лише імпорт", "info"],
+    EXPERIMENTAL: ["Експеримент", "warn"], UNAVAILABLE: ["Недоступно", "bad"], DISABLED: ["Вимкнено", ""],
+  };
+  function socTag(st) { var m = SOC_STATUS[st] || [st, ""]; return '<span class="tag' + (m[1] ? " tag--" + m[1] : "") + '">' + esc(m[0]) + "</span>"; }
+  function socDate(iso) { return iso ? new Date(iso).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"; }
+  function loadSocial() {
+    if (!soc.caps) $("#socBody").innerHTML = '<p class="sub">' + esc(t("common.loading")) + "</p>";
+    renderSocial();
+    return api("/social/capabilities").then(function (d) { soc.caps = d; $("#socCaps").innerHTML = socCaps(); })
+      .catch(function (e) { var el = $("#socCaps"); if (el) el.innerHTML = '<p class="sub">' + esc(e.message) + "</p>"; });
+  }
+  function socCaps() {
+    if (!soc.caps) return '<p class="sub">' + esc(t("common.loading")) + "</p>";
+    return soc.caps.platforms.map(function (p) {
+      return '<div class="box soc-pl"><h3 class="fin-h">' + icon(SOC_PLATFORM[p.platform][1]) + " " + esc(SOC_PLATFORM[p.platform][0]) + " " + socTag(p.summary) + "</h3>" +
+        '<table class="table soc-caps"><thead><tr><th>Можливість</th><th>Стан</th><th>Як</th><th>Пояснення</th><th>Підтверджено</th></tr></thead><tbody>' +
+        p.rows.map(function (r) {
+          return '<tr><td data-l="Можливість">' + esc(SOC_FEATURE[r.feature] || r.feature) + '</td><td data-l="Стан">' + socTag(r.status) + "</td>" +
+            '<td data-l="Як">' + esc(r.method) + '</td><td data-l="Пояснення">' + esc(r.reason) + (r.lastError ? '<div class="sub neg">' + esc(r.lastError) + "</div>" : "") + "</td>" +
+            '<td data-l="Підтверджено">' + esc(socDate(r.confirmedAt)) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    }).join("") + '<p class="sub">Перевірено: ' + esc(socDate(soc.caps.checkedAt)) + ". «Працює» — лише коли за останні 30 днів реально прийшло або пішло повідомлення.</p>";
+  }
+  function socSeg(name, map, cur) {
+    return '<div class="seg" role="group" data-soc-seg="' + name + '">' + Object.keys(map).map(function (k) {
+      return '<button type="button" data-soc-val="' + k + '"' + (k === cur ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + ">" + esc(Array.isArray(map[k]) ? map[k][0] : map[k]) + "</button>";
+    }).join("") + "</div>";
+  }
+  function socCandidates() {
+    var pv = soc.preview;
+    if (!pv) return "";
+    var opts = pv.candidates.map(function (c) {
+      return '<label class="soc-cand"><input type="radio" name="socCust" value="' + esc(c.id) + '"' + (soc.choice === c.id ? " checked" : "") + "> <b>" + esc(c.fullName || (c.igLogin ? "@" + c.igLogin : "Клієнт #" + c.id)) + "</b> " +
+        '<span class="tag' + (c.score >= 0.9 ? " tag--ok" : " tag--warn") + '">' + Math.round(c.score * 100) + "%</span>" +
+        '<span class="sub"> ' + esc([c.phone, c.igLogin ? "@" + c.igLogin : "", c.totalOrders ? "замовлень: " + c.totalOrders : ""].filter(Boolean).join(" · ")) + " — " + esc(c.reasons.join(", ")) + "</span></label>";
+    }).join("");
+    return '<div class="soc-cands"><p class="sub">' + (pv.existingConversationId ? "Цей нік уже є в «Діалогах» — повідомлення додасться в той самий діалог. " : "") +
+      (pv.candidates.length ? "Схожі клієнти:" : "Схожих клієнтів не знайдено.") + "</p>" + opts +
+      '<label class="soc-cand"><input type="radio" name="socCust" value="new"' + (soc.choice === "new" ? " checked" : "") + "> Створити нового клієнта</label>" +
+      '<label class="soc-cand"><input type="radio" name="socCust" value="none"' + (soc.choice === "none" ? " checked" : "") + "> Без клієнта (прив'язати пізніше)</label></div>";
+  }
+  function renderSocial() {
+    var f = soc.form;
+    $("#socBody").innerHTML =
+      '<form class="box" id="socForm"><h3 class="fin-h">Додати звернення</h3>' +
+      '<p class="sub">Повідомлення, коментар або згадка з Instagram, Facebook чи Threads потрапить у «Діалоги» і прив\'яжеться до клієнта. Нікому нічого не надсилається.</p>' +
+      socSeg("platform", SOC_PLATFORM, f.platform) + " " + socSeg("kind", SOC_KIND, f.kind) +
+      '<div class="fin-form soc-form">' +
+        '<label class="field">' + (f.platform === "FACEBOOK" ? "Ім'я або посилання на профіль" : "Нік або посилання на профіль") + '<input class="inp" name="handle" required maxlength="200" autocomplete="off" spellcheck="false" placeholder="' + (f.platform === "FACEBOOK" ? "Олена Коваль" : "@nickname") + '" value="' + esc(f.handle || "") + '"></label>' +
+        '<label class="field">Ім\'я (необовʼязково)<input class="inp" name="name" maxlength="120" autocomplete="off" value="' + esc(f.name || "") + '"></label>' +
+        '<label class="field">Телефон (необовʼязково)<input class="inp" name="phone" maxlength="30" autocomplete="off" placeholder="0XXXXXXXXX" value="' + esc(f.phone || "") + '"></label>' +
+        '<label class="field soc-url">Посилання на пост / коментар (необовʼязково)<input class="inp" name="url" maxlength="500" autocomplete="off" placeholder="https://www.instagram.com/p/…" value="' + esc(f.url || "") + '"></label>' +
+      "</div>" +
+      '<label class="field">Текст<textarea class="inp" name="text" rows="3" maxlength="4000" required placeholder="Що написав клієнт">' + esc(f.text || "") + "</textarea></label>" +
+      '<div id="socCands">' + socCandidates() + "</div>" +
+      '<div class="soc-actions"><button class="btn" type="button" data-soc-preview>Знайти клієнта</button> ' +
+      '<button class="btn btn--primary" type="submit"' + (soc.preview ? "" : " disabled") + ">Додати в «Діалоги»</button>" +
+      (soc.last ? ' <button class="btn btn--ghost" type="button" data-soc-open="' + esc(soc.last) + '">Відкрити діалог</button>' : "") + "</div></form>" +
+      '<h2 class="fin-h">Стан підключень</h2><div id="socCaps">' + socCaps() + "</div>";
+  }
+  function socRead() {
+    var el = $("#socForm"); if (!el) return;
+    ["handle", "name", "phone", "url", "text"].forEach(function (k) { soc.form[k] = el.elements[k].value; });
+  }
+  function socBody() {
+    var f = soc.form, b = { platform: f.platform, kind: f.kind, handle: (f.handle || "").trim(), text: (f.text || "").trim() };
+    ["name", "phone", "url"].forEach(function (k) { if ((f[k] || "").trim()) b[k] = f[k].trim(); });
+    return b;
+  }
+  var socEl = $("#tab-social");
+  socEl.addEventListener("click", function (e) {
+    var sb = e.target.closest("[data-soc-val]");
+    if (sb) {
+      socRead();
+      soc.form[sb.parentNode.getAttribute("data-soc-seg")] = sb.getAttribute("data-soc-val");
+      soc.preview = null; soc.choice = "auto";
+      renderSocial(); return;
+    }
+    if (e.target.closest("[data-soc-preview]")) {
+      socRead();
+      api("/social/intake/preview", { method: "POST", body: socBody() }).then(function (d) {
+        soc.preview = d;
+        soc.choice = d.autoLinkId || (d.candidates.length ? "none" : "new");
+        $("#socCands").innerHTML = socCandidates();
+        $("#socForm").querySelector("[type=submit]").disabled = false;
+      }).catch(function (err) { toast(err.message, true); });
+      return;
+    }
+    var op = e.target.closest("[data-soc-open]");
+    if (op) { showTab("dialogs"); openDialog(op.getAttribute("data-soc-open")); }
+  });
+  socEl.addEventListener("change", function (e) {
+    if (e.target.name === "socCust") soc.choice = e.target.value;
+  });
+  socEl.addEventListener("input", function (e) {
+    // Змінили дані — попередній пошук клієнта вже не актуальний.
+    if (e.target.closest("#socForm") && soc.preview && ["handle", "name", "phone"].indexOf(e.target.name) >= 0) {
+      soc.preview = null; soc.choice = "auto";
+      $("#socCands").innerHTML = ""; $("#socForm").querySelector("[type=submit]").disabled = true;
+    }
+  });
+  socEl.addEventListener("submit", function (e) {
+    if (e.target.id !== "socForm") return;
+    e.preventDefault(); socRead();
+    var b = socBody(), c = soc.choice;
+    b.customer = c === "auto" || c === "new" || c === "none" ? c : { id: c };
+    var btn = e.target.querySelector("[type=submit]"); btn.disabled = true;
+    api("/social/intake", { method: "POST", body: b }).then(function (d) {
+      toast(d.duplicate ? "Це звернення вже є в діалозі" : d.createdCustomer ? "Додано, створено клієнта" : "Додано в «Діалоги»");
+      soc.last = d.conversationId;
+      soc.form = { platform: soc.form.platform, kind: soc.form.kind };
+      soc.preview = null; soc.choice = "auto";
+      loadSocial(); loadDialogs();
+    }).catch(function (err) { btn.disabled = false; toast(err.message, true); });
+  });
 
   // ── Закупки й постачальники (лише власник) ───────────────────
   // Прийняти на склад — один раз (сервер), оплата — витрата «Закупівля товару» у «Фінансах».

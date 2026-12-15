@@ -189,6 +189,13 @@ Posta = "shipping" — `orders/TtnApprovalService` (setting `ttn.confirmInPosta`
 Чеки = "payments" — `receiptGroup` in `HandleIncomingMessageUseCase` (copies the Telegram file); admin DM only as fallback.
 ПОСТАВКИ = "supplies" — `PurchaseService.announceArrival`. Group texts: `domain/group-posts.ts`. Tests: `test:group-posts`, `test:bot-roles`.
 
+**Social Engine** (`notes/social-engine/`): no Meta app needed, no unofficial libraries (audit in `github-audit.md`). Pure
+`domain/social.ts` — capability matrix (AVAILABLE only with evidence: an automatic message in the last 30 days; manual
+messages never count), handle normalization, match scoring (auto-link only a single ≥ 0.9 match). `social/SocialService.ts`,
+routes `/api/crm/social/{capabilities,intake/preview,intake}` (owner + managers). Manual dialogs are `Conversation.externalThreadId
+= "manual:<handle>"`, aiEnabled false, followUpAt set: `ConversationService.sendToCustomer` NEVER sends to them — non-manager
+authors get `channel.manual_only`, a manager reply is only recorded (`meta.sentManually`). Test: `npm run test:social`.
+
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
 

@@ -18,6 +18,7 @@
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
+import type { SocialService } from "../../application/use-cases/social/SocialService.js";
 import { isRestrictedWarehouse } from "../../domain/np-warehouses.js";
 import type { ObservedMessageStore } from "../../infrastructure/telegram/ChatModeGuard.js";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -101,6 +102,7 @@ export type HttpDeps = {
   /** Фінанси: собівартість, витрати, прибуток (лише власник). */
   finance?: FinanceService;
   purchases?: PurchaseService;
+  social?: SocialService;
   /** Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування. */
   stage10?: Stage10DepsHttp;
   /** Етап 12: магазин усередині Telegram (Mini App /tg/). */

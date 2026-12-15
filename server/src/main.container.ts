@@ -72,6 +72,7 @@ import { setNpKeyResolver } from "./infrastructure/nova-poshta/np-mock.js";
 import { LiveBus, tap, type NodeId } from "./infrastructure/live/LiveBus.js";
 import { MetaConnect } from "./application/use-cases/integrations/MetaConnect.js";
 import { IntegrationService } from "./application/use-cases/integrations/IntegrationService.js";
+import { SocialService } from "./application/use-cases/social/SocialService.js";
 import { SiteService } from "./application/use-cases/site/SiteService.js";
 import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
 import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
@@ -630,6 +631,8 @@ export async function buildContainer() {
     threads,
     threadsExpected: () => config.THREADS_EXPECTED_USERNAME,
   });
+  const social = new SocialService({ prisma, cards: async () => (await integrations.cards()).cards });
+
   const shopQueries = new ShopBotQueries(prisma);
 
   // Нові ключі Meta — скинути кеш сторінок і реклами, щоб CRM одразу показала нове.
@@ -794,6 +797,7 @@ export async function buildContainer() {
     analytics,
     finance,
     purchases,
+    social,
     // етап 10
     requisites,
     waitlist,

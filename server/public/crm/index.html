@@ -104,6 +104,7 @@
         <div class="sidebar__group">Продажі</div>
         <button class="tab" data-tab="orders"><svg class="ico"><use href="#i-orders"/></svg><span>Замовлення</span><i class="count count--info" data-badge="orders" hidden></i></button>
         <button class="tab" data-tab="dialogs"><svg class="ico"><use href="#i-dialogs"/></svg><span>Діалоги</span><i class="count" data-badge="dialogs" hidden></i></button>
+        <button class="tab" data-tab="social"><svg class="ico"><use href="#i-instagram"/></svg><span>Соцмережі</span></button>
         <button class="tab" data-tab="customers"><svg class="ico"><use href="#i-clients"/></svg><span>Клієнти</span></button>
         <div class="sidebar__group">Каталог</div>
         <button class="tab" data-tab="products" data-sub="catalog"><svg class="ico"><use href="#i-products"/></svg><span>Товари</span></button>
@@ -194,6 +195,11 @@
       </main>
 
       <!-- Фінанси (лише власник): собівартість, витрати, прибуток, рух коштів -->
+      <!-- Соцмережі: ручні звернення з Instagram / Facebook / Threads і чесний стан підключень -->
+      <main id="tab-social" class="screen" data-title="Соцмережі" hidden>
+        <header class="lt"><h1>Соцмережі</h1></header>
+        <div id="socBody"></div>
+      </main>
       <main id="tab-purchases" class="screen" data-title="Закупівлі" hidden>
         <header class="lt"><h1>Закупівлі</h1></header>
         <div id="purBody"></div>

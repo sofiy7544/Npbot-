@@ -28,6 +28,7 @@ import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-route
 import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import { registerStage10Routes } from "./stage10-routes.js";
 import { registerFinanceRoutes } from "./finance-routes.js";
+import { registerSocialRoutes } from "./social-routes.js";
 import { registerPurchaseRoutes } from "./purchase-routes.js";
 import { serial } from "../../shared/serial.js";
 import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../../domain/bulk-rules.js";
@@ -302,6 +303,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     // ── Фінанси (лише власник) ───────────────────────────────
     if (deps.finance) await registerFinanceRoutes(crm, deps.finance, actor);
     if (deps.purchases) await registerPurchaseRoutes(crm, deps.purchases, actor);
+    // ── Social Engine: стан соцмереж, ручні звернення ──
+    if (deps.social) await registerSocialRoutes(crm, deps.social, actor);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,

@@ -68,6 +68,7 @@ export type ErrorCode =
   | "channel.send_failed"
   | "channel.window_closed"
   | "channel.approval_required"
+  | "channel.manual_only"
 
   // AI assistant
   | "ai.api_error"

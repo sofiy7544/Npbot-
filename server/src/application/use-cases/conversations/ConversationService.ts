@@ -8,6 +8,7 @@ import { MAX_MESSAGE_LEN, splitMessage } from "../../ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { advanceStage, type FunnelStage } from "../../../domain/sales-playbook.js";
+import { isManualThread } from "../../../domain/social.js";
 
 const log = makeLogger("conversations");
 
@@ -241,7 +242,7 @@ export class ConversationService {
 
   /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». */
   async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string): Promise<boolean> {
-    if (!this.sender.sendImage || conv.channel === "THREADS") return false;
+    if (!this.sender.sendImage || conv.channel === "THREADS" || isManualThread(conv.externalThreadId)) return false;
     if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
     const r = await this.sender.sendImage({ channel: conv.channel, externalThreadId: conv.externalThreadId }, imageUrl, caption);
     if (!r.ok) {
@@ -274,6 +275,12 @@ export class ConversationService {
   ): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
+    // Social Engine: діалог, доданий вручну, сервер не надсилає НІКОЛИ (доступу до платформи немає).
+    // Менеджер надсилає сам на платформі — тут лише фіксуємо «надіслано вручну». ІІ/бот/система — відмова.
+    if (isManualThread(conv.externalThreadId)) {
+      if (!requiresNoApproval(author)) return err(new AppError("channel.manual_only", "Діалог додано вручну — відповідає менеджер на самій платформі"));
+      return ok([await this.recordOutgoing(conv.id, author, body, null, { ...meta, source: "manual", sentManually: true }, opts.at)]);
+    }
     // Етап 7: Threads — публічні відповіді. Надсилає лише людина (менеджер у CRM або «Підтвердити»
     // чернетку ІІ); ІІ, автопілот і система — ніколи.
     // Етап 8: єдиний виняток — авто-відповідь (THREADS_AUTO_AUTHOR) під нашим постом, яку пропустив ThreadsAutoGate.
@@ -385,7 +392,9 @@ export class ConversationService {
     if (!conv) return null;
     const messages = await this.history(id, 300);
     const lastIn = await this.lastIncomingAt(id);
-    return { ...conv, messages, windowOpen: !outsideWindow(conv.channel, lastIn), live: this.sender.isLive(conv.channel) };
+    const manual = isManualThread(conv.externalThreadId);
+    // Ручний діалог: CRM лише фіксує відповідь, надіслану менеджером на платформі, — 24-годинне вікно Meta тут ні до чого.
+    return { ...conv, messages, manual, windowOpen: manual || !outsideWindow(conv.channel, lastIn), live: manual ? false : this.sender.isLive(conv.channel) };
   }
 
   async unreadTotal(): Promise<number> {

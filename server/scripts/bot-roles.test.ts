@@ -10,6 +10,7 @@ import type { Message, Update, UserFromGetMe } from "grammy/types";
 import { buildContainer } from "../src/main.container.js";
 import { TelegramBot } from "../src/infrastructure/telegram/TelegramBot.js";
 import { registerHandlers, ADMIN_WELCOME } from "../src/presentation/bot/handlers.js";
+import { Redis } from "ioredis";
 
 let ok = 0, fail = 0;
 const check = (name: string, cond: boolean, ev?: unknown) => {
@@ -30,6 +31,9 @@ const msg = (from: number, text: string): Update => ({
 } as Update);
 
 async function main() {
+  // Ізоляція: ліміт частоти зберігається в Redis хвилину — повторний запуск поспіль не має «втикатися» в попередній.
+  const r = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { lazyConnect: true, maxRetriesPerRequest: 1 });
+  await r.connect().then(() => r.del(...[ADMIN, CLIENT, BUYER, BUYER2].map((id) => `rl:user:${id}`))).catch(() => undefined).finally(() => r.disconnect());
   const c = await buildContainer();
   const calls: Array<{ method: string; text: string; chat: unknown }> = [];
   const make = (customerChat: boolean) => {
