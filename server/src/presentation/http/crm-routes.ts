@@ -28,6 +28,7 @@ import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-route
 import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import { registerStage10Routes } from "./stage10-routes.js";
 import { registerFinanceRoutes } from "./finance-routes.js";
+import { registerPurchaseRoutes } from "./purchase-routes.js";
 import { serial } from "../../shared/serial.js";
 import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../../domain/bulk-rules.js";
 
@@ -172,6 +173,7 @@ const OWNER_ONLY = [
   /^\/api\/crm\/settings(\/|$)/,
   /^\/api\/crm\/analytics(\/|$)/,
   /^\/api\/crm\/finance(\/|$)/, // фінанси: собівартість, витрати, прибуток
+  /^\/api\/crm\/(purchases|suppliers)(\/|$)/, // закупки й постачальники (ціни закупівлі)
 ];
 /** Етап 9: витрати на рекламу (Meta Ads), створення товарів та імпорт із сайту — лише власник. */
 const STAGE9_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
@@ -299,6 +301,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     if (deps.stage10) await registerStage10Routes(crm, deps.stage10, actor);
     // ── Фінанси (лише власник) ───────────────────────────────
     if (deps.finance) await registerFinanceRoutes(crm, deps.finance, actor);
+    if (deps.purchases) await registerPurchaseRoutes(crm, deps.purchases, actor);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,

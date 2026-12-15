@@ -52,6 +52,7 @@ import { StockService } from "./application/use-cases/warehouse/StockService.js"
 import { InventoryService } from "./application/use-cases/warehouse/InventoryService.js";
 import { AnalyticsService } from "./application/use-cases/analytics/AnalyticsService.js";
 import { FinanceService } from "./application/use-cases/finance/FinanceService.js";
+import { PurchaseService } from "./application/use-cases/purchases/PurchaseService.js";
 import { AdminReach } from "./infrastructure/telegram/AdminReach.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
 import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
@@ -86,6 +87,7 @@ import { RequisitesService } from "./application/use-cases/admin/RequisitesServi
 import { WaitlistService } from "./application/use-cases/waitlist/WaitlistService.js";
 import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
+import { DailyReportService } from "./application/use-cases/admin/DailyReportService.js";
 import { FollowUpService } from "./application/use-cases/conversations/FollowUpService.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.js";
@@ -418,6 +420,12 @@ export async function buildContainer() {
     await conversationService.sendToCustomer(conv, "ai", THANK_YOU, { thankYou: true, orderId: String(order.id) });
   };
   // Етап 10: одне нагадування через ~24 год (Telegram, 10:00–21:00, «стоп» — більше не пишемо).
+  const dailyReport = new DailyReportService({
+    prisma,
+    dm: () => (adminNotifier.targets().length ? adminNotifier : null),
+    enabled: () => settings.get("report.daily"),
+    publicUrl: () => config.PUBLIC_URL,
+  });
   const followUp = new FollowUpService({
     prisma,
     send: async (conv, author, text, meta) => ({ ok: (await conversationService.sendToCustomer(conv, author, text, meta)).ok }),
@@ -548,6 +556,7 @@ export async function buildContainer() {
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
   // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
   const finance = new FinanceService({ prisma });
+  const purchases = new PurchaseService({ prisma, stock, finance, describe: actorName });
   const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days), adsConnected: () => adsCreds() !== null });
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
@@ -733,12 +742,14 @@ export async function buildContainer() {
     inventory,
     analytics,
     finance,
+    purchases,
     // етап 10
     requisites,
     waitlist,
     mediaLibrary,
     clients,
     followUp,
+    dailyReport,
     // етап 12
     miniApp,
     customerUpdates,

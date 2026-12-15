@@ -15,7 +15,7 @@
     "test:orders": "tsx src/domain/order-status.test.ts",
     "test:migrations": "tsx scripts/migrations-order.test.ts",
     "test:threads-pause": "tsx scripts/threads-pause.test.ts",
-    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts && tsx src/application/use-cases/health/db-watch.test.ts && tsx src/domain/bulk-rules.test.ts && tsx src/domain/finance-rules.test.ts",
+    "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts && tsx src/application/use-cases/health/db-watch.test.ts && tsx src/domain/bulk-rules.test.ts && tsx src/domain/finance-rules.test.ts && tsx src/domain/daily-report.test.ts && tsx scripts/daily-report-db.ts",
     "test:qa": "tsx scripts/qa-acceptance.ts",
     "test:stage7api": "tsx scripts/stage7-api.ts",
     "test:meta": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx src/infrastructure/meta/meta.test.ts",
@@ -48,6 +48,7 @@
     "test:stage12": "tsx scripts/stage12.test.ts",
     "test:stage13": "tsx scripts/stage13.test.ts",
     "lint:strict": "eslint . --max-warnings=0",
+    "test:purchase-api": "tsx scripts/purchase-api.ts",
     "test:finance-api": "tsx scripts/finance-api.ts"
   },
   "dependencies": {
@@ -63,7 +64,7 @@
     "ioredis": "^5.4.1",
     "pino": "^9.5.0",
     "pino-pretty": "^11.3.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "zod": "^3.23.8"
   },
   "devDependencies": {

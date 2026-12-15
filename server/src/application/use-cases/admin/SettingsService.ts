@@ -63,6 +63,8 @@ export const SETTINGS_SCHEMA = {
   // ── Етап 10 ──
   /** Одне нагадування через ~24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00). */
   "followup.enabled": z.boolean(),
+  /** Щоденний звіт власнику о 21:00 за Києвом (лише особисті адмінів). */
+  "report.daily": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -91,6 +93,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "threadsReplies.auto": true,
   "inventory.suppliesGroup": false,
   "followup.enabled": true,
+  "report.daily": true,
 };
 
 export const SettingsPatchSchema = z

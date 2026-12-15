@@ -134,7 +134,7 @@ export class FinanceService {
     return { from, to, items: rows.map((e) => ({ id: String(e.id), day: e.day, category: e.category, amount: e.amount, note: e.note, actor: e.actor, createdAt: e.createdAt })) };
   }
 
-  private checkDay(day: string) {
+  checkDay(day: string) {
     if (!DAY_RE.test(day) || Number.isNaN(kyivMidnight(day).getTime())) throw new FinanceError("Невірна дата");
     if (day > addDays(kyivDate(this.now()), 1)) throw new FinanceError("Дата витрати — не в майбутньому");
   }

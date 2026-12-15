@@ -1,0 +1,88 @@
+import type { PrismaClient } from "@prisma/client";
+import { dailyReportDue, dailyReportKey, dailyReportText, type DailyReportData } from "../../../domain/daily-report.js";
+import { kyivMidnight } from "../../../shared/kyiv-time.js";
+import { makeLogger } from "../../../shared/logger.js";
+import { available, isLow } from "../warehouse/stock-rules.js";
+import type { DmSender } from "../warehouse/InventoryService.js";
+
+const log = makeLogger("daily-report");
+
+/**
+ * Щоденний звіт власнику: раз на добу після 21:00 за Києвом, лише адмінам в особисті.
+ * Один раз: ключ `report.daily:<день>` у таблиці Setting (первинний ключ — друга спроба падає з P2002),
+ * тож ні перезапуск, ні дві копії сервера не задублюють. Не доставлено нікому — ключ знімається, спроба
+ * повториться при наступному тіку (до кінця доби).
+ */
+export class DailyReportService {
+  constructor(
+    private readonly d: {
+      prisma: PrismaClient;
+      dm: () => DmSender | null;
+      enabled: () => Promise<boolean>;
+      publicUrl?: () => string | null | undefined;
+      now?: () => Date;
+    },
+  ) {}
+
+  async collect(day: string, now: Date): Promise<DailyReportData> {
+    const p = this.d.prisma;
+    const from = kyivMidnight(day);
+    const [created, delivered, failed, newOrders, confirmedNoTtn, receipts, unreadDialogs, tracked] = await Promise.all([
+      p.order.aggregate({ where: { createdAt: { gte: from, lte: now }, status: { notIn: ["CANCELLED"] } }, _count: { _all: true }, _sum: { total: true } }),
+      p.order.aggregate({ where: { closedAt: { gte: from, lte: now }, status: "DELIVERED" }, _count: { _all: true }, _sum: { total: true } }),
+      p.order.count({ where: { closedAt: { gte: from, lte: now }, status: { in: ["REFUSED", "RETURNED"] } } }),
+      p.order.count({ where: { status: "NEW" } }),
+      p.order.count({ where: { status: "CONFIRMED", shipments: { none: { deletedAt: null, status: { not: "CANCELLED" } } } } }),
+      p.order.count({ where: { receiptAt: { not: null } } }),
+      p.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } } }),
+      p.product.findMany({
+        where: { isActive: true, stockQty: { not: null }, lowStockThreshold: { not: null } },
+        select: { name: true, stockQty: true, reservedQty: true, lowStockThreshold: true },
+      }),
+    ]);
+    const lowStock = tracked
+      .filter((x) => isLow(x.stockQty, x.reservedQty, x.lowStockThreshold))
+      .map((x) => ({ name: x.name, free: available(x.stockQty, x.reservedQty) ?? 0 }))
+      .sort((a, b) => a.free - b.free);
+    return {
+      day,
+      created: { n: created._count._all, sum: created._sum.total ?? 0 },
+      delivered: { n: delivered._count._all, sum: delivered._sum.total ?? 0 },
+      failed,
+      attention: { newOrders, confirmedNoTtn, receipts, unreadDialogs },
+      lowStock,
+    };
+  }
+
+  /** Викликається таймером. Повертає, що сталося (для журналу й тестів). */
+  async runIfDue(): Promise<{ day: string; sent: number; total: number } | null> {
+    const now = this.d.now?.() ?? new Date();
+    const day = dailyReportDue(now);
+    if (!day) return null;
+    if (!(await this.d.enabled().catch(() => false))) return null;
+    const dm = this.d.dm();
+    if (!dm) return null;
+    const key = dailyReportKey(day);
+    try {
+      await this.d.prisma.setting.create({ data: { key, value: { at: now.toISOString() }, updatedBy: "system:daily-report" } });
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002") return null; // уже надіслано сьогодні
+      throw e;
+    }
+    try {
+      const text = dailyReportText(await this.collect(day, now), this.d.publicUrl?.() ?? null);
+      const rs = await dm.sendEach(text);
+      const sent = rs.filter((r) => r.ok).length;
+      if (!sent) {
+        await this.d.prisma.setting.delete({ where: { key } }).catch(() => undefined);
+        log.warn({ day, total: rs.length }, "daily_report.not_delivered");
+      } else {
+        log.info({ day, sent, total: rs.length }, "daily_report.sent");
+      }
+      return { day, sent, total: rs.length };
+    } catch (e) {
+      await this.d.prisma.setting.delete({ where: { key } }).catch(() => undefined);
+      throw e;
+    }
+  }
+}

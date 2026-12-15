@@ -1156,3 +1156,20 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
 .fin-how summary { cursor: pointer; font-weight: 600; }
 .fin-how ul { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.55; color: var(--muted); }
 @media (max-width: 767px) { .fin-cost { width: 100%; } .fin-form .field { flex: 1 1 100%; } }
+
+/* Закупівлі */
+#purBody .neg { color: var(--danger); }
+#purBody .box { margin-bottom: 14px; }
+.pur-new { margin: 0 0 16px; }
+.pur-card > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; list-style: none; }
+.pur-card > summary::-webkit-details-marker { display: none; }
+.pur-card > summary::before { content: "›"; color: var(--muted); transition: transform .15s; }
+.pur-card[open] > summary::before { transform: rotate(90deg); }
+.pur-card .table { margin-top: 10px; }
+.pur-sum { margin-left: auto; }
+.pur-lines .pur-in { width: 110px; }
+.pur-total { text-align: right; margin: 8px 0 0; }
+.pur-pay { margin-top: 10px; }
+.pur-seg { margin-bottom: 12px; }
+#purBody tr.is-short td { background: var(--warn-tint); }
+@media (max-width: 767px) { .pur-sum { margin-left: 0; width: 100%; } .pur-lines .pur-in { width: 100%; } }

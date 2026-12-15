@@ -161,7 +161,7 @@ Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm r
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `10_stock_flag`, `9z_assignee`, `9z_finance` (additive only; «9z_» sorts last so it runs after the tables exist). Schema change → `npx prisma migrate dev --name <desc>`.
+- Migrations: `prisma/migrations/0_init` … `10_stock_flag`, `9z_assignee`, `9z_finance`, `9z_purchases` (additive only; «9z_» sorts last so it runs after the tables exist). Schema change → `npx prisma migrate dev --name <desc>`.
   **Prisma applies folders in alphabetical order**: `10_stock_flag` runs right after `0_init`, before `2_control_center`.
   A migration that touches a table created by a later-sorting folder must be guarded with
   `to_regclass('"Table"') IS NOT NULL` (see `10_stock_flag`), otherwise a restore onto an empty DB fails.
@@ -176,6 +176,15 @@ cash-only; cash-in derived from orders so a payment is never counted twice; prof
 missing). Cost lives ONLY in `ProductCostChange` — never add it to `Product` (products are read by the site, bot, AI and
 managers). `FinanceService` + `presentation/http/finance-routes.ts`; UI tab `finance`. Tests: `src/domain/finance-rules.test.ts`
 (in `test:dashboard`), `npm run test:finance-api` (needs `QA_DATABASE_URL` of an empty local test DB).
+
+**Purchases** (owner-only, `/api/crm/purchases*` and `/suppliers*` in `OWNER_ONLY`): pure `domain/purchase-rules.ts`,
+`purchases/PurchaseService.ts`. Receive = one transaction: conditional claim DRAFT|ORDERED → RECEIVED (exactly once) +
+`StockService.receiveInTx` (atomic `stockQty + qty`, journal kind `purchase`); optional new cost via `FinanceService.setCost`.
+Payments are `Expense` rows (category PURCHASE, `purchaseId`), cash-only; the purchase row is locked `FOR UPDATE` so
+payments never exceed the total. Suppliers are archived, never deleted. Test: `npm run test:purchase-api` (local server + DB).
+
+**Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
+(PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
 
 ---
 

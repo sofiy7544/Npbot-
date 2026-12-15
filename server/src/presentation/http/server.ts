@@ -51,6 +51,7 @@ import type { ThreadsDepsHttp } from "./threads-routes.js";
 import type { WarehouseDepsHttp } from "./warehouse-routes.js";
 import type { AnalyticsService } from "../../application/use-cases/analytics/AnalyticsService.js";
 import type { FinanceService } from "../../application/use-cases/finance/FinanceService.js";
+import type { PurchaseService } from "../../application/use-cases/purchases/PurchaseService.js";
 import { registerPublicStage5Routes, type IntegrationDeps } from "./integration-routes.js";
 import { registerLiveStream, type LiveDeps, type LiveTokens } from "./live-routes.js";
 import { registerPublicStage10Routes, type Stage10DepsHttp } from "./stage10-routes.js";
@@ -97,6 +98,7 @@ export type HttpDeps = {
   analytics?: AnalyticsService;
   /** Фінанси: собівартість, витрати, прибуток (лише власник). */
   finance?: FinanceService;
+  purchases?: PurchaseService;
   /** Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування. */
   stage10?: Stage10DepsHttp;
   /** Етап 12: магазин усередині Telegram (Mini App /tg/). */

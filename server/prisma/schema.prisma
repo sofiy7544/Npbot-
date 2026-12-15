@@ -1263,6 +1263,54 @@ model Expense {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
+  /// Оплата постачальнику за закупку (категорія PURCHASE). Сплачено по закупці = сума таких витрат.
+  purchaseId BigInt?
 
   @@index([deletedAt, day])
+  @@index([purchaseId])
+}
+
+/// Постачальник (лише власник).
+model Supplier {
+  id         BigInt     @id @default(autoincrement())
+  name       String
+  contact    String     @default("")
+  phone      String     @default("")
+  note       String     @default("")
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  archivedAt DateTime?
+  purchases  Purchase[]
+}
+
+/// Закупка в постачальника: DRAFT → ORDERED → RECEIVED (прийнято на склад, один раз) | CANCELLED.
+model Purchase {
+  id         BigInt         @id @default(autoincrement())
+  supplierId BigInt
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  status     String         @default("DRAFT")
+  total      Int            @default(0)
+  note       String         @default("")
+  orderedAt  DateTime?
+  receivedAt DateTime?
+  actor      String?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  items      PurchaseItem[]
+
+  @@index([status, createdAt])
+  @@index([supplierId])
+}
+
+model PurchaseItem {
+  id         BigInt   @id @default(autoincrement())
+  purchaseId BigInt
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId  BigInt
+  sku        String
+  name       String
+  qty        Int
+  unitCost   Int
+
+  @@index([purchaseId])
 }

@@ -10,7 +10,7 @@
  *   інші — лише з підписом ?k=… (CRM показує мініатюри всіх фото).
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 import type { MediaItem, PrismaClient } from "@prisma/client";
 import { COLOR_UK } from "../../../domain/sales-playbook.js";
 
@@ -105,7 +105,7 @@ export class MediaLibrary {
   async upload(input: { data: Buffer; name?: string | null; tags?: unknown; autopilot?: boolean; site?: boolean; by: string }): Promise<{ item: MediaView; duplicate: boolean }> {
     if (!input.data?.length) throw new MediaError("Порожній файл");
     if (input.data.length > MEDIA_MAX_BYTES) throw new MediaError("Фото більше 8 МБ — зменшіть і спробуйте ще раз", 413);
-    let meta: sharp.Metadata;
+    let meta: Metadata;
     try {
       meta = await sharp(input.data).metadata();
     } catch {

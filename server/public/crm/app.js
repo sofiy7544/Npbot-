@@ -173,7 +173,7 @@
     if (tab === state.tab && tab === "dialogs" && dlg.currentId) closeDialogView();
     showTab(tab);
   }
-  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "finance", "schema", "settings", "more"];
+  var TABS = ["overview", "orders", "dialogs", "customers", "products", "marketing", "analytics", "finance", "purchases", "schema", "settings", "more"];
   var MAIN_TABS = ["overview", "orders", "dialogs", "customers"];
   function navKey() {
     if (state.tab === "products") return "products:" + (wh.view === "stock" ? "stock" : "catalog");
@@ -227,7 +227,7 @@
   });
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
-    if ((name === "settings" || name === "analytics" || name === "finance") && !isOwner()) name = "overview";
+    if ((name === "settings" || name === "analytics" || name === "finance" || name === "purchases") && !isOwner()) name = "overview";
     if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
     if (typeof renderBulkBar === "function") setTimeout(renderBulkBar, 0);
@@ -244,6 +244,7 @@
     if (name === "settings") { applySetSection(); loadSettings(); }
     if (name === "analytics") loadAnalytics();
     if (name === "finance") loadFinance();
+    if (name === "purchases") loadPurchases();
     if (name === "more") renderMore();
     if (name === "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.mount($("#schemaRoot"), CRM, isOwner());
     setNavTitle();
@@ -268,6 +269,7 @@
         cell({ icon: "marketing", tone: "pink", title: "Маркетинг", attrs: ' data-tab="marketing" data-sub="' + (isOwner() ? "ads" : "autopilot") + '"' }) +
         (isOwner() ? cell({ icon: "analytics", tone: "blue", title: "Аналітика", attrs: ' data-tab="analytics"' }) : "") +
         (isOwner() ? cell({ icon: "calc", tone: "ok", title: "Фінанси", attrs: ' data-tab="finance"' }) : "") +
+        (isOwner() ? cell({ icon: "truck", tone: "info", title: "Закупівлі", attrs: ' data-tab="purchases"' }) : "") +
         (isOwner() ? cell({ icon: "media", tone: "teal", title: "Медіа", attrs: ' data-tab="marketing" data-sub="media"' }) : "") +
         cell({ icon: "schema", tone: "indigo", title: "Схема", attrs: ' data-tab="schema"' })) +
       (isOwner() ? group("", cell({ icon: "settings", tone: "grey", title: "Налаштування", attrs: ' data-tab="settings" data-sub=""' })) : "") +
@@ -2628,6 +2630,7 @@
         '<textarea class="inp" name="instructions" rows="5" maxlength="4000" placeholder="Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення.">' + esc(st["ai.instructions"]) + "</textarea></label>" +
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
         '<label class="switch"><input type="checkbox" name="followup"' + (st["followup.enabled"] ? " checked" : "") + "> Одне нагадування через 24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00, «стоп» — більше не пишемо)</label>" +
+        '<label class="switch"><input type="checkbox" name="daily"' + (st["report.daily"] ? " checked" : "") + "> Щоденний звіт власнику в Telegram о 21:00 (продажі, що потребує дії, залишки)</label>" +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
@@ -2672,6 +2675,7 @@
         "ai.instructions": String(f.get("instructions") || "").trim(),
         "notify.everyMessage": f.get("every") === "on",
         "followup.enabled": f.get("followup") === "on",
+        "report.daily": f.get("daily") === "on",
       } }).then(function () { toast("Налаштування ІІ збережено"); });
     } else if (e.target.id === "reqForm") {
       req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })
@@ -4575,6 +4579,190 @@
     if (e.target.id === "costQ") { fin.costQ = e.target.value; $("#costTable").innerHTML = costTable(); }
   });
   try { var savedFin = localStorage.getItem("stanley_crm_fin"); if (savedFin && savedFin !== "custom" && FIN_PRESETS.some(function (p) { return p[0] === savedFin; })) fin.preset = savedFin; } catch (e) { /* private mode */ }
+
+  // ── Закупки й постачальники (лише власник) ───────────────────
+  // Прийняти на склад — один раз (сервер), оплата — витрата «Закупівля товару» у «Фінансах».
+  var pur = { items: null, sup: [], products: [], sugg: [], draft: null, status: "" };
+  var PUR_ST = { DRAFT: ["Чернетка", ""], ORDERED: ["Замовлено", "warn"], RECEIVED: ["Прийнято", "ok"], CANCELLED: ["Скасовано", "bad"] };
+  function loadPurchases() {
+    if (!pur.items) $("#purBody").innerHTML = '<p class="sub">' + esc(t("common.loading")) + "</p>";
+    return Promise.all([api("/purchases" + (pur.status ? "?status=" + pur.status : "")), api("/suppliers"), api("/purchases/suggestions"), pur.products.length ? null : api("/products?filter=all")])
+      .then(function (x) {
+        pur.items = x[0].items; pur.sup = x[1].items; pur.sugg = x[2].items;
+        if (x[3]) pur.products = x[3].items.filter(function (p) { return p.isActive !== false; });
+        renderPurchases();
+      }).catch(function (e) { $("#purBody").innerHTML = '<p class="sub">' + esc(e.message) + "</p>"; });
+  }
+  function purStatus(s) { var m = PUR_ST[s] || [s, ""]; return '<span class="tag' + (m[1] ? " tag--" + m[1] : "") + '">' + esc(m[0]) + "</span>"; }
+  function purDraftLines() {
+    if (!pur.draft.lines.length) return '<p class="sub">Додайте товари: вручну або «Заповнити з рекомендацій».</p>';
+    return '<table class="table pur-lines"><thead><tr><th>Товар</th><th>Кількість</th><th>Ціна закупівлі, ₴</th><th>Сума</th><th></th></tr></thead><tbody>' +
+      pur.draft.lines.map(function (l, i) {
+        return '<tr><td data-l="Товар">' + esc(l.name) + '<div class="sub">' + esc(l.sku) + "</div></td>" +
+          '<td data-l="Кількість"><input class="inp pur-in" type="number" min="1" step="1" data-pl="' + i + '" data-k="qty" value="' + esc(l.qty) + '"></td>' +
+          '<td data-l="Ціна закупівлі"><input class="inp pur-in" type="number" min="0" step="1" data-pl="' + i + '" data-k="unitCost" value="' + esc(l.unitCost === "" ? "" : l.unitCost) + '" placeholder="0"></td>' +
+          '<td data-l="Сума" class="num">' + uah((Number(l.qty) || 0) * (Number(l.unitCost) || 0)) + "</td>" +
+          '<td><button class="btn btn--ghost btn--sm" type="button" data-pl-del="' + i + '" aria-label="Прибрати">✕</button></td></tr>';
+      }).join("") + "</tbody></table>" +
+      '<p class="pur-total">Разом: <b class="num">' + uah(pur.draft.lines.reduce(function (s, l) { return s + (Number(l.qty) || 0) * (Number(l.unitCost) || 0); }, 0)) + "</b></p>";
+  }
+  function purForm() {
+    if (!pur.draft) return '<button class="btn btn--primary" type="button" data-pur-new>+ Нова закупка</button>';
+    var used = {}; pur.draft.lines.forEach(function (l) { used[l.productId] = 1; });
+    return '<form class="box" id="purForm"><h3 class="fin-h">Нова закупка</h3>' +
+      (pur.sup.length ? "" : '<p class="sub">Спочатку додайте постачальника нижче.</p>') +
+      '<div class="fin-form"><label class="field">Постачальник<select class="inp" name="supplier" required>' +
+        '<option value="">— оберіть —</option>' + pur.sup.map(function (s) { return '<option value="' + esc(s.id) + '"' + (pur.draft.supplierId === s.id ? " selected" : "") + ">" + esc(s.name) + "</option>"; }).join("") +
+      '</select></label><label class="field">Додати товар<select class="inp" id="purAdd"><option value="">— оберіть товар —</option>' +
+        pur.products.filter(function (p) { return !used[String(p.id)]; }).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " · " + p.sku) + "</option>"; }).join("") +
+      "</select></label>" +
+      (pur.sugg.length ? '<button class="btn btn--sm" type="button" data-pur-sugg>Заповнити з рекомендацій (' + pur.sugg.length + ")</button>" : "") +
+      '</div><div id="purLines">' + purDraftLines() + "</div>" +
+      '<label class="field">Примітка<input class="inp" name="note" maxlength="500" value="' + esc(pur.draft.note || "") + '"></label>' +
+      '<div class="fin-bar"><button class="btn btn--primary btn--sm" type="submit">Зберегти чернетку</button>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-pur-cancel-draft>Скасувати</button></div></form>';
+  }
+  function purCard(p) {
+    var acts = [];
+    if (p.status === "DRAFT") acts.push('<button class="btn btn--sm" type="button" data-pur-act="ordered" data-id="' + p.id + '">Позначити «Замовлено»</button>');
+    if (p.status === "DRAFT" || p.status === "ORDERED") {
+      acts.push('<button class="btn btn--primary btn--sm" type="button" data-pur-act="receive" data-id="' + p.id + '">Прийняти на склад</button>');
+      if (!p.paid) acts.push('<button class="btn btn--ghost btn--sm" type="button" data-pur-act="cancel" data-id="' + p.id + '">Скасувати</button>');
+    }
+    var pay = p.debt > 0 ? '<form class="fin-form pur-pay" data-pur-pay="' + p.id + '"><label class="field">Оплатити, ₴<input class="inp" name="amount" type="number" min="1" step="1" max="' + p.debt + '" value="' + p.debt + '"></label>' +
+      '<label class="field">Дата<input class="inp" name="day" type="date" value="' + kyivToday() + '" max="' + kyivToday() + '"></label><button class="btn btn--sm" type="submit">Записати оплату</button></form>' : "";
+    return '<details class="box pur-card"><summary><b>' + esc(p.no) + "</b> · " + esc(p.supplier.name) + " " + purStatus(p.status) +
+      '<span class="pur-sum num">' + uah(p.total) + (p.debt > 0 ? ' · <span class="neg">борг ' + uah(p.debt) + "</span>" : p.total && p.status !== "CANCELLED" ? " · сплачено" : "") + "</span></summary>" +
+      '<table class="table"><thead><tr><th>Товар</th><th>Кількість</th><th>Ціна</th><th>Сума</th></tr></thead><tbody>' +
+      p.items.map(function (i) { return '<tr><td data-l="Товар">' + esc(i.name) + '</td><td data-l="Кількість" class="num">' + num(i.qty) + '</td><td data-l="Ціна" class="num">' + uah(i.unitCost) + '</td><td data-l="Сума" class="num">' + uah(i.sum) + "</td></tr>"; }).join("") +
+      "</tbody></table>" +
+      '<p class="sub">Створено ' + esc(new Date(p.createdAt).toLocaleDateString(loc())) + (p.receivedAt ? " · прийнято " + esc(new Date(p.receivedAt).toLocaleDateString(loc())) : "") + " · сплачено " + uah(p.paid) + (p.note ? " · " + esc(p.note) : "") + "</p>" +
+      pay + (acts.length ? '<div class="fin-bar">' + acts.join("") + "</div>" : "") + "</details>";
+  }
+  function renderPurchases() {
+    var debt = pur.sup.reduce(function (s, x) { return s + x.debt; }, 0);
+    var open = pur.items.filter(function (p) { return p.status === "DRAFT" || p.status === "ORDERED"; }).length;
+    var urgent = pur.sugg.filter(function (s) { return s.urgent; }).length;
+    var html = '<div class="kgrid">' +
+      fcard("Відкриті закупки", num(open), note("чернетки й замовлені")) +
+      fcard("Борг постачальникам", uah(debt), note("сума − оплати"), "", debt > 0 ? "kc--warn" : "") +
+      fcard("Що дозамовити", num(pur.sugg.length), note(urgent ? urgent + " терміново" : "за швидкістю продажів"), "Склад: запас на 14 + 7 днів за продажами останніх 30 днів.", urgent ? "kc--warn" : "") + "</div>";
+    html += '<div class="pur-new">' + purForm() + "</div>";
+    if (pur.sugg.length && !pur.draft) {
+      html += '<div class="box"><h3 class="fin-h">Що дозамовити</h3><table class="table"><thead><tr><th>Товар</th><th>Вільно</th><th>Продано за 30 дн</th><th>Вистачить</th><th>Рекомендовано</th></tr></thead><tbody>' +
+        pur.sugg.slice(0, 20).map(function (s) {
+          return "<tr" + (s.urgent ? ' class="is-short"' : "") + '><td data-l="Товар">' + esc(s.name) + '</td><td data-l="Вільно" class="num">' + num(s.available || 0) + '</td><td data-l="Продано" class="num">' + num(s.sold30) +
+            '</td><td data-l="Вистачить">' + (s.daysLeft == null ? "—" : num(s.daysLeft) + " дн") + '</td><td data-l="Рекомендовано" class="num"><b>' + num(s.suggest) + "</b></td></tr>";
+        }).join("") + "</tbody></table></div>";
+    }
+    html += '<h3 class="fin-h">Закупки</h3><div class="seg fin-seg pur-seg" role="group" aria-label="Статус">' +
+      [["", "Усі"], ["DRAFT", "Чернетки"], ["ORDERED", "Замовлені"], ["RECEIVED", "Прийняті"]].map(function (s) {
+        return '<button type="button" class="' + (pur.status === s[0] ? "is-active" : "") + '" aria-pressed="' + (pur.status === s[0]) + '" data-pur-st="' + s[0] + '">' + esc(s[1]) + "</button>";
+      }).join("") + "</div>";
+    html += pur.items.length ? pur.items.map(purCard).join("") : '<p class="sub">Закупок ще немає.</p>';
+    html += '<div class="box"><h3 class="fin-h">Постачальники</h3>' +
+      (pur.sup.length ? '<table class="table"><thead><tr><th>Назва</th><th>Контакт</th><th>Закупок</th><th>На суму</th><th>Борг</th><th></th></tr></thead><tbody>' +
+        pur.sup.map(function (s) {
+          return '<tr><td data-l="Назва"><b>' + esc(s.name) + "</b>" + (s.note ? '<div class="sub">' + esc(s.note) + "</div>" : "") + '</td><td data-l="Контакт">' + esc([s.contact, s.phone].filter(Boolean).join(" · ") || "—") +
+            '</td><td data-l="Закупок" class="num">' + num(s.purchases) + '</td><td data-l="На суму" class="num">' + uah(s.total) + '</td><td data-l="Борг" class="num' + (s.debt ? " neg" : "") + '">' + uah(s.debt) +
+            '</td><td><button class="btn btn--ghost btn--sm" type="button" data-sup-arch="' + s.id + '"' + (s.debt ? " disabled title=\"Є борг\"" : "") + ">В архів</button></td></tr>";
+        }).join("") + "</tbody></table>" : '<p class="sub">Постачальників ще немає.</p>') +
+      '<form class="fin-form" id="supForm"><label class="field">Назва<input class="inp" name="name" required minlength="2" maxlength="120"></label>' +
+      '<label class="field">Контактна особа<input class="inp" name="contact" maxlength="120"></label><label class="field">Телефон<input class="inp" name="phone" maxlength="40"></label>' +
+      '<label class="field">Примітка<input class="inp" name="note" maxlength="500"></label><button class="btn btn--sm" type="submit">Додати постачальника</button></form></div>';
+    $("#purBody").innerHTML = html;
+  }
+  function purAddLine(productId, qty, cost) {
+    var p = pur.products.find(function (x) { return String(x.id) === String(productId); });
+    if (!p || pur.draft.lines.some(function (l) { return l.productId === String(p.id); })) return;
+    pur.draft.lines.push({ productId: String(p.id), sku: p.sku, name: p.name, qty: qty || 1, unitCost: cost == null ? "" : cost });
+  }
+  function purKeepForm() {
+    var f = $("#purForm"); if (!f) return;
+    pur.draft.supplierId = f.supplier.value; pur.draft.note = f.note.value;
+  }
+  var purEl = $("#purBody");
+  purEl.addEventListener("click", function (e) {
+    var b;
+    if (e.target.closest("[data-pur-new]")) { pur.draft = { supplierId: pur.sup.length === 1 ? pur.sup[0].id : "", lines: [], note: "" }; renderPurchases(); return; }
+    if (e.target.closest("[data-pur-cancel-draft]")) { pur.draft = null; renderPurchases(); return; }
+    if (e.target.closest("[data-pur-sugg]")) {
+      purKeepForm();
+      pur.sugg.forEach(function (s) { purAddLine(s.productId, s.suggest, s.lastCost); });
+      renderPurchases(); return;
+    }
+    if ((b = e.target.closest("[data-pl-del]"))) { purKeepForm(); pur.draft.lines.splice(Number(b.dataset.plDel), 1); renderPurchases(); return; }
+    if ((b = e.target.closest("[data-pur-st]"))) { pur.status = b.dataset.purSt; loadPurchases(); return; }
+    if ((b = e.target.closest("[data-sup-arch]"))) {
+      var s = pur.sup.find(function (x) { return x.id === b.dataset.supArch; });
+      if (!s || !confirm("Перенести «" + s.name + "» в архів? Історія закупок збережеться.")) return;
+      api("/suppliers/" + s.id, { method: "DELETE" }).then(function () { toast("Постачальника перенесено в архів"); loadPurchases(); }).catch(function (er) { toast(er.message, true); });
+      return;
+    }
+    if ((b = e.target.closest("[data-pur-act]"))) {
+      var p = pur.items.find(function (x) { return x.id === b.dataset.id; }), act = b.dataset.purAct, body = {};
+      if (!p) return;
+      if (act === "receive") {
+        if (!confirm("Прийняти " + p.no + " на склад? Залишки збільшаться на " + p.items.reduce(function (s, i) { return s + i.qty; }, 0) + " шт. Це робиться один раз.")) return;
+        body.updateCost = confirm("Записати ціни закупівлі як нову собівартість товарів?\n\nOK — так (минулі продажі не зміняться)\nСкасувати — залишити собівартість як є");
+      }
+      if (act === "cancel" && !confirm("Скасувати закупку " + p.no + "?")) return;
+      b.disabled = true;
+      api("/purchases/" + p.id + "/" + act, { method: "POST", body: body }).then(function (r) {
+        toast(act === "receive" ? "Прийнято на склад" + (r.purchase.costsUpdated && r.purchase.costsUpdated.length ? " · собівартість оновлено: " + r.purchase.costsUpdated.length : "") : act === "ordered" ? "Позначено «Замовлено»" : "Закупку скасовано");
+        loadPurchases();
+      }).catch(function (er) { toast(er.message, true); b.disabled = false; });
+    }
+  });
+  purEl.addEventListener("change", function (e) {
+    if (e.target.id === "purAdd" && e.target.value) {
+      purKeepForm();
+      var last = null;
+      api("/finance/costs").then(function (r) {
+        var c = r.items.find(function (x) { return String(x.id) === e.target.value || x.sku === (pur.products.find(function (p) { return String(p.id) === e.target.value; }) || {}).sku; });
+        last = c ? c.cost : null;
+      }).catch(function () { /* без підказки ціни */ }).then(function () { purAddLine(e.target.value, 1, last); renderPurchases(); });
+    }
+  });
+  purEl.addEventListener("input", function (e) {
+    if (!e.target.matches(".pur-in")) return;
+    var l = pur.draft.lines[Number(e.target.dataset.pl)]; if (!l) return;
+    l[e.target.dataset.k] = e.target.value === "" ? "" : Number(e.target.value);
+    var cell = e.target.closest("tr").children[3]; cell.textContent = uah((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
+    var tot = $(".pur-total b"); if (tot) tot.textContent = uah(pur.draft.lines.reduce(function (s, x) { return s + (Number(x.qty) || 0) * (Number(x.unitCost) || 0); }, 0));
+  });
+  purEl.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target, btn = f.querySelector("button[type=submit]");
+    if (f.id === "supForm") {
+      btn.disabled = true;
+      api("/suppliers", { method: "POST", body: { name: f.name.value.trim(), contact: f.contact.value.trim(), phone: f.phone.value.trim(), note: f.note.value.trim() } })
+        .then(function () { toast("Постачальника додано"); if (pur.draft) purKeepForm(); return loadPurchases(); })
+        .catch(function (er) { toast(er.message, true); btn.disabled = false; });
+      return;
+    }
+    if (f.id === "purForm") {
+      purKeepForm();
+      if (!pur.draft.supplierId) { toast("Оберіть постачальника", true); return; }
+      if (!pur.draft.lines.length) { toast("Додайте хоча б один товар", true); return; }
+      var bad = pur.draft.lines.find(function (l) { return !Number.isInteger(l.qty) || l.qty < 1 || !Number.isInteger(l.unitCost) || l.unitCost < 0; });
+      if (bad) { toast("Перевірте «" + bad.name + "»: кількість від 1, ціна — ціле число гривень", true); return; }
+      btn.disabled = true;
+      api("/purchases", { method: "POST", body: { supplierId: pur.draft.supplierId, note: pur.draft.note.trim(), items: pur.draft.lines.map(function (l) { return { productId: l.productId, qty: l.qty, unitCost: l.unitCost }; }) } })
+        .then(function (r) { toast("Збережено " + r.purchase.no); pur.draft = null; return loadPurchases(); })
+        .catch(function (er) { toast(er.message, true); btn.disabled = false; });
+      return;
+    }
+    var payId = f.dataset.purPay;
+    if (payId) {
+      var amount = Number(f.amount.value);
+      if (!Number.isInteger(amount) || amount < 1) { toast("Сума — ціле число гривень, більше 0", true); return; }
+      btn.disabled = true;
+      api("/purchases/" + payId + "/payments", { method: "POST", body: { amount: amount, day: f.day.value } })
+        .then(function () { toast("Оплату записано (видно у «Фінансах»)"); return loadPurchases(); })
+        .catch(function (er) { toast(er.message, true); btn.disabled = false; });
+    }
+  });
 
   function loadAnalytics() {
     var box = $("#anBody");

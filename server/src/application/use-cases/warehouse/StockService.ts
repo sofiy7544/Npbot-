@@ -206,6 +206,28 @@ export class StockService {
     });
   }
 
+  /**
+   * Прихід від постачальника всередині чужої транзакції (закупка): атомарне +qty (без «прочитав → записав»,
+   * тож одночасне відвантаження не загубиться), журнал kind=purchase. Облік вимкнений (NULL) — стає qty.
+   */
+  async receiveInTx(tx: Tx, productId: bigint, qty: number, reason: string, actor: string, actorName: string | null): Promise<Product> {
+    if (!Number.isInteger(qty) || qty < 1) throw new StockError("Кількість — ціле число від 1");
+    const rows = await tx.$queryRaw<Array<{ id: bigint }>>`
+      UPDATE "Product" SET "stockQty" = COALESCE("stockQty", 0) + ${qty},
+        "inStock" = CASE WHEN COALESCE("stockQty", 0) + ${qty} - "reservedQty" > 0 THEN true ELSE "inStock" END,
+        "updatedAt" = now()
+      WHERE id = ${productId} RETURNING id`;
+    if (!rows.length) throw new StockError("Товар не знайдено", 404);
+    const p = await tx.product.findUniqueOrThrow({ where: { id: productId } });
+    await this.log(tx, p, { kind: "purchase", qty, reason, actor, actorName, inventoryId: null });
+    return p;
+  }
+
+  /** Після зміни залишків поза StockService (закупка): «мало на складі» + оновлення каталогу. */
+  async refresh(productIds: bigint[]): Promise<void> {
+    await this.afterChange(productIds);
+  }
+
   private async afterChange(productIds: bigint[]): Promise<void> {
     await this.checkLow(productIds).catch((e) => log.warn({ err: String(e) }, "stock.low_check_failed"));
     await this.d.onChanged?.().catch((e) => log.warn({ err: String(e) }, "stock.reload_failed"));

@@ -100,6 +100,7 @@ async function main() {
         },
         analytics: container.analytics,
         finance: container.finance,
+        purchases: container.purchases,
         // Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування.
         stage10: {
           prisma: container.prisma,
@@ -297,6 +298,11 @@ async function main() {
   {
     const followUp = () => void withLock("followup", 300, () => container.followUp.run());
     stage10Timers.push(setInterval(followUp, 10 * 60_000));
+    const daily = () =>
+      void withLock("daily-report", 120, async () => {
+        await container.dailyReport.runIfDue();
+      });
+    stage10Timers.push(setInterval(daily, 10 * 60_000));
     const restock = () => void withLock("waitlist", 120, () => container.waitlist.checkRestock());
     stage10Timers.push(setInterval(restock, 15 * 60_000));
     const segments = () => void withLock("client-segments", 600, () => container.clients.recomputeStale());

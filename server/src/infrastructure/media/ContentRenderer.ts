@@ -7,7 +7,7 @@
  * Текст малюється через SVG (librsvg у sharp) шрифтом DejaVu Sans — у Docker-образі він
  * ставиться пакетом font-dejavu (див. Dockerfile), підтримує кирилицю.
  */
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,7 +129,7 @@ export async function renderCard(input: CardInput): Promise<Buffer> {
   <text x="${w - pad}" y="${footY}" text-anchor="end" font-family="${FONT}" font-weight="700" font-size="${footer.length > 24 ? 24 : 28}" fill="${C.accent}">${xml(footer)}</text>`}
 </svg>`;
 
-  const layers: sharp.OverlayOptions[] = [];
+  const layers: OverlayOptions[] = [];
   if (input.photo) {
     try {
       const inner = { w: photoBox.w - 80, h: photoBox.h - 80 };
