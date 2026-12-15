@@ -32,6 +32,12 @@ export type Handlers = {
   draftRepo: DraftRepository;
   np: NovaPoshtaClient;
   createTtnForOrder: CreateTtnForOrderUseCase;
+  /** ТТН через підтвердження в групі Posta (коли ввімкнено й Posta ACTIVE). */
+  ttnApproval?: {
+    mode(): Promise<"approval" | "direct">;
+    request(orderId: bigint, actor: string): Promise<{ ok: true; value: { already: boolean } } | { ok: false; error: { message: string } }>;
+    decide(orderId: bigint, approve: boolean, by: string, byName: string, at: { chatId: number; messageId: number }): Promise<string>;
+  };
   /** Чати, де кнопка «Створити ТТН» на замовленнях сайту доступна всім учасникам. */
   orderChats: readonly number[];
   /** Адміни — можуть натискати кнопку в будь-якому чаті. */
@@ -493,6 +499,13 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       return;
     }
 
+    // Групи: замовлення на ТТН розбираються лише в чатах замовлень (не в «Чеки», «ПОСТАВКИ» тощо).
+    if (ctx.chat.type !== "private") {
+      const orderChat = deps.orderChats.includes(ctx.chat.id) || (deps.allowedChatIds ?? []).includes(ctx.chat.id) ||
+        ((await deps.chats?.isOrderChat(ctx.chat.id).catch(() => false)) ?? false);
+      if (!orderChat) return;
+    }
+
     if (ctx.message.text.length < 10) {                    // ignore short msgs
       // Адмін у приватному чаті написав щось коротке («привіт») — підказуємо, а не мовчимо.
       if (ctx.chat.type === "private" && isAdmin(ctx)) {
@@ -623,6 +636,12 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       await ctx.answerCallbackQuery({ text: "Немає доступу до створення ТТН", show_alert: true });
       return;
     }
+    // Перший час — лише з підтвердженням у Posta: кнопка в групі замовлень лише надсилає туди запит.
+    if (deps.ttnApproval && (await deps.ttnApproval.mode().catch(() => "direct" as const)) === "approval") {
+      const q = await deps.ttnApproval.request(orderId, `telegram:${ctx.from.id}`);
+      await ctx.answerCallbackQuery({ text: q.ok ? (q.value.already ? "Запит уже чекає в Posta" : "Запит надіслано в Posta — підтвердіть там") : q.error.message.slice(0, 190), show_alert: !q.ok });
+      return;
+    }
     await ctx.answerCallbackQuery({ text: "Створюю ТТН…" });
     const r = await deps.createTtnForOrder.execute(orderId, `telegram:${ctx.from.id}`);
     if (!r.ok) {
@@ -634,6 +653,29 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     // Прибираємо кнопку — повідомлення про ТТН надішле нотифікатор у всі групи.
     await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
     log.info({ orderId: String(orderId), ttn: r.value.ttn, by: ctx.from.id }, "order.ttn_from_tg");
+  });
+
+  // ── Posta: «✅ Створити ТТН» / «❌ Скасувати» — лише адміни магазину ──
+  bot.callbackQuery(/^ttnc_(ok|no):(\d+)$/, async (ctx) => {
+    if (!deps.ttnApproval || !isAdmin(ctx)) {
+      await ctx.answerCallbackQuery({ text: "Підтверджувати ТТН може лише адміністратор магазину", show_alert: true });
+      return;
+    }
+    const msg = ctx.callbackQuery.message;
+    const chatId = ctx.chat?.id;
+    if (!msg || chatId === undefined) {
+      await ctx.answerCallbackQuery({ text: "Повідомлення недоступне" });
+      return;
+    }
+    const approve = ctx.match[1] === "ok";
+    const orderId = BigInt(ctx.match[2]!);
+    const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || String(ctx.from.id);
+    if (approve) await ctx.answerCallbackQuery({ text: "Створюю ТТН…" }).catch(() => {});
+    const text = await deps.ttnApproval
+      .decide(orderId, approve, `telegram:${ctx.from.id}:${name}`, name, { chatId, messageId: msg.message_id })
+      .catch((e) => `Помилка: ${e instanceof Error ? e.message : String(e)}`);
+    if (!approve) await ctx.answerCallbackQuery({ text: text.slice(0, 190) }).catch(() => {});
+    log.info({ approve, orderId: String(orderId), by: ctx.from.id }, "ttn.decision");
   });
 
   // ── Автопілот: підтвердження сторіс/постів ────────────────

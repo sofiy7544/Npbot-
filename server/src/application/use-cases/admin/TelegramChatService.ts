@@ -143,6 +143,17 @@ export class TelegramChatService implements ChatTargets, ChatSendPolicy {
     return db.length ? this.sendable(db) : this.orders();
   }
 
+  /**
+   * Робоча група за призначенням (Posta → "shipping", Чеки → "payments", ПОСТАВКИ → "supplies"),
+   * лише якщо власник перевів її в ACTIVE. null — писати туди не можна.
+   */
+  async purposeChat(purpose: string): Promise<number | null> {
+    const row = (await this.active()).find((c) => c.purpose === purpose && c.mode === "ACTIVE");
+    if (!row) return null;
+    const id = Number(row.chatId);
+    return (await this.canSendTo(id)) ? id : null;
+  }
+
   /** Під час старту: робочі чати магазину існують у таблиці в режимі OBSERVE (лише якщо запису ще немає). */
   async ensureDefaults(): Promise<number> {
     let created = 0;

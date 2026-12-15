@@ -65,6 +65,8 @@ export const SETTINGS_SCHEMA = {
   "followup.enabled": z.boolean(),
   /** Щоденний звіт власнику о 21:00 за Києвом (лише особисті адмінів). */
   "report.daily": z.boolean(),
+  /** ТТН створюється лише після підтвердження в групі Posta (коли Posta в режимі ACTIVE). */
+  "ttn.confirmInPosta": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -94,6 +96,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "inventory.suppliesGroup": false,
   "followup.enabled": true,
   "report.daily": true,
+  "ttn.confirmInPosta": true,
 };
 
 export const SettingsPatchSchema = z

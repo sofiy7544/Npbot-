@@ -1,0 +1,140 @@
+/**
+ * Тексти для робочих Telegram-груп магазину (бот пише туди лише в режимі ACTIVE):
+ *   Posta (purpose "shipping")  — запит «Створюю ТТН — підтвердити?» і результат;
+ *   Чеки (purpose "payments")   — чек клієнта до замовлення на перевірку;
+ *   ПОСТАВКИ (purpose "supplies") — що прийшло на склад.
+ * Чисті функції: HTML для parse_mode "HTML", усе, що від людей, екранується.
+ */
+
+export type GroupPurpose = "shipping" | "payments" | "supplies";
+
+export function esc(s: string | null | undefined): string {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function money(n: number): string {
+  return `${Math.round(n).toLocaleString("uk-UA").replace(/[  ]/g, " ")} ₴`;
+}
+
+export type TtnOrderView = {
+  number: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  cityName: string;
+  deliveryType: string;
+  warehouseNumber: string | null;
+  warehouseText: string | null;
+  courierAddress: string | null;
+  paymentType: string;
+  isPaid: boolean;
+  total: number;
+  shippingCost: number;
+  prepaidAmount: number;
+  items: Array<{ name: string; color?: string | null; qty: number }>;
+};
+
+/** Скільки НП візьме з отримувача (як у CreateTtnForOrderUseCase). */
+export function codOf(o: Pick<TtnOrderView, "paymentType" | "isPaid" | "total" | "shippingCost" | "prepaidAmount">): number {
+  return o.paymentType === "COD" && !o.isPaid ? Math.max(0, o.total - o.shippingCost - o.prepaidAmount) : 0;
+}
+
+function whereOf(o: TtnOrderView): string {
+  if (o.deliveryType === "NP_COURIER") return `кур'єр: ${o.courierAddress || o.warehouseText || "—"}`;
+  const kind = o.deliveryType === "NP_POSTOMAT" ? "поштомат" : "відділення";
+  const n = o.warehouseNumber || o.warehouseText?.match(/\d+/)?.[0] || "";
+  return n ? `${kind} №${n}` : o.warehouseText || kind;
+}
+
+function orderBlock(o: TtnOrderView): string[] {
+  const cod = codOf(o);
+  return [
+    `👤 ${esc(`${o.lastName} ${o.firstName}`.trim())} · ${esc(o.phone)}`,
+    `🚚 ${esc(o.cityName)}, ${esc(whereOf(o))}`,
+    ...o.items.map((it) => `• ${esc(it.name)}${it.color ? ` · ${esc(it.color)}` : ""} × ${it.qty}`),
+    cod > 0 ? `💳 Накладений платіж: ${money(cod)}` : `💳 Оплачено — без накладеного платежу`,
+  ];
+}
+
+export function ttnRequestText(o: TtnOrderView, requestedBy: string | null): string {
+  return [
+    `📦 <b>Створюю ТТН</b> · замовлення ${esc(o.number)}`,
+    "",
+    ...orderBlock(o),
+    "",
+    requestedBy ? `Запит: ${esc(requestedBy)}` : null,
+    "Підтвердити створення ТТН?",
+  ].filter((x): x is string => x !== null).join("\n");
+}
+
+export function ttnDoneText(o: TtnOrderView, ttn: string, by: string): string {
+  return [
+    `✅ <b>ТТН створено</b> · замовлення ${esc(o.number)}`,
+    `ТТН: <code>${esc(ttn)}</code>`,
+    "",
+    ...orderBlock(o),
+    "",
+    `Підтвердив(ла): ${esc(by)}`,
+  ].join("\n");
+}
+
+export function ttnRejectedText(o: TtnOrderView, by: string): string {
+  return [`❌ <b>ТТН не створено</b> · замовлення ${esc(o.number)}`, "", ...orderBlock(o), "", `Скасував(ла): ${esc(by)}`].join("\n");
+}
+
+export function ttnFailedText(o: TtnOrderView, error: string): string {
+  return [
+    `⚠️ <b>Не вдалося створити ТТН</b> · замовлення ${esc(o.number)}`,
+    esc(error).slice(0, 400),
+    "",
+    ...orderBlock(o),
+    "",
+    "Виправте замовлення в CRM і натисніть «Спробувати ще раз» або «Скасувати».",
+  ].join("\n");
+}
+
+export const TTN_BUTTONS = {
+  ok: "✅ Створити ТТН",
+  retry: "🔁 Спробувати ще раз",
+  no: "❌ Скасувати",
+} as const;
+
+export type ReceiptView = {
+  number: string | null;
+  customer: string | null;
+  channel: string;
+  total: number | null;
+  dueNow: number | null;
+  paymentType: string | null;
+  crmUrl: string | null;
+};
+
+const CHANNEL: Record<string, string> = { TELEGRAM: "Telegram", INSTAGRAM: "Instagram", FACEBOOK: "Facebook", SITE: "сайт", THREADS: "Threads" };
+
+export function receiptText(r: ReceiptView, hasFile: boolean): string {
+  return [
+    `🧾 <b>Чек на перевірку</b>${r.number ? ` · замовлення ${esc(r.number)}` : ""}`,
+    `👤 ${esc(r.customer || "клієнт")} · ${CHANNEL[r.channel] ?? esc(r.channel)}`,
+    r.dueNow != null ? `💰 Мав сплатити: ${money(r.dueNow)}${r.total != null && r.total !== r.dueNow ? ` (замовлення ${money(r.total)})` : ""}` : null,
+    r.paymentType ? `Оплата: ${r.paymentType === "COD" ? "накладений платіж (передоплата)" : "повна на рахунок ФОП"}` : null,
+    hasFile ? "Чек — наступним повідомленням 👇" : "Файл чека — у CRM «Діалоги».",
+    "Оплату підтверджує менеджер у CRM (кнопка «Чек перевірено»).",
+    r.crmUrl ? `<a href="${esc(r.crmUrl)}">Відкрити CRM</a>` : null,
+  ].filter((x): x is string => x !== null).join("\n");
+}
+
+export type ArrivalLine = { name: string; sku: string; qty: number; stockAfter: number | null };
+
+export function suppliesArrivalText(a: { no: string; supplier: string | null; lines: ArrivalLine[]; by: string | null }): string {
+  const total = a.lines.reduce((s, l) => s + l.qty, 0);
+  const shown = a.lines.slice(0, 30);
+  return [
+    `📦 <b>Прийшов товар</b> · закупка ${esc(a.no)}${a.supplier ? ` · ${esc(a.supplier)}` : ""}`,
+    "",
+    ...shown.map((l) => `• ${esc(l.name)} — +${l.qty} шт${l.stockAfter != null ? ` (тепер на складі ${l.stockAfter})` : ""}`),
+    a.lines.length > shown.length ? `… і ще ${a.lines.length - shown.length} позицій` : null,
+    "",
+    `Разом: ${total} шт`,
+    a.by ? `Прийняв(ла): ${esc(a.by)}` : null,
+  ].filter((x): x is string => x !== null).join("\n");
+}

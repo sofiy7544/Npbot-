@@ -171,7 +171,7 @@ async function fullOrderFlow() {
   const r3 = toolResults(calls[2]!);
   ok(r3.length === 3 && r3[1]!.content.includes("CITY-KYIV") && r3[2]!.content.includes("№5"), "parallel NP tools answered in one user turn", r3.length);
   const r4 = toolResults(calls[3]!).at(-1)!;
-  ok(!r4.is_error && /Замовлення створено: TST-\d+/.test(r4.content) && r4.content.includes("4400") && r4.content.includes("200"), "create_order tool result (етап 10: 4400 до сплати, передоплата 200)", r4);
+  ok(!r4.is_error && /Замовлення створено\. Номер для клієнта: №\d+/.test(r4.content) && r4.content.includes("клієнту не пиши") && r4.content.includes("4400") && r4.content.includes("200"), "create_order tool result (етап 10: 4400 до сплати, передоплата 200)", r4);
 
   const c = await conv(cid(r));
   const created = await prisma.order.findMany({ where: { conversationId: c.id }, include: { items: true } });

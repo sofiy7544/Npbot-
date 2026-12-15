@@ -183,6 +183,12 @@ managers). `FinanceService` + `presentation/http/finance-routes.ts`; UI tab `fin
 Payments are `Expense` rows (category PURCHASE, `purchaseId`), cash-only; the purchase row is locked `FOR UPDATE` so
 payments never exceed the total. Suppliers are archived, never deleted. Test: `npm run test:purchase-api` (local server + DB).
 
+**Work groups** (`TelegramChat.purpose`, bot writes only when the owner set the chat ACTIVE — `TelegramChatService.purposeChat`):
+Posta = "shipping" — `orders/TtnApprovalService` (setting `ttn.confirmInPosta`): CRM/group «Створити ТТН» only posts a card with
+`ttnc_ok|no:<orderId>` buttons (admins only); decision claimed once via Setting key `ttn.decision:<eventId>`; failure releases it.
+Чеки = "payments" — `receiptGroup` in `HandleIncomingMessageUseCase` (copies the Telegram file); admin DM only as fallback.
+ПОСТАВКИ = "supplies" — `PurchaseService.announceArrival`. Group texts: `domain/group-posts.ts`. Tests: `test:group-posts`, `test:bot-roles`.
+
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
 

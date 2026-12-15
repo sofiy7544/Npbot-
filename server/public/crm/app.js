@@ -674,6 +674,11 @@
         '<button class="btn btn--sm" data-page="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ' aria-label="Наступна сторінка">→</button>'
       : "";
   }
+  /** ТТН: створено одразу або (перший час) надіслано на підтвердження в групу Posta. */
+  function ttnToast(d) {
+    if (d.pending) return d.already ? t("Запит на ТТН уже чекає підтвердження в Posta") : t("Запит на ТТН надіслано в Posta — підтвердіть там");
+    return "ТТН " + d.ttn + " " + t("створено");
+  }
   /** Швидка дія з рядка (жест або кнопка на комп'ютері). */
   function quickAction(id, act, btn) {
     var o = (state.lastOrders || []).find(function (x) { return String(x.id) === String(id); });
@@ -683,7 +688,7 @@
     var req = act === "ttn" ? api("/orders/" + id + "/ttn", { method: "POST" })
       : api("/orders/" + id, { method: "PATCH", body: { status: act === "confirm" ? "CONFIRMED" : act === "shipped" ? "SHIPPED" : "CANCELLED" } });
     req.then(function (d) {
-      toast(act === "ttn" ? "ТТН " + d.ttn + " створено" : act === "confirm" ? "Підтверджено" : act === "shipped" ? "Позначено відправленим" : "Скасовано");
+      toast(act === "ttn" ? ttnToast(d) : act === "confirm" ? t("Підтверджено") : act === "shipped" ? t("Позначено відправленим") : t("Скасовано"));
       refreshLists();
     }).catch(function (ex) { toast(ex.message, true); if (btn) btn.disabled = false; closeSwipes(); });
   }
@@ -1005,7 +1010,7 @@
       b.textContent = act === "ttn" ? "Створюю…" : "Оновлюю…";
       return api("/orders/" + o.id + (act === "ttn" ? "/ttn" : "/refresh-status"), { method: "POST" }).then(function (d) {
         renderDrawer(d.order);
-        toast(act === "ttn" ? "ТТН " + d.ttn + " створено" : d.changed ? "Статус оновлено" : "Без змін");
+        toast(act === "ttn" ? ttnToast(d) : d.changed ? "Статус оновлено" : "Без змін");
         refreshLists();
       }).catch(function (ex) {
         toast(ex.message, true);
@@ -2631,6 +2636,7 @@
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
         '<label class="switch"><input type="checkbox" name="followup"' + (st["followup.enabled"] ? " checked" : "") + "> Одне нагадування через 24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00, «стоп» — більше не пишемо)</label>" +
         '<label class="switch"><input type="checkbox" name="daily"' + (st["report.daily"] ? " checked" : "") + "> Щоденний звіт власнику в Telegram о 21:00 (продажі, що потребує дії, залишки)</label>" +
+        '<label class="switch"><input type="checkbox" name="ttnPosta"' + (st["ttn.confirmInPosta"] ? " checked" : "") + "> " + esc(t("ТТН лише після підтвердження в групі Posta (коли група Posta активна)")) + "</label>" +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
@@ -2676,6 +2682,7 @@
         "notify.everyMessage": f.get("every") === "on",
         "followup.enabled": f.get("followup") === "on",
         "report.daily": f.get("daily") === "on",
+        "ttn.confirmInPosta": f.get("ttnPosta") === "on",
       } }).then(function () { toast("Налаштування ІІ збережено"); });
     } else if (e.target.id === "reqForm") {
       req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })

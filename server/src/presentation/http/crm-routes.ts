@@ -565,6 +565,12 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.post("/orders/:id/ttn", async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
+      // Перший час — лише з підтвердженням у групі Posta: тут тільки запит, ТТН створить «✅» у Posta.
+      if (deps.ttnApproval && (await deps.ttnApproval.mode()) === "approval") {
+        const q = await deps.ttnApproval.request(id, actor(req));
+        if (!q.ok) return reply.code(q.error.code === "db.not_found" ? 404 : 422).send({ ok: false, error: q.error.message });
+        return { ok: true, pending: true, already: q.value.already, order: await orders.get(id) };
+      }
       const r = await deps.createTtn.execute(id, actor(req));
       if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 422).send({ ok: false, error: r.error.message });
       return { ok: true, ...r.value, order: await orders.get(id) };

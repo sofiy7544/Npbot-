@@ -45,6 +45,7 @@ async function main() {
       ingest: { execute: async () => { seen.push("ingest"); return { ok: false, error: new Error("x") } as never; } } as never,
       createTtn: c.createTtnUseCase, draftRepo: c.draftRepo, np: c.np, createTtnForOrder: c.createTtnForOrder,
       orderChats: [], adminIds: [ADMIN],
+      ttnApproval: { mode: async () => "approval", request: async () => ({ ok: true, value: { already: false } }), decide: async () => { seen.push("decide"); return "ok"; } },
       ...(customerChat ? { customerChat: { execute: async () => { seen.push("ai"); } } as never } : {}),
     });
     return { bot: tg.bot, seen };
@@ -68,6 +69,27 @@ async function main() {
     await bot.handleUpdate(msg(ai ? BUYER : BUYER2, "Іванова Олена Петрівна\n+380501234567\nКиїв № 5\nОпл 2500"));
     check(`текст клієнта не йде в розбір ТТН ${label}`, !seen.includes("ingest"), seen);
     check(`текст клієнта → ${ai ? "ІІ-продавець" : "підказка магазину"} ${label}`, ai ? seen.includes("ai") : calls.length > 0 && !STAFF.test(calls.map((x) => x.text).join("\n")), { seen, calls });
+  }
+
+  {
+    // Робочі групи (Чеки, ПОСТАВКИ): навіть повідомлення адміна не розбирається як замовлення.
+    const { bot, seen } = make(true);
+    calls.length = 0;
+    const g = msg(ADMIN, "Іванова Олена Петрівна\n+380501234567\nКиїв № 5\nОпл 2500") as { message: { chat: unknown } };
+    g.message.chat = { id: -100777, type: "supergroup", title: "ПОСТАВКИ" };
+    await bot.handleUpdate(g as Update);
+    check("група не для замовлень: текст не йде в розбір ТТН і бот мовчить", !seen.includes("ingest") && calls.length === 0, { seen, calls });
+    // Кнопки Posta: клієнт — відмова, адмін — рішення.
+    const cb = (from: number, data: string): Update => ({
+      update_id: n++,
+      callback_query: { id: "cb" + n, chat_instance: "ci", from: { id: from, is_bot: false, first_name: "T" }, data,
+        message: { message_id: 55, date: 0, chat: { id: -100555, type: "channel", title: "Posta" }, text: "card" } },
+    } as unknown as Update);
+    calls.length = 0;
+    await bot.handleUpdate(cb(CLIENT, "ttnc_ok:1"));
+    check("кнопка Posta від не-адміна → відмова, без рішення", !seen.includes("decide") && calls.some((c) => c.method === "answerCallbackQuery"), calls);
+    await bot.handleUpdate(cb(ADMIN, "ttnc_ok:1"));
+    check("кнопка Posta від адміна → рішення", seen.includes("decide"), seen);
   }
 
   const { bot, seen } = make(true);

@@ -49,6 +49,8 @@ export class PurchaseService {
       stock: StockService;
       finance: FinanceService;
       describe?: (actor: string) => Promise<string | null>;
+      /** Після приймання — повідомлення в групу ПОСТАВКИ (якщо вона ACTIVE). Помилка не ламає приймання. */
+      announceArrival?: (p: { no: string; supplier: string | null; lines: Array<{ productId: bigint; sku: string; qty: number }>; by: string | null }) => Promise<void>;
       now?: () => Date;
     },
   ) {}
@@ -259,7 +261,13 @@ export class PurchaseService {
       }
     }
     log.info({ id: String(id), lines: items.length, costs: costs.length }, "purchase.received");
-    return { ...(await this.get(id)), costsUpdated: costs };
+    const full = await this.get(id);
+    if (this.d.announceArrival) {
+      const supplier = full.supplier?.name ?? null;
+      await this.d.announceArrival({ no, supplier, lines: items.map((l) => ({ productId: l.productId, sku: l.sku, qty: l.qty })), by: actorName })
+        .catch((e) => log.warn({ err: String(e), id: String(id) }, "purchase.announce_failed"));
+    }
+    return { ...full, costsUpdated: costs };
   }
 
   async cancel(id: bigint) {

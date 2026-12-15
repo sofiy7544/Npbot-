@@ -29,6 +29,8 @@ import { CreateTtnUseCase } from "./application/use-cases/CreateTtnUseCase.js";
 import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehousesUseCase.js";
 import { OrderService, type OrderStockHooks } from "./application/use-cases/orders/OrderService.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
+import { TtnApprovalService, type Button as TtnButton } from "./application/use-cases/orders/TtnApprovalService.js";
+import { receiptText, suppliesArrivalText } from "./domain/group-posts.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
 import type { OrderNotifier } from "./application/ports/notifier.js";
 import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
@@ -276,6 +278,53 @@ export async function buildContainer() {
     describe: actorName,
   });
 
+  // Робочі групи: Posta (ТТН з підтвердженням), Чеки, ПОСТАВКИ — лише коли власник увімкнув їм режим ACTIVE.
+  const kb = (buttons: TtnButton[]) => ({ inline_keyboard: buttons.length ? [buttons.map((b) => ({ text: b.text, callback_data: b.data }))] : [] });
+  const ttnApproval = new TtnApprovalService({
+    prisma,
+    createTtn: createTtnForOrder,
+    postaChat: () => telegramChats.purposeChat("shipping"),
+    enabled: () => settings.get("ttn.confirmInPosta"),
+    post: async (chatId, html, buttons) => {
+      const api = tgApi();
+      if (!api) throw new Error("Telegram-бот не підключений");
+      const m = await api.sendMessage(chatId, html, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: kb(buttons) });
+      return m.message_id;
+    },
+    edit: async (chatId, messageId, html, buttons) => {
+      const api = tgApi();
+      if (!api) throw new Error("Telegram-бот не підключений");
+      await api.editMessageText(chatId, messageId, html, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: kb(buttons) });
+    },
+    describe: actorName,
+  });
+  const crmLink = () => (config.PUBLIC_URL ? `${config.PUBLIC_URL.replace(/\/+$/, "")}/crm` : null);
+  const receiptGroup = async (p: { orderId: bigint | null; title: string | null; channel: string; source: { chatId: number; messageId: number } | null }): Promise<boolean> => {
+    const chatId = await telegramChats.purposeChat("payments");
+    const api = tgApi();
+    if (chatId == null || !api) return false;
+    const o = p.orderId
+      ? await prisma.order.findUnique({ where: { id: p.orderId }, select: { number: true, total: true, paymentType: true, prepayRequired: true, prepaidAmount: true, firstName: true, lastName: true } })
+      : null;
+    const dueNow = o ? (o.paymentType === "COD" ? Math.max(o.prepayRequired, 0) || null : o.total) : null;
+    const customer = o ? `${o.lastName} ${o.firstName}`.trim() || p.title : p.title;
+    await api.sendMessage(chatId, receiptText({ number: o?.number ?? null, customer, channel: p.channel, total: o?.total ?? null, dueNow, paymentType: o?.paymentType ?? null, crmUrl: crmLink() }, Boolean(p.source)), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    if (p.source) await api.copyMessage(chatId, p.source.chatId, p.source.messageId).catch((e) => log.warn({ err: String(e) }, "receipt.copy_failed"));
+    return true;
+  };
+  const announceArrival = async (a: { no: string; supplier: string | null; lines: Array<{ productId: bigint; sku: string; qty: number }>; by: string | null }) => {
+    const chatId = await telegramChats.purposeChat("supplies");
+    const api = tgApi();
+    if (chatId == null || !api) return;
+    const products = await prisma.product.findMany({ where: { id: { in: a.lines.map((l) => l.productId) } }, select: { id: true, name: true, color: true, stockQty: true } });
+    const byId = new Map(products.map((x) => [String(x.id), x]));
+    const lines = a.lines.map((l) => {
+      const p = byId.get(String(l.productId));
+      return { name: p ? [p.name, p.color].filter(Boolean).join(" · ") : l.sku, sku: l.sku, qty: l.qty, stockAfter: p?.stockQty ?? null };
+    });
+    await api.sendMessage(chatId, suppliesArrivalText({ no: a.no, supplier: a.supplier, lines, by: a.by }), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  };
+
   /**
    * Перший запуск: порожня таблиця товарів → імпорт із сайту. Ніколи не кидає.
    * Сайт недоступний — повторює кожні 5 хв (до 12 разів); також є кнопка «Нові з сайту» в CRM.
@@ -411,6 +460,7 @@ export async function buildContainer() {
     // Етап 10: чек після реквізитів → «чек отримано — перевірити» (без автопідтвердження), адмінам в особисті.
     orders: orderService,
     admins: adminNotifier,
+    receiptGroup,
   });
   // Етап 10: менеджер підтвердив оплату → подяка клієнту в той самий діалог (шаблон магазину).
   orderService.onPaymentConfirmed = async (order) => {
@@ -556,7 +606,7 @@ export async function buildContainer() {
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
   // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
   const finance = new FinanceService({ prisma });
-  const purchases = new PurchaseService({ prisma, stock, finance, describe: actorName });
+  const purchases = new PurchaseService({ prisma, stock, finance, describe: actorName, announceArrival });
   const analytics = new AnalyticsService({ prisma, funnel: (days) => site.funnelRange(days), adsConnected: () => adsCreds() !== null });
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
@@ -697,6 +747,7 @@ export async function buildContainer() {
     notifier,
     orderService,
     createTtnForOrder,
+    ttnApproval,
     syncOrderStatuses,
     catalog,
     channelSender,

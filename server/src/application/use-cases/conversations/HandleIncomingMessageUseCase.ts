@@ -31,6 +31,11 @@ export type HandleIncomingDeps = {
   orders?: { markReceipt(id: bigint, actor: string, payload?: Record<string, unknown>): Promise<unknown> } | null;
   /** Етап 10: адмінам в особисті. */
   admins?: { send(text: string): Promise<number> } | null;
+  /**
+   * Чек у групу «Чеки (контроль оплати)», якщо вона ACTIVE. true — опубліковано (тоді адмінам в особисті не дублюємо).
+   * source — звідки скопіювати сам файл (лише Telegram: чат і повідомлення клієнта).
+   */
+  receiptGroup?: ((p: { conversationId: bigint; orderId: bigint | null; title: string | null; channel: string; source: { chatId: number; messageId: number } | null }) => Promise<boolean>) | null;
 };
 
 export type HandleIncomingResult =
@@ -78,7 +83,10 @@ export class HandleIncomingMessageUseCase {
 
     // Етап 10: фото / PDF чека після реквізитів — позначка для менеджера; оплату НЕ підтверджуємо.
     if (isReceiptAttachment(input.meta) && (conv.requisitesSentAt || (await this.d.conversations.openOrderId(conv.id)))) {
-      await this.receipt(conv, aiActive);
+      const src = input.channel === "TELEGRAM" && /^-?\d+$/.test(input.externalThreadId) && /^\d+$/.test(input.externalId ?? "")
+        ? { chatId: Number(input.externalThreadId), messageId: Number(input.externalId) }
+        : null;
+      await this.receipt(conv, aiActive, src);
       return { status: "manager", conversationId: conv.id };
     }
 
@@ -172,14 +180,20 @@ export class HandleIncomingMessageUseCase {
     }
   }
 
-  private async receipt(conv: Conversation, aiActive: boolean): Promise<void> {
+  private async receipt(conv: Conversation, aiActive: boolean, source: { chatId: number; messageId: number } | null = null): Promise<void> {
     await this.d.conversations.markReceipt(conv.id);
     const orderId = await this.d.conversations.openOrderId(conv.id);
     if (orderId && this.d.orders) await this.d.orders.markReceipt(orderId, `customer:${conv.channel.toLowerCase()}`, { conversationId: String(conv.id) }).catch(() => undefined);
     const num = orderId ? await this.d.conversations.orderNumber(orderId) : null;
     const text = `🧾 Чек отримано — перевірити${num ? ` (замовлення ${num})` : ""}. Оплату підтверджує менеджер у CRM.`;
     await this.alert(conv, text);
-    await this.d.admins?.send(`🧾 <b>Чек отримано — перевірити</b>${num ? ` · ${num}` : ""}\n${conv.title ? conv.title.replace(/[<>&]/g, "") : `діалог #${conv.id}`}`).catch(() => undefined);
+    const inGroup = (await this.d.receiptGroup?.({ conversationId: conv.id, orderId, title: conv.title, channel: conv.channel, source }).catch((e) => {
+      log.warn({ err: e instanceof Error ? e.message : String(e) }, "receipt.group_failed");
+      return false;
+    })) ?? false;
+    if (!inGroup) {
+      await this.d.admins?.send(`🧾 <b>Чек отримано — перевірити</b>${num ? ` · ${num}` : ""}\n${conv.title ? conv.title.replace(/[<>&]/g, "") : `діалог #${conv.id}`}`).catch(() => undefined);
+    }
     if (aiActive) {
       const r = await this.d.conversations.sendToCustomer(conv, "ai", RECEIPT_THANKS).catch(() => null);
       if (r?.ok) await this.d.conversations.markRead(conv.id);

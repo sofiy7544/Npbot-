@@ -69,6 +69,8 @@ export type HttpDeps = {
   np: NovaPoshtaClient;
   orders: OrderService;
   createTtn: CreateTtnForOrderUseCase;
+  /** ТТН через підтвердження в групі Posta (коли ввімкнено й Posta ACTIVE). */
+  ttnApproval?: import("../../application/use-cases/orders/TtnApprovalService.js").TtnApprovalService;
   sync: SyncOrderStatusesUseCase;
   conversations: ConversationService;
   /** null — вебхук Meta приймає події, але не обробляє (не повинно траплятися в проді). */
