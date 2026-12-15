@@ -1314,3 +1314,86 @@ model PurchaseItem {
 
   @@index([purchaseId])
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// SOCIAL BROWSER: браузерні робочі місця соцмереж (Instagram / Facebook / Threads)
+// Браузер і профілі — ЛИШЕ на комп'ютері менеджера (помічник). Тут: облік, статуси, команди, журнал.
+// Паролі, cookies і вміст профілів сюди не потрапляють.
+// ─────────────────────────────────────────────────────────────────────
+
+/// Помічник на комп'ютері менеджера. Токен показується один раз; тут лише sha256.
+model SocialHelper {
+  id         BigInt    @id @default(autoincrement())
+  name       String
+  tokenHash  String    @unique
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  version    String?
+  revokedAt  DateTime?
+}
+
+model SocialAccount {
+  id             BigInt    @id @default(autoincrement())
+  /// INSTAGRAM | FACEBOOK | THREADS
+  platform       String
+  label          String
+  /// Нік без @ (Facebook — може бути порожнім).
+  username       String    @default("")
+  displayName    String?
+  profileUrl     String?
+  avatarUrl      String?
+  /// Каталог профілю Chrome на комп'ютері помічника (uuid). Ніколи не спільний між акаунтами.
+  profileKey     String    @unique
+  /// Помічник (комп'ютер), де лежить профіль. null — ще ніде не відкривали.
+  helperId       BigInt?
+  /// NOT_CONNECTED | BROWSER_READY | LOGIN_REQUIRED | AUTHENTICATED | VERIFICATION_REQUIRED | LIMITED | SESSION_EXPIRED | DISCONNECTED | ERROR
+  status         String    @default("NOT_CONNECTED")
+  statusNote     String?
+  browserOpen    Boolean   @default(false)
+  lastCheckAt    DateTime?
+  lastActivityAt DateTime?
+  lastError      String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  commands SocialCommand[]
+  events   SocialAccountEvent[]
+
+  @@index([platform, deletedAt])
+}
+
+/// Команда помічнику: open | check | close | delete_profile. Виконується рівно раз (умовний claim).
+model SocialCommand {
+  id        BigInt        @id @default(autoincrement())
+  accountId BigInt
+  account   SocialAccount @relation(fields: [accountId], references: [id])
+  helperId  BigInt?
+  kind      String
+  url       String?
+  /// queued | taken | done | failed | expired
+  status    String        @default("queued")
+  result    Json          @default("{}")
+  createdBy String
+  createdAt DateTime      @default(now())
+  takenAt   DateTime?
+  doneAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([accountId, createdAt])
+}
+
+model SocialAccountEvent {
+  id        BigInt        @id @default(autoincrement())
+  accountId BigInt
+  account   SocialAccount @relation(fields: [accountId], references: [id])
+  /// created | renamed | command | status | link | disconnected | deleted | helper
+  kind      String
+  detail    Json          @default("{}")
+  actor     String
+  at        DateTime      @default(now())
+
+  @@index([accountId, at])
+}

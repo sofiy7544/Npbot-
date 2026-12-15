@@ -19,6 +19,8 @@
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
 import type { SocialService } from "../../application/use-cases/social/SocialService.js";
+import type { SocialBrowserService } from "../../application/use-cases/social/SocialBrowserService.js";
+import { registerHelperRoutes } from "./social-browser-routes.js";
 import { isRestrictedWarehouse } from "../../domain/np-warehouses.js";
 import type { ObservedMessageStore } from "../../infrastructure/telegram/ChatModeGuard.js";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -103,6 +105,7 @@ export type HttpDeps = {
   finance?: FinanceService;
   purchases?: PurchaseService;
   social?: SocialService;
+  socialBrowser?: SocialBrowserService;
   /** Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування. */
   stage10?: Stage10DepsHttp;
   /** Етап 12: магазин усередині Telegram (Mini App /tg/). */
@@ -287,6 +290,8 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   // ── CRM ────────────────────────────────────────────────────
   await registerCrmRoutes(app, deps);
+  // Social Browser: помічник на комп'ютері менеджера (власний токен, лише свої команди).
+  if (deps.socialBrowser) await registerHelperRoutes(app, deps.socialBrowser);
   if (deps.stage10) await registerPublicStage10Routes(app, deps.stage10);
   if (deps.stage5) {
     await registerPublicStage5Routes(app, deps.stage5.integration);

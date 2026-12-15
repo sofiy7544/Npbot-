@@ -73,6 +73,7 @@ import { LiveBus, tap, type NodeId } from "./infrastructure/live/LiveBus.js";
 import { MetaConnect } from "./application/use-cases/integrations/MetaConnect.js";
 import { IntegrationService } from "./application/use-cases/integrations/IntegrationService.js";
 import { SocialService } from "./application/use-cases/social/SocialService.js";
+import { SocialBrowserService } from "./application/use-cases/social/SocialBrowserService.js";
 import { SiteService } from "./application/use-cases/site/SiteService.js";
 import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
 import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
@@ -632,6 +633,7 @@ export async function buildContainer() {
     threadsExpected: () => config.THREADS_EXPECTED_USERNAME,
   });
   const social = new SocialService({ prisma, cards: async () => (await integrations.cards()).cards });
+  const socialBrowser = new SocialBrowserService({ prisma });
 
   const shopQueries = new ShopBotQueries(prisma);
 
@@ -798,6 +800,7 @@ export async function buildContainer() {
     finance,
     purchases,
     social,
+    socialBrowser,
     // етап 10
     requisites,
     waitlist,

@@ -1184,3 +1184,24 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
 #socForm .seg { display: inline-flex; margin: 0 6px 10px 0; }
 #socForm textarea.inp { width: 100%; resize: vertical; }
 
+
+/* Social Browser — підключені акаунти */
+.sb-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line,rgba(127,127,127,.18))}
+.sb-row:first-of-type{border-top:0}
+.sb-ava{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--fill,rgba(127,127,127,.12))}
+.sb-main{flex:1;min-width:0}
+.sb-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sb-add,.sb-helpers{margin-top:16px;padding-top:12px;border-top:1px solid var(--line,rgba(127,127,127,.18))}
+.sb-helper{padding:6px 0}
+.sb-pairform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.sb-pairform .inp{flex:1;min-width:220px}
+.sb-code{display:block;word-break:break-all;padding:8px 10px;border-radius:8px;background:var(--fill,rgba(127,127,127,.12));font-size:13px;margin:4px 0;user-select:all}
+.sb-head{display:flex;gap:12px;align-items:center;margin:10px 0}
+.sb-head .sb-ava{width:56px;height:56px}
+.sb-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:10px 0 14px}
+.sb-dl dt{color:var(--muted,#8a8a8e)}
+.sb-dl dd{margin:0}
+.sb-shorts{display:flex;flex-wrap:wrap;gap:6px}
+.sb-links{padding-left:18px}
+.sb-detail h4{margin:16px 0 6px}
+@media (max-width:767px){.sb-row{flex-wrap:wrap}.sb-acts{width:100%}}

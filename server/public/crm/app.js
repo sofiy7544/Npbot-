@@ -4621,6 +4621,7 @@
   function socTag(st) { var m = SOC_STATUS[st] || [st, ""]; return '<span class="tag' + (m[1] ? " tag--" + m[1] : "") + '">' + esc(m[0]) + "</span>"; }
   function socDate(iso) { return iso ? new Date(iso).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"; }
   function loadSocial() {
+    loadSb();
     if (!soc.caps) $("#socBody").innerHTML = '<p class="sub">' + esc(t("common.loading")) + "</p>";
     renderSocial();
     return api("/social/capabilities").then(function (d) { soc.caps = d; $("#socCaps").innerHTML = socCaps(); })
@@ -4729,6 +4730,181 @@
       soc.preview = null; soc.choice = "auto";
       loadSocial(); loadDialogs();
     }).catch(function (err) { btn.disabled = false; toast(err.message, true); });
+  });
+
+  // ── Соцмережі → Підключені акаунти (Social Browser) ─────────
+  // Браузер працює на комп'ютері менеджера (помічник). CRM лише ставить команди й показує стан.
+  // Паролі вводяться тільки на сайті платформи; CRM їх не бачить.
+  var sb = { items: null, helpers: [], open: null, detail: null, pairToken: null, busy: {}, addPlatform: "INSTAGRAM" };
+  var SB_ST = {
+    NOT_CONNECTED: ["Не підключено", ""], BROWSER_READY: ["Браузер готовий", "info"], LOGIN_REQUIRED: ["Потрібен вхід", "warn"],
+    AUTHENTICATED: ["Вхід підтверджено", "ok"], VERIFICATION_REQUIRED: ["Потрібне підтвердження", "warn"], LIMITED: ["Обмежено", "warn"],
+    SESSION_EXPIRED: ["Сесія закінчилась", "warn"], DISCONNECTED: ["Відключено", ""], ERROR: ["Помилка", "bad"],
+  };
+  var SB_SHORT = { home: "Головна", profile: "Профіль", direct: "Direct", reels: "Reels", stories: "Stories", messenger: "Messenger", pages: "Сторінки", activity: "Активність" };
+  var SB_SHORTS = { INSTAGRAM: ["home", "profile", "direct", "reels", "stories", "activity"], FACEBOOK: ["home", "profile", "messenger", "pages"], THREADS: ["home", "profile", "activity"] };
+  var SB_EV = { created: "Створено", renamed: "Перейменовано", command: "Команда", status: "Стан", link: "Посилання", disconnected: "Відключено", deleted: "Видалено", helper: "Прив'язано до комп'ютера" };
+  var SB_CMD = { open: "Відкрити", check: "Перевірити", close: "Закрити", delete_profile: "Стерти профіль" };
+  function sbTag(st) { var m = SB_ST[st] || [st, ""]; return '<span class="tag' + (m[1] ? " tag--" + m[1] : "") + '">' + esc(m[0]) + "</span>"; }
+  function loadSb() {
+    return api("/social/accounts").then(function (d) {
+      sb.items = d.items; sb.helpers = d.helpers || [];
+      if (sb.open) return api("/social/accounts/" + sb.open).then(function (x) { sb.detail = x; renderSb(); }).catch(function () { sb.open = null; sb.detail = null; renderSb(); });
+      renderSb();
+    }).catch(function (e) { $("#sbAccounts").innerHTML = '<div class="box"><p class="sub">' + esc(e.message) + "</p></div>"; });
+  }
+  function sbAvatar(a) {
+    return a.avatarUrl ? '<img class="sb-ava" src="' + esc(a.avatarUrl) + '" alt="" referrerpolicy="no-referrer">' : '<span class="sb-ava sb-ava--ph">' + icon(SOC_PLATFORM[a.platform] ? SOC_PLATFORM[a.platform][1] : "instagram") + "</span>";
+  }
+  function sbHelperLine() {
+    var on = sb.helpers.filter(function (h) { return h.online && !h.revoked; });
+    if (!sb.helpers.filter(function (h) { return !h.revoked; }).length) return '<p class="sub">Щоб відкривати акаунти, підключіть комп\'ютер, де працює менеджер' + (isOwner() ? " (кнопка «Підключити комп'ютер» нижче)." : " — це робить власник.") + "</p>";
+    return '<p class="sub">' + (on.length ? "🟢 Помічник на зв'язку: " + esc(on.map(function (h) { return h.name; }).join(", ")) : "⚪ Помічник не на зв'язку — запустіть його на комп'ютері (npm run helper)") + "</p>";
+  }
+  function renderSb() {
+    var el = $("#sbAccounts"); if (!el) return;
+    if (!sb.items) { el.innerHTML = '<div class="box"><p class="sub">' + esc(t("common.loading")) + "</p></div>"; return; }
+    if (sb.open && sb.detail) { el.innerHTML = renderSbDetail(); return; }
+    var rows = sb.items.map(function (a) {
+      var busy = sb.busy[a.id];
+      return '<div class="sb-row">' + sbAvatar(a) +
+        '<div class="sb-main"><b>' + esc(a.label) + "</b> " + sbTag(a.status) + (a.browserOpen ? ' <span class="tag tag--info">вікно відкрите</span>' : "") +
+        '<div class="sub">' + esc(SOC_PLATFORM[a.platform] ? SOC_PLATFORM[a.platform][0] : a.platform) + (a.username ? " · @" + esc(a.username) : "") +
+        " · активність: " + esc(socDate(a.lastActivityAt)) + (a.helper ? " · " + esc(a.helper.name) : "") + "</div>" +
+        (a.statusNote ? '<div class="sub">' + esc(a.statusNote) + "</div>" : "") + (a.lastError ? '<div class="sub neg">' + esc(a.lastError) + "</div>" : "") + "</div>" +
+        '<div class="sb-acts">' + (busy ? '<span class="sub">' + esc(busy) + "</span>" :
+          '<button class="btn btn--sm btn--primary" type="button" data-sb-cmd="open" data-id="' + esc(a.id) + '">Відкрити</button>' +
+          (a.status !== "DISCONNECTED" ? '<button class="btn btn--sm" type="button" data-sb-cmd="check" data-id="' + esc(a.id) + '">Перевірити</button>' : "") +
+          (a.browserOpen ? '<button class="btn btn--sm" type="button" data-sb-cmd="close" data-id="' + esc(a.id) + '">Закрити</button>' : "")) +
+          '<button class="btn btn--sm btn--ghost" type="button" data-sb-detail="' + esc(a.id) + '">Деталі</button></div></div>';
+    }).join("");
+    el.innerHTML = '<div class="box"><h3 class="fin-h">Підключені акаунти</h3>' +
+      '<p class="sub">Кожен акаунт відкривається в окремому вікні Chrome з власним профілем на комп\'ютері менеджера. Ви входите самі на сайті платформи — CRM не бачить і не зберігає паролі. Повідомлення надсилаєте ви, вручну.</p>' +
+      sbHelperLine() + (rows || '<p class="sub">Акаунтів ще немає.</p>') +
+      (isOwner() ? sbAddForm() + sbHelpers() : "") + "</div>";
+  }
+  function sbAddForm() {
+    return '<form id="sbAdd" class="sb-add"><h4>Додати акаунт</h4>' + socSeg("sbplatform", SOC_PLATFORM, sb.addPlatform) +
+      '<div class="fin-form"><label class="field">Нік' + (sb.addPlatform === "FACEBOOK" ? " (необовʼязково)" : "") + '<input class="inp" name="username" maxlength="200" autocomplete="off" spellcheck="false" placeholder="@stansmay"' + (sb.addPlatform === "FACEBOOK" ? "" : " required") + "></label>" +
+      '<label class="field">Назва в CRM<input class="inp" name="label" maxlength="60" autocomplete="off" placeholder="Магазин"></label></div>' +
+      '<button class="btn btn--primary" type="submit">Додати</button></form>';
+  }
+  function sbHelpers() {
+    var list = sb.helpers.map(function (h) {
+      return '<div class="sb-helper"><b>' + esc(h.name) + "</b> " + (h.revoked ? '<span class="tag">відкликано</span>' : h.online ? '<span class="tag tag--ok">на зв\'язку</span>' : '<span class="tag">не на зв\'язку</span>') +
+        ' <span class="sub">останній зв\'язок: ' + esc(socDate(h.lastSeenAt)) + (h.version ? " · v" + esc(h.version) : "") + "</span>" +
+        (h.revoked ? "" : ' <button class="btn btn--sm btn--ghost" type="button" data-sb-revoke="' + esc(h.id) + '">Відкликати</button>') + "</div>";
+    }).join("");
+    return '<div class="sb-helpers"><h4>Комп\'ютери з помічником</h4>' + (list || '<p class="sub">Ще жодного.</p>') +
+      (sb.pairToken ? '<div class="sb-pair"><p><b>Токен помічника (показується лише зараз):</b></p><code class="sb-code">' + esc(sb.pairToken) + "</code>" +
+        ' <button class="btn btn--sm" type="button" data-sb-copy="token">Копіювати</button>' +
+        '<p class="sub">На комп\'ютері менеджера, у теці server, виконайте:</p><code class="sb-code">npm run helper -- pair ' + esc(location.origin) + "</code>" +
+        '<p class="sub">і вставте токен. Потім <code>npm run helper</code> — і тримайте вікно терміналу відкритим.</p></div>' :
+        '<form id="sbPair" class="sb-pairform"><input class="inp" name="name" maxlength="60" required placeholder="Напр.: MacBook Софії"> <button class="btn" type="submit">Підключити комп\'ютер</button></form>') + "</div>";
+  }
+  function renderSbDetail() {
+    var d = sb.detail, a = d.account, busy = sb.busy[a.id];
+    var shorts = (SB_SHORTS[a.platform] || []).filter(function (k) { return a.username || ["profile", "stories"].indexOf(k) < 0 || a.platform === "FACEBOOK"; });
+    var ev = d.events.map(function (e) {
+      var x = e.detail || {}, info = [x.kind ? SB_CMD[x.kind] || x.kind : "", x.command ? SB_CMD[x.command] || x.command : "", x.status ? (SB_ST[x.status] || [x.status])[0] : "", x.note || "", x.error || "", x.url || "", x.to ? "→ " + x.to : "", x.profile || ""].filter(Boolean).join(" · ");
+      return "<tr><td>" + esc(socDate(e.at)) + "</td><td>" + esc(SB_EV[e.kind] || e.kind) + "</td><td>" + esc(info) + '</td><td class="sub">' + esc(e.actor) + "</td></tr>";
+    }).join("");
+    var links = d.links.map(function (l) { return '<li><a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.url) + "</a>" + (l.note ? " — " + esc(l.note) : "") + ' <span class="sub">' + esc(socDate(l.at)) + "</span></li>"; }).join("");
+    return '<div class="box sb-detail"><button class="btn btn--sm btn--ghost" type="button" data-sb-back>← Усі акаунти</button>' +
+      '<div class="sb-head">' + sbAvatar(a) + '<div><h3 class="fin-h">' + esc(a.label) + " " + sbTag(a.status) + "</h3>" +
+      '<div class="sub">' + esc(SOC_PLATFORM[a.platform] ? SOC_PLATFORM[a.platform][0] : a.platform) + (a.username ? " · @" + esc(a.username) : "") + (a.displayName ? " · " + esc(a.displayName) : "") + "</div>" +
+      (a.profileUrl ? '<div class="sub"><a href="' + esc(a.profileUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(a.profileUrl) + "</a></div>" : "") + "</div></div>" +
+      '<dl class="sb-dl"><dt>Профіль браузера</dt><dd>' + esc(a.profileId) + "…</dd><dt>Комп'ютер</dt><dd>" + esc(a.helper ? a.helper.name + (a.helper.online ? " (на зв'язку)" : " (не на зв'язку)") : "ще не відкривали") + "</dd>" +
+      "<dt>Вікно</dt><dd>" + (a.browserOpen ? "відкрите" : "закрите") + "</dd><dt>Остання перевірка</dt><dd>" + esc(socDate(a.lastCheckAt)) + "</dd>" +
+      "<dt>Остання активність</dt><dd>" + esc(socDate(a.lastActivityAt)) + "</dd><dt>Пояснення</dt><dd>" + esc(a.statusNote || "—") + "</dd>" +
+      (a.lastError ? '<dt>Остання помилка</dt><dd class="neg">' + esc(a.lastError) + "</dd>" : "") + "</dl>" +
+      '<div class="sb-acts">' + (busy ? '<span class="sub">' + esc(busy) + "</span>" :
+        '<button class="btn btn--primary" type="button" data-sb-cmd="open" data-id="' + esc(a.id) + '">' + (a.status === "DISCONNECTED" ? "Відкрити знову" : "Відкрити браузер") + "</button>" +
+        (a.status !== "DISCONNECTED" ? '<button class="btn" type="button" data-sb-cmd="check" data-id="' + esc(a.id) + '">Перевірити акаунт</button>' : "") +
+        (a.browserOpen ? '<button class="btn" type="button" data-sb-cmd="close" data-id="' + esc(a.id) + '">Закрити браузер</button>' : "") +
+        (a.status !== "DISCONNECTED" ? '<button class="btn btn--ghost" type="button" data-sb-disc="' + esc(a.id) + '">Відключити</button>' : "") +
+        (isOwner() ? '<button class="btn btn--ghost" type="button" data-sb-rename="' + esc(a.id) + '">Перейменувати</button><button class="btn btn--danger" type="button" data-sb-del="' + esc(a.id) + '">Видалити робоче місце</button>' : "")) + "</div>" +
+      (a.status !== "DISCONNECTED" ? '<h4>Перейти у вікні</h4><div class="sb-shorts">' + shorts.map(function (k) { return '<button class="btn btn--sm" type="button" data-sb-short="' + k + '" data-id="' + esc(a.id) + '">' + esc(SB_SHORT[k]) + "</button>"; }).join("") + "</div>" +
+        '<form id="sbGo" class="sb-pairform" data-id="' + esc(a.id) + '"><input class="inp" name="url" maxlength="1000" required placeholder="Посилання на пост, діалог чи профіль цієї платформи"> <button class="btn" type="submit">Відкрити у вікні</button> <button class="btn btn--ghost" type="button" data-sb-save>Зберегти в CRM</button></form>' : "") +
+      (links ? "<h4>Збережені посилання</h4><ul class=\"sb-links\">" + links + "</ul>" : "") +
+      '<h4>Журнал дій</h4><div class="tbl-wrap"><table class="table"><thead><tr><th>Коли</th><th>Що</th><th>Деталі</th><th>Хто</th></tr></thead><tbody>' + (ev || '<tr><td colspan="4" class="sub">Порожньо</td></tr>') + "</tbody></table></div></div>";
+  }
+  function sbWait(accId, commandId, label) {
+    sb.busy[accId] = label + "… чекаю помічника"; renderSb();
+    var started = Date.now();
+    (function tick() {
+      api("/social/commands/" + commandId).then(function (d) {
+        var c = d.command;
+        if (c.status === "queued" || c.status === "taken") {
+          if (Date.now() - started > 90000) { delete sb.busy[accId]; toast("Помічник не відповідає. Перевірте, що він запущений на комп'ютері.", true); return loadSb(); }
+          sb.busy[accId] = label + (c.status === "taken" ? "… виконується" : "… чекаю помічника"); renderSb();
+          return setTimeout(tick, 1500);
+        }
+        delete sb.busy[accId];
+        if (c.status === "expired") toast("Помічник не забрав команду вчасно — він не на зв'язку.", true);
+        else if (c.status === "failed") toast((c.result && (c.result.error || c.result.note)) || "Не вдалося", true);
+        else toast(label + ": готово");
+        loadSb();
+      }).catch(function (e) { delete sb.busy[accId]; toast(e.message, true); loadSb(); });
+    })();
+  }
+  function sbCommand(id, body, label) {
+    return api("/social/accounts/" + id + "/commands", { method: "POST", body: body }).then(function (d) {
+      if (!d.helperOnline) toast("Команду поставлено в чергу, але помічник зараз не на зв'язку.", true);
+      sbWait(id, d.commandId, label);
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  var sbEl = $("#sbAccounts");
+  sbEl.addEventListener("click", function (e) {
+    var b;
+    if ((b = e.target.closest("[data-soc-val]")) && b.parentNode.getAttribute("data-soc-seg") === "sbplatform") { sb.addPlatform = b.getAttribute("data-soc-val"); renderSb(); return; }
+    if ((b = e.target.closest("[data-sb-cmd]"))) { var k = b.getAttribute("data-sb-cmd"); sbCommand(b.getAttribute("data-id"), { kind: k }, SB_CMD[k]); return; }
+    if ((b = e.target.closest("[data-sb-short]"))) { sbCommand(b.getAttribute("data-id"), { kind: "open", shortcut: b.getAttribute("data-sb-short") }, SB_SHORT[b.getAttribute("data-sb-short")]); return; }
+    if ((b = e.target.closest("[data-sb-detail]"))) { sb.open = b.getAttribute("data-sb-detail"); sb.detail = null; loadSb(); return; }
+    if (e.target.closest("[data-sb-back]")) { sb.open = null; sb.detail = null; renderSb(); return; }
+    if ((b = e.target.closest("[data-sb-disc]"))) {
+      if (!confirm("Відключити акаунт? Вікно закриється, профіль лишиться на комп'ютері — «Відкрити знову» поверне доступ.")) return;
+      api("/social/accounts/" + b.getAttribute("data-sb-disc") + "/disconnect", { method: "POST", body: {} }).then(function () { toast("Відключено"); loadSb(); }).catch(function (x) { toast(x.message, true); });
+      return;
+    }
+    if ((b = e.target.closest("[data-sb-rename]"))) {
+      var nl = prompt("Нова назва", sb.detail ? sb.detail.account.label : ""); if (!nl || !nl.trim()) return;
+      api("/social/accounts/" + b.getAttribute("data-sb-rename"), { method: "PATCH", body: { label: nl.trim() } }).then(function () { toast("Збережено"); loadSb(); }).catch(function (x) { toast(x.message, true); });
+      return;
+    }
+    if ((b = e.target.closest("[data-sb-del]"))) {
+      if (!confirm("Видалити робоче місце? Помічник зітре профіль браузера цього акаунта на комп'ютері (вхід доведеться виконати знову). Журнал лишиться в CRM.")) return;
+      var did = b.getAttribute("data-sb-del");
+      api("/social/accounts/" + did, { method: "DELETE" }).then(function (d) {
+        if (d.pending) { toast("Помічник стирає профіль…"); sb.busy[did] = "Видалення… чекаю помічника"; renderSb(); setTimeout(function () { delete sb.busy[did]; sb.open = null; sb.detail = null; loadSb(); }, 6000); }
+        else { toast("Видалено"); sb.open = null; sb.detail = null; loadSb(); }
+      }).catch(function (x) { toast(x.message, true); });
+      return;
+    }
+    if ((b = e.target.closest("[data-sb-revoke]"))) {
+      if (!confirm("Відкликати помічника? Цей комп'ютер більше не зможе отримувати команди.")) return;
+      api("/social/helpers/" + b.getAttribute("data-sb-revoke"), { method: "DELETE" }).then(function () { toast("Відкликано"); loadSb(); }).catch(function (x) { toast(x.message, true); });
+      return;
+    }
+    if (e.target.closest("[data-sb-copy]")) { navigator.clipboard.writeText(sb.pairToken || "").then(function () { toast("Скопійовано"); }); return; }
+    if (e.target.closest("[data-sb-save]")) {
+      var f = $("#sbGo"), u = f.elements.url.value.trim(); if (!u) { toast("Вставте посилання", true); return; }
+      var note = prompt("Коментар (необовʼязково)", "") || "";
+      api("/social/accounts/" + f.getAttribute("data-id") + "/links", { method: "POST", body: note.trim() ? { url: u, note: note.trim() } : { url: u } }).then(function () { toast("Збережено в CRM"); f.elements.url.value = ""; loadSb(); }).catch(function (x) { toast(x.message, true); });
+    }
+  });
+  sbEl.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target;
+    if (f.id === "sbAdd") {
+      var body = { platform: sb.addPlatform, username: f.elements.username.value.trim() };
+      if (f.elements.label.value.trim()) body.label = f.elements.label.value.trim();
+      api("/social/accounts", { method: "POST", body: body }).then(function () { toast("Акаунт додано"); loadSb(); }).catch(function (x) { toast(x.message, true); });
+    } else if (f.id === "sbPair") {
+      api("/social/helpers", { method: "POST", body: { name: f.elements.name.value.trim() } }).then(function (d) { sb.pairToken = d.token; loadSb(); }).catch(function (x) { toast(x.message, true); });
+    } else if (f.id === "sbGo") {
+      sbCommand(f.getAttribute("data-id"), { kind: "open", url: f.elements.url.value.trim() }, "Відкрити");
+    }
   });
 
   // ── Закупки й постачальники (лише власник) ───────────────────

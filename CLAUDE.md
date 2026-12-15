@@ -161,7 +161,7 @@ Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm r
 ### Gotchas
 - **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
 - Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `10_stock_flag`, `9z_assignee`, `9z_finance`, `9z_purchases` (additive only; «9z_» sorts last so it runs after the tables exist). Schema change → `npx prisma migrate dev --name <desc>`.
+- Migrations: `prisma/migrations/0_init` … `10_stock_flag`, `9z_assignee`, `9z_finance`, `9z_purchases`, `9z_social_browser` (additive only; «9z_» sorts last so it runs after the tables exist). Schema change → `npx prisma migrate dev --name <desc>`.
   **Prisma applies folders in alphabetical order**: `10_stock_flag` runs right after `0_init`, before `2_control_center`.
   A migration that touches a table created by a later-sorting folder must be guarded with
   `to_regclass('"Table"') IS NOT NULL` (see `10_stock_flag`), otherwise a restore onto an empty DB fails.
@@ -195,6 +195,16 @@ messages never count), handle normalization, match scoring (auto-link only a sin
 routes `/api/crm/social/{capabilities,intake/preview,intake}` (owner + managers). Manual dialogs are `Conversation.externalThreadId
 = "manual:<handle>"`, aiEnabled false, followUpAt set: `ConversationService.sendToCustomer` NEVER sends to them — non-manager
 authors get `channel.manual_only`, a manager reply is only recorded (`meta.sentManually`). Test: `npm run test:social`.
+
+**Social Browser** (`notes/social-browser/`): human-operated browser workspaces for Instagram / Facebook / Threads. The browser
+runs ONLY on the manager's Mac — the local helper `server/src/helper/` (`npm run helper -- pair <CRM url>`, then `npm run helper`;
+playwright-core is a devDependency, never loaded by the server) polls `/api/helper/*` with its own token (`shp_…`, stored as sha256 in
+`SocialHelper`). One Chrome profile per account (`profiles/<uuid>`, chmod 700, Keychain encryption kept: `--use-mock-keychain` and
+`--password-store=basic` are removed). No stealth, no CAPTCHA solving, no auto-login, no sending, no cookies to the server.
+Pure rules `domain/social-browser.ts` (`detectState`: AUTHENTICATED only when the page shows THIS account's profile link; official
+https domains only). `social/SocialBrowserService.ts` — accounts, command queue (claimed exactly once, account bound to the first helper,
+TTL 2 min), journal `SocialAccountEvent`. Routes `presentation/http/social-browser-routes.ts`; create/rename/delete accounts and helpers
+are owner-only. Delete = helper wipes the profile first. Migration `9z_social_browser`. Test: `npm run test:social-browser` (real Chrome, headless).
 
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.

@@ -51,6 +51,8 @@
     "test:bot-roles": "tsx scripts/bot-roles.test.ts",
     "test:group-posts": "tsx scripts/group-posts-db.ts",
     "test:social": "tsx scripts/social-db.ts",
+    "test:social-browser": "tsx scripts/social-browser-db.ts",
+    "helper": "tsx src/helper/main.ts",
     "test:purchase-api": "tsx scripts/purchase-api.ts",
     "test:finance-api": "tsx scripts/finance-api.ts"
   },
@@ -75,6 +77,7 @@
     "@types/node": "^22.10.0",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
+    "playwright-core": "1.66.0",
     "prisma": "^5.22.0",
     "tsx": "^4.22.1",
     "typescript": "^5.7.0",

@@ -103,6 +103,7 @@ async function main() {
         finance: container.finance,
         purchases: container.purchases,
         social: container.social,
+        socialBrowser: container.socialBrowser,
         // Етап 10: реквізити ФОП, клієнти, медіатека, лист очікування.
         stage10: {
           prisma: container.prisma,

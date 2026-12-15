@@ -29,6 +29,7 @@ import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import { registerStage10Routes } from "./stage10-routes.js";
 import { registerFinanceRoutes } from "./finance-routes.js";
 import { registerSocialRoutes } from "./social-routes.js";
+import { registerSocialBrowserRoutes, SOCIAL_BROWSER_OWNER_ONLY } from "./social-browser-routes.js";
 import { registerPurchaseRoutes } from "./purchase-routes.js";
 import { serial } from "../../shared/serial.js";
 import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../../domain/bulk-rules.js";
@@ -277,7 +278,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
         WAREHOUSE_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
         THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        STAGE10_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
+        STAGE10_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
+        SOCIAL_BROWSER_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
@@ -305,6 +307,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     if (deps.purchases) await registerPurchaseRoutes(crm, deps.purchases, actor);
     // ── Social Engine: стан соцмереж, ручні звернення ──
     if (deps.social) await registerSocialRoutes(crm, deps.social, actor);
+    if (deps.socialBrowser) await registerSocialBrowserRoutes(crm, deps.socialBrowser, actor);
 
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
