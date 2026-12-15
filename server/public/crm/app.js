@@ -2937,6 +2937,7 @@
         (s ? (s.length ? "<label>" + esc(t("ig.np.sender")) + '<select class="inp" name="sender">' + senderOpts + "</select></label>" +
           "<label>" + esc(t("ig.np.contact")) + '<select class="inp" name="contact">' + contacts + "</select></label>" +
           inp("city", t("ig.np.city"), { list: "igCities", ph: t("ig.np.cityPh") }) + '<datalist id="igCities"></datalist>' +
+          inp("whq", t("ig.np.whq"), { ph: t("ig.np.whqPh") }) +
           "<label>" + esc(t("ig.np.wh")) + '<select class="inp" name="wh"><option value="">' + esc(t("ig.np.cityFirst")) + "</option></select></label>" +
           inp("phone", t("ig.np.phone"), { value: val("np", "NP_SENDER_PHONE"), ph: "380XXXXXXXXX" })
           : '<p class="sub">' + esc(t("ig.np.noSenders")) + "</p>") : "") +
@@ -3225,6 +3226,22 @@
     return false;
   }
   var igCityTimer;
+  var igWhTimer = null;
+  /** Відділення відправки для обраного міста; поле «whq» звужує список (номер або вулиця). Точний номер — одразу вибрано. */
+  function igLoadWhs(form) {
+    var sel = form.querySelector("[name=wh]");
+    if (!sel) return;
+    if (!IG.np.cityRef) { sel.innerHTML = '<option value="">' + esc(t("ig.np.cityFirst")) + "</option>"; return; }
+    var qEl = form.querySelector("[name=whq]");
+    var q = qEl ? qEl.value.trim().replace(/^№\s*/, "") : "";
+    sel.innerHTML = "<option>" + esc(t("common.loading")) + "</option>";
+    fetch("/api/np/warehouses?cityRef=" + encodeURIComponent(IG.np.cityRef) + "&type=branch" + (q ? "&q=" + encodeURIComponent(q) : "")).then(function (r) { return r.json(); }).then(function (d) {
+      IG.np.whs = d.items || [];
+      if (!IG.np.whs.length) { sel.innerHTML = '<option value="">' + esc(t("ig.np.whNone")) + "</option>"; return; }
+      var exact = IG.np.whs.map(function (w) { return String(w.number); }).indexOf(q);
+      sel.innerHTML = IG.np.whs.map(function (w, i) { return '<option value="' + i + '"' + (i === exact ? " selected" : "") + ">№" + esc(w.number) + " — " + esc(w.address || w.name) + "</option>"; }).join("");
+    }).catch(function () { sel.innerHTML = '<option value="">—</option>'; });
+  }
   function onIgInput(e) {
     if (e.type === "change" && e.target.dataset && e.target.dataset.aiProvider !== undefined) {
       IG.aiProvider = e.target.value;
@@ -3238,12 +3255,7 @@
       var hit = IG.np.cities.filter(function (c) { return c.label === q; })[0];
       if (hit) {
         IG.np.cityRef = hit.ref;
-        var sel = form.querySelector("[name=wh]");
-        sel.innerHTML = "<option>" + esc(t("common.loading")) + "</option>";
-        fetch("/api/np/warehouses?cityRef=" + encodeURIComponent(hit.ref) + "&type=branch").then(function (r) { return r.json(); }).then(function (d) {
-          IG.np.whs = d.items || [];
-          sel.innerHTML = IG.np.whs.map(function (w, i) { return '<option value="' + i + '">№' + esc(w.number) + " — " + esc(w.address || w.name) + "</option>"; }).join("");
-        }).catch(function () { sel.innerHTML = '<option value="">—</option>'; });
+        igLoadWhs(form);
         return true;
       }
       clearTimeout(igCityTimer);
@@ -3255,6 +3267,12 @@
           if (dl) dl.innerHTML = IG.np.cities.map(function (c) { return '<option value="' + esc(c.label) + '">'; }).join("");
         }).catch(function () {});
       }, 250);
+      return true;
+    }
+    // Пошук відділення відправки за номером / адресою: у великому місті перших 50 відділень замало (№141 в Одесі).
+    if (e.target.name === "whq") {
+      clearTimeout(igWhTimer);
+      igWhTimer = setTimeout(function () { igLoadWhs(form); }, 300);
       return true;
     }
     if (e.target.name === "sender" && IG.senders) {
