@@ -176,6 +176,11 @@ model Customer {
   @@index([cityName])
   @@index([lastOrderAt])
   @@index([source])
+  /// Етап 7: відповідальний менеджер клієнта (необов'язково).
+  assigneeId     BigInt?
+  assignee       StaffUser? @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([assigneeId])
 }
 
 /// Draft shipment — parsed from a Telegram message, awaiting confirmation.
@@ -626,6 +631,11 @@ model Order {
   @@index([createdAt(sort: Desc)])
   @@index([source, createdAt])
   @@index([callback, createdAt])
+  /// Етап 7: відповідальний менеджер (необов'язково). Видалили працівника — поле стає порожнім.
+  assigneeId      BigInt?
+  assignee        StaffUser?    @relation("OrderAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([assigneeId])
 }
 
 model OrderItem {
@@ -830,6 +840,8 @@ model StaffUser {
   updatedAt    DateTime  @updatedAt
 
   sessions     CrmSession[]
+  assignedOrders    Order[]    @relation("OrderAssignee")
+  assignedCustomers Customer[] @relation("CustomerAssignee")
 }
 
 /// Етап 9: сесія співробітника в CRM (токен s2.<id>…). Власник може завершити будь-яку.

@@ -10,6 +10,7 @@
  * Персональні дані в журнал (AuditLog) не пишемо — лише кількості.
  */
 import type { Customer, Prisma, PrismaClient } from "@prisma/client";
+import { clientDeleteBlock } from "../../../domain/bulk-rules.js";
 import { z } from "zod";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { audienceRow, computeSegments, csvCell, SEGMENTS } from "../../../domain/client-segments.js";
@@ -79,7 +80,7 @@ const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a,
 const normTag = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60);
 const login = (v: string | null | undefined) => blank(v)?.replace(/^@+/, "").toLowerCase().slice(0, 100) ?? null;
 
-export type ClientFilter = { q?: string; segment?: string; city?: string; color?: string; loss?: string; source?: string; buyers?: boolean; page?: number; pageSize?: number; sort?: ClientSort };
+export type ClientFilter = { q?: string; segment?: string; city?: string; color?: string; loss?: string; source?: string; buyers?: boolean; page?: number; pageSize?: number; sort?: ClientSort; assigneeId?: bigint | null };
 
 /** Редизайн, крок 5: сортування таблиці клієнтів. id — завжди останній ключ, щоб сторінки не перетасовувались. */
 export const CLIENT_SORTS = ["recent", "new", "name", "orders", "spent", "lastOrder"] as const;
@@ -300,6 +301,7 @@ export class ClientService {
 
   private where(f: ClientFilter): Prisma.CustomerWhereInput {
     const and: Prisma.CustomerWhereInput[] = [];
+    if (f.assigneeId !== undefined) and.push({ assigneeId: f.assigneeId });
     if (f.q?.trim()) {
       const q = f.q.trim();
       const digits = q.replace(/\D/g, "");
@@ -336,6 +338,7 @@ export class ClientService {
           id: true, fullName: true, phone: true, phones: true, igName: true, igLogin: true, loginHint: true, cityName: true, npBranch: true,
           firstContactAt: true, lastContactAt: true, firstSeenAt: true, lastOrderAt: true, totalOrders: true, archiveOrders: true, totalSpent: true,
           source: true, tags: true, segments: true, favColors: true, lossReason: true, optOut: true, importedAt: true,
+          assigneeId: true, assignee: { select: { id: true, name: true } },
         },
       }),
       this.prisma.customer.count({ where }),
@@ -410,4 +413,64 @@ export class ClientService {
     await this.recompute([id]);
     return this.prisma.customer.findUnique({ where: { id } });
   }
+
+  // ── Етап 7: масові дії ─────────────────────────────────────
+  /** Додати / прибрати теги в кількох клієнтів; сегменти перераховуються (вони залежать від тегів). */
+  async bulkTags(ids: bigint[], add: string[], remove: string[]): Promise<Array<{ id: string; ok: boolean; reason?: string }>> {
+    const addN = add.map(normTag).filter(Boolean);
+    const rmN = new Set(remove.map(normTag).filter(Boolean));
+    const rows = await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, tags: true } });
+    const found = new Map(rows.map((r) => [String(r.id), r]));
+    const out: Array<{ id: string; ok: boolean; reason?: string }> = [];
+    const changed: bigint[] = [];
+    for (const id of ids) {
+      const c = found.get(String(id));
+      if (!c) { out.push({ id: String(id), ok: false, reason: "не знайдено" }); continue; }
+      const next = [...new Set([...c.tags.filter((t) => !rmN.has(t)), ...addN])].slice(0, 30);
+      if (next.length === c.tags.length && next.every((t, i) => t === c.tags[i])) { out.push({ id: String(id), ok: false, reason: "без змін" }); continue; }
+      await this.prisma.customer.update({ where: { id }, data: { tags: next } });
+      changed.push(id);
+      out.push({ id: String(id), ok: true });
+    }
+    if (changed.length) await this.recompute(changed);
+    return out;
+  }
+
+  async assign(ids: bigint[], assigneeId: bigint | null): Promise<Array<{ id: string; ok: boolean; reason?: string }>> {
+    const rows = await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, assigneeId: true } });
+    const found = new Map(rows.map((r) => [String(r.id), r]));
+    const todo = rows.filter((r) => r.assigneeId !== assigneeId).map((r) => r.id);
+    if (todo.length) await this.prisma.customer.updateMany({ where: { id: { in: todo } }, data: { assigneeId } });
+    return ids.map((id) => {
+      const c = found.get(String(id));
+      if (!c) return { id: String(id), ok: false, reason: "не знайдено" };
+      return c.assigneeId === assigneeId ? { id: String(id), ok: false, reason: "без змін" } : { id: String(id), ok: true };
+    });
+  }
+
+  /**
+   * Видаляє лише «порожніх» клієнтів (без замовлень, архівних замовлень, діалогів і відправлень).
+   * Перевірка й видалення — в одній транзакції з умовою в самому DELETE, тож замовлення, що з'явилось
+   * між перевіркою й видаленням, не загубиться (такого клієнта просто не буде видалено).
+   */
+  async deleteEmpty(ids: bigint[]): Promise<Array<{ id: string; ok: boolean; reason?: string }>> {
+    const rows = await this.prisma.customer.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, archiveOrders: true, _count: { select: { orders: true, conversations: true, shipments: true } } },
+    });
+    const found = new Map(rows.map((r) => [String(r.id), r]));
+    const out: Array<{ id: string; ok: boolean; reason?: string }> = [];
+    for (const id of ids) {
+      const c = found.get(String(id));
+      if (!c) { out.push({ id: String(id), ok: false, reason: "не знайдено" }); continue; }
+      const block = clientDeleteBlock({ orders: c._count.orders, archiveOrders: c.archiveOrders, conversations: c._count.conversations, shipments: c._count.shipments });
+      if (block) { out.push({ id: String(id), ok: false, reason: block }); continue; }
+      const r = await this.prisma.customer.deleteMany({
+        where: { id, archiveOrders: 0, orders: { none: {} }, conversations: { none: {} }, shipments: { none: {} } },
+      });
+      out.push(r.count ? { id: String(id), ok: true } : { id: String(id), ok: false, reason: "з'явилися зв'язані дані" });
+    }
+    return out;
+  }
+
 }

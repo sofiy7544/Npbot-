@@ -25,6 +25,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
+import { BULK_MAX, bulkSummary } from "../../domain/bulk-rules.js";
 import type { RequisitesService } from "../../application/use-cases/admin/RequisitesService.js";
 import { CLIENT_SORTS, ClientError, ClientService } from "../../application/use-cases/clients/ClientService.js";
 import { MEDIA_MAX_BYTES, MediaError, type MediaLibrary } from "../../application/use-cases/media/MediaLibrary.js";
@@ -79,10 +80,13 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
         page: z.coerce.number().int().min(1).max(10_000).optional(),
         pageSize: z.coerce.number().int().min(1).max(200).optional(),
         sort: z.enum(CLIENT_SORTS).optional(),
+        assignee: z.union([z.enum(["me", "none"]), z.string().regex(/^\d{1,18}$/)]).optional(),
       })
       .safeParse(req.query);
     if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
-    return { ok: true, ...(await d.clients.list({ ...q.data, buyers: truthy(q.data.buyers) })) };
+    const { assignee, ...rest } = q.data;
+    const assigneeId = assignee === undefined ? undefined : assignee === "none" ? null : assignee === "me" ? (req.principal?.staffId ?? null) : BigInt(assignee);
+    return { ok: true, ...(await d.clients.list({ ...rest, buyers: truthy(rest.buyers), ...(assigneeId !== undefined ? { assigneeId } : {}) })) };
   });
   crm.get("/clients/analytics", async () => ({ ok: true, ...(await d.clients.analytics()) }));
 
@@ -109,10 +113,53 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
       .send(r.csv);
   });
 
+  /** id працівника → bigint; null — зняти; false — немає такого активного. */
+  const activeStaff = async (raw: string | null): Promise<bigint | null | false> => {
+    if (raw === null) return null;
+    const u = await d.prisma.staffUser.findUnique({ where: { id: BigInt(raw) }, select: { isActive: true, role: true } });
+    return u?.isActive && u.role !== "VIEWER" ? BigInt(raw) : false;
+  };
+
+  // Етап 7: масові дії з клієнтами. Видалення — лише власник і лише «порожніх» клієнтів (див. domain/bulk-rules.ts).
+  crm.post("/clients/bulk", async (req, reply) => {
+    const b = z
+      .object({
+        ids: z.array(z.string().regex(/^\d{1,18}$/)).min(1).max(BULK_MAX),
+        action: z.enum(["tags", "assign", "delete"]),
+        addTags: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+        removeTags: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+        assigneeId: z.string().regex(/^\d{1,18}$/).nullable().optional(),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ ok: false, error: "Невірні дані" });
+    const ids = [...new Set(b.data.ids)].map((x) => BigInt(x));
+    let results: Array<{ id: string; ok: boolean; reason?: string }>;
+    if (b.data.action === "tags") {
+      if (!b.data.addTags?.length && !b.data.removeTags?.length) return reply.code(400).send({ ok: false, error: "Вкажіть тег" });
+      results = await d.clients.bulkTags(ids, b.data.addTags ?? [], b.data.removeTags ?? []);
+    } else if (b.data.action === "assign") {
+      if (b.data.assigneeId === undefined) return reply.code(400).send({ ok: false, error: "Оберіть менеджера" });
+      const a = await activeStaff(b.data.assigneeId);
+      if (a === false) return reply.code(400).send({ ok: false, error: "Такого активного працівника немає" });
+      results = await d.clients.assign(ids, a);
+    } else {
+      if (req.principal?.role !== "OWNER") return reply.code(403).send({ ok: false, error: "Видаляти клієнтів може лише власник" });
+      results = await d.clients.deleteEmpty(ids);
+      req.log.warn({ by: actor(req), requested: ids.length, deleted: results.filter((r) => r.ok).length }, "clients.bulk_delete");
+    }
+    return { ok: true, ...bulkSummary(results) };
+  });
+
   crm.patch("/clients/:id", async (req, reply) => {
     const id = idOf(req);
-    const b = z.object({ tags: z.array(z.string().trim().max(60)).max(30), optOut: z.boolean() }).partial().strict().safeParse(req.body);
+    const b = z.object({ tags: z.array(z.string().trim().max(60)).max(30), optOut: z.boolean(), assigneeId: z.string().regex(/^\d{1,18}$/).nullable() }).partial().strict().safeParse(req.body);
     if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Невірні дані" });
+    if (b.data.assigneeId !== undefined) {
+      const a = await activeStaff(b.data.assigneeId);
+      if (a === false) return reply.code(400).send({ ok: false, error: "Такого активного працівника немає" });
+      if (!(await d.clients.assign([id], a)).some((r) => r.ok || r.reason === "без змін")) return reply.code(404).send({ ok: false, error: "Клієнта не знайдено" });
+    }
     if (b.data.optOut !== undefined && !(await d.clients.setOptOut(id, b.data.optOut))) return reply.code(404).send({ ok: false, error: "Клієнта не знайдено" });
     const client = b.data.tags ? await d.clients.setTags(id, b.data.tags) : await d.prisma.customer.findUnique({ where: { id } });
     if (!client) return reply.code(404).send({ ok: false, error: "Клієнта не знайдено" });

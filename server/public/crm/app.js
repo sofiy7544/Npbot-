@@ -21,7 +21,7 @@
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
     paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
-    receipt: "Чек клієнта", receipt_checked: "Чек перевірено",
+    receipt: "Чек клієнта", receipt_checked: "Чек перевірено", assigned: "Відповідальний",
   };
   var WARN = {
     total_mismatch: "Сума на сайті не збігається з перерахунком",
@@ -200,11 +200,37 @@
     var h = el && el.querySelector(".lt h1");
     $("#navTitle").textContent = h ? h.textContent : "";
   }
+  // Етап 7: зміна відповідального в картці замовлення (список команди підвантажується при відкритті).
+  function fillAssignee(e) {
+    if (e.target.id !== "assignee" || e.target.dataset.loaded) return;
+    loadTeam().then(function () {
+      var cur = state.current && state.current.assigneeId;
+      e.target.innerHTML = assigneeOptions(cur);
+      e.target.dataset.loaded = "1";
+    });
+  }
+  $("#drawer").addEventListener("focusin", fillAssignee);
+  $("#drawer").addEventListener("pointerdown", fillAssignee);
+  $("#drawer").addEventListener("change", function (e) {
+    if (e.target.id !== "assignee" || !state.current) return;
+    var o = state.current, v = e.target.value || null;
+    api("/orders/" + o.id, { method: "PATCH", body: { assigneeId: v } })
+      .then(function (d) { toast(v ? "Призначено: " + (d.order.assignee ? d.order.assignee.name : "") : "Менеджера знято"); renderDrawer(d.order); refreshLists(); })
+      .catch(function (ex) { toast(ex.message, true); });
+  });
+  $("#ordersMine").addEventListener("click", function () {
+    state.mine = !state.mine;
+    this.setAttribute("aria-pressed", String(state.mine));
+    this.classList.toggle("is-active", state.mine);
+    state.page = 1;
+    loadOrders();
+  });
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
     if ((name === "settings" || name === "analytics") && !isOwner()) name = "overview";
     if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
+    if (typeof renderBulkBar === "function") setTimeout(renderBulkBar, 0);
     document.body.classList.toggle("has-chat", name === "dialogs" && !!dlg.currentId);
     TABS.forEach(function (t) { $("#tab-" + t).hidden = t !== name; });
     markNav();
@@ -410,6 +436,7 @@
     if (state.source) qs.set("source", state.source);
     if (state.callback) qs.set("callback", "1");
     if (state.receipt) qs.set("receipt", "1");
+    if (state.mine) qs.set("assignee", "me");
     return qs;
   }
   var BOARD_COLS = [["NEW", "Нові"], ["CONFIRMED", "В роботі"], ["SHIPPED", "Відправлені"], ["DELIVERED", "Отримані"]];
@@ -437,14 +464,123 @@
       (na ? '<div data-write><button type="button" class="btn btn--sm ocard__act" data-qa="' + na.act + '">' + icon(na.icon, "ico--sm") + esc(na.label) + "</button></div>" : "") +
       "</article>";
   }
+  // ── Етап 7: масові дії (лише комп'ютер, таблиці замовлень і клієнтів) ──────────
+  // Виділення живе до зміни сторінки / фільтра. Усі перевірки — на сервері: тут лише вибір і підтвердження.
+  var bulk = { orders: new Set(), customers: new Set() };
+  var bar = document.createElement("div");
+  bar.className = "bulkbar";
+  bar.id = "bulkBar";
+  bar.hidden = true;
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "Масові дії");
+  document.body.appendChild(bar);
+  function bulkKind() {
+    if (!isDesk() || !canWrite()) return null;
+    if (state.tab === "orders" && orderView() === "table") return "orders";
+    if (state.tab === "customers") return "customers";
+    return null;
+  }
+  function cbCell(kind, id) {
+    return '<td class="cb" data-write><input type="checkbox" class="cbx" data-sel="' + kind + '" value="' + esc(id) + '"' + (bulk[kind].has(String(id)) ? " checked" : "") + ' aria-label="Вибрати"></td>';
+  }
+  function cbHead(kind) {
+    return '<th class="cb" data-write><input type="checkbox" class="cbx" data-sel-all="' + kind + '" aria-label="Вибрати всі на сторінці"></th>';
+  }
+  function bulkClear(kind) {
+    bulk[kind].clear();
+    document.querySelectorAll('[data-sel="' + kind + '"], [data-sel-all="' + kind + '"]').forEach(function (c) { c.checked = false; c.indeterminate = false; });
+    renderBulkBar();
+  }
+  function syncSelAll(kind) {
+    var all = document.querySelectorAll('[data-sel="' + kind + '"]');
+    var on = [].filter.call(all, function (c) { return c.checked; }).length;
+    var head_ = document.querySelector('[data-sel-all="' + kind + '"]');
+    if (head_) { head_.checked = all.length > 0 && on === all.length; head_.indeterminate = on > 0 && on < all.length; }
+    document.querySelectorAll('[data-sel="' + kind + '"]').forEach(function (c) { var tr = c.closest("tr"); if (tr) tr.classList.toggle("is-sel", c.checked); });
+  }
+  function renderBulkBar() {
+    var kind = bulkKind();
+    var n = kind ? bulk[kind].size : 0;
+    bar.hidden = !n;
+    document.body.classList.toggle("has-bulk", !!n);
+    if (!n) { bar.innerHTML = ""; return; }
+    var assign = '<select class="inp inp--sm" data-bulk="assign" aria-label="Призначити менеджера"><option value="">Призначити менеджера…</option><option value="none">— зняти менеджера —</option>' +
+      ((team && team.items) || []).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + "</select>";
+    bar.innerHTML = '<b class="bulkbar__n">Вибрано: ' + n + "</b>" + (kind === "orders"
+      ? '<button type="button" class="btn btn--sm" data-bulk="confirm">' + icon("check", "ico--sm") + " Підтвердити</button>" +
+        '<button type="button" class="btn btn--sm btn--danger" data-bulk="cancel">' + icon("close", "ico--sm") + " Скасувати</button>" + assign
+      : '<span class="bulkbar__tag"><input class="inp inp--sm" id="bulkTag" list="bulkTags" placeholder="тег (напр. опт)" maxlength="60"><datalist id="bulkTags">' +
+          Object.keys(SEG_ICON).map(function (t) { return '<option value="' + esc(t) + '">'; }).join("") + "</datalist>" +
+        '<button type="button" class="btn btn--sm" data-bulk="tag-add">+ Тег</button><button type="button" class="btn btn--sm" data-bulk="tag-rm">− Тег</button></span>' + assign +
+        (isOwner() ? '<button type="button" class="btn btn--sm btn--danger" data-bulk="delete">' + icon("close", "ico--sm") + " Видалити</button>" : "")) +
+      '<span class="wz__sp"></span><button type="button" class="btn btn--sm btn--ghost" data-bulk="clear">Зняти виділення</button>';
+  }
+  function bulkReport(d, what) {
+    var skipped = Object.keys(d.skipped || {}).map(function (k) { return k + " — " + d.skipped[k]; }).join("; ");
+    toast(what + ": виконано " + d.done + (skipped ? ". Пропущено: " + skipped : ""), d.done === 0 && !!skipped);
+  }
+  function runBulk(kind, body, what) {
+    var ids = Array.from(bulk[kind]);
+    bar.querySelectorAll("button, select, input").forEach(function (x) { x.disabled = true; });
+    return api(kind === "orders" ? "/orders/bulk" : "/clients/bulk", { method: "POST", body: Object.assign({ ids: ids }, body) })
+      .then(function (d) { bulkReport(d, what); bulkClear(kind); if (kind === "orders") refreshLists(); else loadCustomers(); })
+      .catch(function (e) { toast(e.message, true); renderBulkBar(); });
+  }
+  bar.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-bulk]");
+    var kind = bulkKind();
+    if (!b || !kind) return;
+    var n = bulk[kind].size, a = b.dataset.bulk;
+    if (a === "clear") return bulkClear(kind);
+    if (a === "confirm") return runBulk("orders", { action: "status", status: "CONFIRMED" }, "Підтвердження");
+    if (a === "cancel") {
+      if (!window.confirm("Скасувати вибрані замовлення (" + n + ")?\nРезерв повернеться на склад. Відправлені й закриті замовлення буде пропущено.")) return;
+      return runBulk("orders", { action: "status", status: "CANCELLED" }, "Скасування");
+    }
+    if (a === "tag-add" || a === "tag-rm") {
+      var tag = ($("#bulkTag").value || "").trim();
+      if (!tag) { toast("Вкажіть тег", true); $("#bulkTag").focus(); return; }
+      return runBulk("customers", a === "tag-add" ? { action: "tags", addTags: [tag] } : { action: "tags", removeTags: [tag] }, a === "tag-add" ? "Тег додано" : "Тег прибрано");
+    }
+    if (a === "delete") {
+      if (!window.confirm("Видалити вибраних клієнтів (" + n + ") назавжди?\nВидаляються лише клієнти без замовлень, переписки й відправлень — решту буде пропущено. Скасувати це неможливо.")) return;
+      return runBulk("customers", { action: "delete" }, "Видалення");
+    }
+  });
+  bar.addEventListener("change", function (e) {
+    var kind = bulkKind();
+    if (!kind || e.target.dataset.bulk !== "assign" || !e.target.value) return;
+    var v = e.target.value;
+    runBulk(kind, { action: "assign", assigneeId: v === "none" ? null : v }, v === "none" ? "Менеджера знято" : "Призначено");
+  });
+  // Флажки в таблицах (захоплення: щоб клік по флажку не відкривав картку).
+  ["#ordersList", "#customersList"].forEach(function (sel) {
+    $(sel).addEventListener("click", function (e) {
+      var cell = e.target.closest("td.cb, th.cb");
+      if (!cell) return;
+      e.stopPropagation();
+      var c = cell.querySelector("input");
+      if (e.target !== c) c.checked = !c.checked;
+      if (c.dataset.selAll) {
+        var kind = c.dataset.selAll;
+        document.querySelectorAll('[data-sel="' + kind + '"]').forEach(function (x) { x.checked = c.checked; if (c.checked) bulk[kind].add(x.value); else bulk[kind].delete(x.value); });
+        syncSelAll(kind);
+      } else {
+        if (c.checked) bulk[c.dataset.sel].add(c.value); else bulk[c.dataset.sel].delete(c.value);
+        syncSelAll(c.dataset.sel);
+      }
+      if (!team) loadTeam().then(renderBulkBar);
+      renderBulkBar();
+    }, true);
+  });
   function orderTable(items) {
-    return '<table class="table otable"><thead><tr><th>№</th><th>Дата</th><th>Клієнт</th><th>Товари</th><th class="r">Сума</th><th>Оплата</th><th>Статус</th><th>ТТН</th><th></th></tr></thead><tbody>' +
+    return '<table class="table otable"><thead><tr>' + cbHead("orders") + '<th>№</th><th>Дата</th><th>Клієнт</th><th>Товари</th><th class="r">Сума</th><th>Оплата</th><th>Статус</th><th>ТТН</th><th>Менеджер</th><th></th></tr></thead><tbody>' +
       items.map(function (o) {
         var qty = o.items.reduce(function (a, it) { return a + it.qty; }, 0);
         var ship = o.shipments && o.shipments.filter(function (x) { return x.status !== "CANCELLED"; })[0];
         var na = nextAction(o);
         var names = o.items.map(function (it) { return it.name + (it.qty > 1 ? " ×" + it.qty : ""); }).join(", ");
-        return '<tr class="orow" data-id="' + esc(o.id) + '" tabindex="0">' +
+        return '<tr class="orow' + (bulk.orders.has(String(o.id)) ? " is-sel" : "") + '" data-id="' + esc(o.id) + '" tabindex="0">' + cbCell("orders", o.id) +
           '<td class="num"><b>' + esc(o.number) + "</b></td>" +
           '<td class="sub num">' + esc(dt(o.createdAt)) + "</td>" +
           "<td>" + esc((o.lastName + " " + o.firstName).trim()) + '<div class="sub num">' + esc(o.phone || "") + "</div></td>" +
@@ -453,6 +589,7 @@
           "<td>" + (payTag(o) || '<span class="sub">' + esc(o.isPaid ? "оплачено" : PAYMENT[o.paymentType] || "") + "</span>") + "</td>" +
           "<td>" + badge(o.status) + "</td>" +
           '<td class="num sub">' + esc(ship ? ship.ttn : "—") + "</td>" +
+          '<td class="sub">' + esc(o.assignee ? o.assignee.name : "—") + "</td>" +
           '<td class="r" data-write>' + (na ? '<button type="button" class="btn btn--sm" data-qa="' + na.act + '">' + esc(na.label) + "</button>" : "") + "</td></tr>";
       }).join("") + "</tbody></table>";
   }
@@ -475,6 +612,7 @@
   });
   function loadOrders() {
     markOrderView();
+    if (bulk.orders.size) bulkClear("orders");
     if (orderView() === "board") return loadBoard();
     var qs = new URLSearchParams({ page: String(state.page), pageSize: "50" });
     if (state.status) qs.set("status", state.status);
@@ -482,6 +620,7 @@
     if (state.source) qs.set("source", state.source);
     if (state.callback) qs.set("callback", "1");
     if (state.receipt) qs.set("receipt", "1");
+    if (state.mine) qs.set("assignee", "me");
     return api("/orders?" + qs).then(renderOrders).catch(function (e) { toast(e.message, true); });
   }
   /** Наступна дія із замовленням: Підтвердити → Створити ТТН → (статус НП) Позначити відправленим. */
@@ -638,6 +777,9 @@
     setTimeout(function () { if (!dr.hidden && !dr.contains(document.activeElement)) dr.focus({ preventScroll: true }); }, 30);
   }
   function closeDrawer() {
+    // Етап 7: незбережене нове замовлення — питаємо, перш ніж закрити (Esc, тло, хрестик).
+    if (no && $("#noForm") && noDirty() && !window.confirm("Закрити? Незбережене замовлення буде втрачено.")) return;
+    if ($("#noForm")) no = null;
     $("#drawer").hidden = true;
     $("#drawerBackdrop").hidden = true;
     document.documentElement.style.overflow = "";
@@ -781,6 +923,8 @@
         (o.customer ? kvRow("Історія", esc(o.customer.totalOrders) + " замовл. · отримано на " + uah(o.customer.totalSpent)) : "") +
         (o.comment ? kvRow("Коментар", esc(o.comment)) : "")) +
 
+      group("Відповідальний", '<div class="cell"><select class="inp" id="assignee" data-write aria-label="Відповідальний менеджер"' + (team ? ' data-loaded="1">' + assigneeOptions(o.assigneeId) :
+        '><option value="' + esc(o.assigneeId || "") + '">' + esc(o.assignee ? o.assignee.name : "— без менеджера —") + "</option>") + "</select></div>") +
       group("Нотатка менеджера", '<div class="cell cell--stack"><textarea id="note" class="inp" placeholder="Домовленості з клієнтом, нагадування…">' +
         esc(o.managerNote || "") + '</textarea><div><button class="btn btn--sm" data-act="note">Зберегти нотатку</button></div></div>') +
 
@@ -805,6 +949,12 @@
       "</form>";
   }
 
+  /** Етап 7: ім'я працівника для історії (список команди вже завантажений). */
+  function staffName(id) {
+    if (id == null) return "без менеджера";
+    var u = team && team.items.find(function (x) { return String(x.id) === String(id); });
+    return u ? u.name : "працівник #" + id;
+  }
   function eventText(e) {
     var p = e.payload || {};
     switch (e.type) {
@@ -818,6 +968,7 @@
       case "np_status": return esc(p.npText || SHIP_STATUS[p.status] || p.status);
       case "warning": return esc(WARN[p.kind] || p.kind);
       case "edited": return '<span class="sub">' + esc(Object.keys(p).join(", ")) + "</span>";
+      case "assigned": return esc(staffName(p.from) + " → " + staffName(p.to));
       default: return "";
     }
   }
@@ -880,9 +1031,9 @@
   // ── Клієнти (етап 10 + 11): пошук, сегменти чипами, фільтри в аркуші, догрузка списку ──
   var cl = { page: 1, analytics: null, total: 0, shown: 0, pageSize: 50, loading: false, more: false, sort: "recent" };
   // Редизайн, крок 5: на комп'ютері клієнти — таблиця з сортуванням за стовпцями (сервер сортує всю базу, не сторінку).
-  var CL_COLS = [["name", "Клієнт"], ["", "Телефон"], ["", "Місто"], ["", "Джерело"], ["orders", "Замовлень"], ["spent", "Сума покупок"], ["lastOrder", "Остання покупка"], ["", "Сегменти"]];
+  var CL_COLS = [["name", "Клієнт"], ["", "Телефон"], ["", "Місто"], ["", "Джерело"], ["orders", "Замовлень"], ["spent", "Сума покупок"], ["lastOrder", "Остання покупка"], ["", "Сегменти"], ["", "Менеджер"]];
   function clTableHead() {
-    return '<table class="table ctable"><thead><tr>' + CL_COLS.map(function (c, i) {
+    return '<table class="table ctable"><thead><tr>' + cbHead("customers") + CL_COLS.map(function (c, i) {
       var num_ = i >= 4 && i <= 5 ? ' class="r"' : "";
       if (!c[0]) return "<th" + num_ + ">" + esc(c[1]) + "</th>";
       var on = cl.sort === c[0];
@@ -894,7 +1045,7 @@
     var ig = c.igLogin ? "@" + c.igLogin : c.igName && c.fullName ? c.igName : "";
     var tags = (c.segments || []).slice(0, 2).map(function (sg) { return '<span class="tag">' + esc((SEG_ICON[sg] || "") + " " + sg) + "</span>"; }).join(" ") +
       (c.lossLabel ? ' <span class="tag tag--warn">' + esc(c.lossLabel) + "</span>" : "") + (c.optOut ? ' <span class="tag">стоп</span>' : "");
-    return '<tr class="crow" data-customer="' + esc(c.id) + '" tabindex="0">' +
+    return '<tr class="crow' + (bulk.customers.has(String(c.id)) ? " is-sel" : "") + '" data-customer="' + esc(c.id) + '" tabindex="0">' + cbCell("customers", c.id) +
       '<td><span class="crow__who"><span class="ava ava--sm" aria-hidden="true">' + esc(initials(name)) + '</span><span><b>' + esc(name) + "</b>" + (ig ? '<span class="sub">' + esc(ig) + "</span>" : "") + "</span></span></td>" +
       '<td class="num">' + esc(c.phone || "—") + "</td>" +
       "<td>" + esc(c.cityName || "—") + "</td>" +
@@ -902,7 +1053,8 @@
       '<td class="r num">' + esc(c.orders || 0) + "</td>" +
       '<td class="r num">' + (c.totalSpent ? uah(c.totalSpent) : "—") + "</td>" +
       '<td class="sub num">' + esc(c.lastOrderAt ? shortTime(c.lastOrderAt) : "—") + "</td>" +
-      "<td>" + (tags || '<span class="sub">—</span>') + "</td></tr>";
+      "<td>" + (tags || '<span class="sub">—</span>') + "</td>" +
+      '<td class="sub">' + esc(c.assignee ? c.assignee.name : "—") + "</td></tr>";
   }
   var SEG_ICON = { "подарунок": "🎁", "для себе": "☕", "чоловік-дарувальник": "🤵", "повторний": "🔁", "опт": "📦" };
   function clFilter() {
@@ -971,6 +1123,7 @@
       var table = isDesk();
       $("#customersList").classList.toggle("list-inset--table", table);
       if (table) {
+        if (!more && bulk.customers.size) bulkClear("customers");
         if (!more || !$("#customersList tbody")) $("#customersList").innerHTML = d.items.length ? clTableHead() : "";
         var tb = $("#customersList tbody");
         if (tb) tb.insertAdjacentHTML("beforeend", d.items.map(clientTr).join(""));
@@ -1981,53 +2134,171 @@
   });
 
   // ── Нове замовлення (вручну / з діалогу) ───────────────────
-  var FREE_FROM = 5000, SHIP = { NP_BRANCH: 80, NP_POSTOMAT: 80, NP_COURIER: 120 }, COD = 20;
+  // Етап 10 (domain/shop-rules.ts): доставку й комісію наложки платить отримувач «Новій пошті» — у суму замовлення
+  // вони НЕ входять. Форма рахує так само, як сервер (раніше показувала +80/+20, а сервер записував без них).
   var no = null; // стан форми нового замовлення
   $("#newOrder").addEventListener("click", function () { openNewOrder({}); });
+  // ── Етап 7: покрокове створення замовлення ─────────────────────────────
+  // Клієнт → Товари → Оплата → Доставка → Підтвердження. Усі поля в одній формі (кроки лише ховаються),
+  // тож «Назад» нічого не губить, а старі обробники (міста НП, підсумки, товари) працюють як були.
+  var WZ = ["Клієнт", "Товари", "Оплата", "Доставка", "Підтвердження"];
+  var team = null;
+  function loadTeam() {
+    if (team) return Promise.resolve(team);
+    return api("/team").then(function (d) { team = d; return d; }).catch(function () { return { items: [], meId: null }; });
+  }
+  function assigneeOptions(selected, withEmptyLabel) {
+    var items = (team && team.items) || [];
+    return '<option value="">' + esc(withEmptyLabel || "— без менеджера —") + "</option>" + items.map(function (u) {
+      return '<option value="' + esc(u.id) + '"' + (String(selected || "") === String(u.id) ? " selected" : "") + ">" + esc(u.name) + "</option>";
+    }).join("");
+  }
+  function newRequestId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  }
   function openNewOrder(opts) {
     var conv = opts.conversation || null;
     var name = conv && conv.title ? conv.title.trim().split(/\s+/) : [];
-    no = { lines: [], products: [], cityRef: null, conversationId: conv ? String(conv.id) : null };
+    no = { lines: [], products: [], cityRef: null, conversationId: conv ? String(conv.id) : null, step: 0, requestId: newRequestId() };
     api("/products?filter=active").then(function (d) {
       no.products = d.items;
       $("#noProducts").innerHTML = d.items.map(function (p) {
         return '<option value="' + esc(p.name + " — " + p.price + " ₴ [" + p.sku + "]") + '">';
       }).join("");
+      renderNoLines();
     }).catch(function (e) { toast(e.message, true); });
+    loadTeam().then(function (t) {
+      var sel = $("#noAssignee");
+      if (sel) sel.innerHTML = assigneeOptions(t.meId);
+    });
     openPanel(head(conv ? "Замовлення з діалогу" : "Нове замовлення") +
       (conv ? '<p class="sub">' + chan(conv.channel) + " " + esc(who(conv)) + " — замовлення прив'яжеться до діалогу.</p>" : "") +
-      '<form id="noForm" autocomplete="off">' +
-      '<div class="box"><h3>Товари</h3>' +
+      '<ol class="wz" id="noSteps">' + WZ.map(function (t, i) {
+        return '<li><button type="button" class="wz__s" data-wz="' + i + '"><span class="wz__n">' + (i + 1) + "</span><span>" + esc(t) + "</span></button></li>";
+      }).join("") + "</ol>" +
+      '<form id="noForm" autocomplete="off" novalidate>' +
+      // 1. Клієнт
+      '<section class="wz__p" data-step="0"><div class="box grid2"><h3 class="full">Клієнт</h3>' +
+        '<label class="field full">Знайти клієнта<input class="inp" id="noClientQ" type="search" placeholder="Телефон, ім\'я або Instagram"></label>' +
+        '<div class="full wz__hits" id="noClientHits"></div>' +
+        '<label class="field">Прізвище<input class="inp" name="lastName" value="' + esc(name.length > 1 ? name.slice(1).join(" ") : "") + '"></label>' +
+        '<label class="field">Ім\'я<input class="inp" name="firstName" value="' + esc(name[0] || "") + '"></label>' +
+        '<label class="field">Телефон<input class="inp" name="phone" type="tel" placeholder="+380…"></label>' +
+        '<label class="field">Email<input class="inp" name="email" type="email"></label>' +
+        '<p class="sub full">Немає в базі — просто заповніть поля: клієнт з\'явиться разом із замовленням.</p>' +
+      "</div></section>" +
+      // 2. Товари
+      '<section class="wz__p" data-step="1" hidden><div class="box"><h3>Товари</h3>' +
         '<div class="row-inline"><input id="noPick" class="inp" list="noProducts" placeholder="Почніть вводити назву або колір…" style="flex:1;min-width:200px">' +
         '<button class="btn btn--sm" type="button" id="noAdd">Додати</button></div><datalist id="noProducts"></datalist>' +
         '<table class="table items" id="noLines"><tbody></tbody></table>' +
-      "</div>" +
-      '<div class="box grid2"><h3 class="full">Отримувач</h3>' +
-        '<label class="field">Прізвище<input class="inp" name="lastName" required value="' + esc(name.length > 1 ? name.slice(1).join(" ") : "") + '"></label>' +
-        '<label class="field">Ім\'я<input class="inp" name="firstName" required value="' + esc(name[0] || "") + '"></label>' +
-        '<label class="field">Телефон<input class="inp" name="phone" type="tel" required placeholder="+380…"></label>' +
-        '<label class="field">Email<input class="inp" name="email" type="email"></label>' +
-      "</div>" +
-      '<div class="box grid2"><h3 class="full">Доставка Новою Поштою</h3>' +
+        '<p class="sub" id="noStockNote"></p>' +
+      "</div></section>" +
+      // 3. Оплата
+      '<section class="wz__p" data-step="2" hidden><div class="box grid2"><h3 class="full">Оплата</h3>' +
+        '<label class="field">Спосіб<select class="inp" name="paymentType" id="noPay"><option value="COD">Накладений платіж</option><option value="PREPAID">Передоплата</option></select></label>' +
+        '<label class="field">Вже сплачено (передоплата), ₴<input class="inp" name="prepaidAmount" id="noPrepaid" type="number" min="0" value="0"></label>' +
+        '<label class="field">Знижка, ₴<input class="inp" name="discount" id="noDiscount" type="number" min="0" value="0"></label>' +
+        '<div class="full"><div class="totals" id="noTotals"></div></div>' +
+      "</div></section>" +
+      // 4. Доставка
+      '<section class="wz__p" data-step="3" hidden><div class="box grid2"><h3 class="full">Доставка Новою Поштою</h3>' +
         '<label class="field">Спосіб<select class="inp" name="deliveryType" id="noDelivery"><option value="NP_BRANCH">Відділення</option><option value="NP_POSTOMAT">Поштомат</option><option value="NP_COURIER">Кур\'єр</option></select></label>' +
-        '<label class="field">Місто<input class="inp" name="cityName" id="noCity" list="noCities" required placeholder="Почніть вводити…"><datalist id="noCities"></datalist></label>' +
+        '<label class="field">Місто<input class="inp" name="cityName" id="noCity" list="noCities" placeholder="Почніть вводити…"><datalist id="noCities"></datalist></label>' +
         '<label class="field full" id="noWhWrap">Відділення / поштомат<select class="inp" name="warehouse" id="noWh"><option value="">— спершу оберіть місто зі списку —</option></select>' +
           '<input class="inp" name="warehouseNumber" id="noWhNum" placeholder="або введіть № вручну" style="margin-top:6px"></label>' +
         '<label class="field full" id="noCourierWrap" hidden>Адреса для кур\'єра<input class="inp" name="courierAddress"></label>' +
-      "</div>" +
-      '<div class="box grid2"><h3 class="full">Оплата</h3>' +
-        '<label class="field">Спосіб<select class="inp" name="paymentType" id="noPay"><option value="COD">Накладений платіж (+' + COD + ' ₴)</option><option value="PREPAID">Передоплата</option></select></label>' +
-        '<label class="field">Передоплата, ₴<input class="inp" name="prepaidAmount" type="number" min="0" value="0"></label>' +
-        '<label class="field">Знижка, ₴<input class="inp" name="discount" id="noDiscount" type="number" min="0" value="0"></label>' +
-        '<label class="field">Доставка, ₴ <i class="muted">(порожньо — за правилами)</i><input class="inp" name="shippingCost" id="noShip" type="number" min="0" placeholder="авто"></label>' +
+        '<label class="field">Доставка, ₴ <i class="muted">(порожньо — платить отримувач за тарифом НП)</i><input class="inp" name="shippingCost" id="noShip" type="number" min="0" placeholder="авто"></label>' +
+        '<p class="sub full">Отримувач — клієнт із кроку 1. ТТН створюється після замовлення кнопкою «Створити ТТН» (з перевіркою Нової Пошти).</p>' +
+      "</div></section>" +
+      // 5. Підтвердження
+      '<section class="wz__p" data-step="4" hidden><div class="box"><h3>Перевірте замовлення</h3><div id="noSummary"></div></div>' +
+        '<div class="box grid2">' +
+        '<label class="field">Відповідальний<select class="inp" name="assigneeId" id="noAssignee"><option value="">— без менеджера —</option></select></label>' +
+        '<label class="switch"><input type="checkbox" name="confirm" checked> Одразу підтвердити (клієнт усе погодив)</label>' +
         '<label class="field full">Коментар клієнта<input class="inp" name="comment"></label>' +
         '<label class="field full">Нотатка менеджера<input class="inp" name="managerNote"></label>' +
-        '<label class="switch full"><input type="checkbox" name="confirm" checked> Одразу підтвердити (клієнт усе погодив)</label>' +
-      "</div>" +
-      '<div class="box"><div class="totals" id="noTotals"></div>' +
-        '<div style="margin-top:10px"><button class="btn btn--primary btn--block" type="submit">Створити замовлення</button></div></div>' +
+      "</div></section>" +
+      '<div class="wz__nav"><button type="button" class="btn btn--ghost" data-wz-cancel>Скасувати</button><span class="wz__sp"></span>' +
+        '<button type="button" class="btn" data-wz-back>Назад</button>' +
+        '<button type="button" class="btn btn--primary" data-wz-next>Далі</button>' +
+        '<button type="submit" class="btn btn--primary" data-wz-create hidden>Створити замовлення</button></div>' +
       "</form>");
     renderNoLines();
+    wzShow(0);
+  }
+  /** Чи є що втрачати (для «Скасувати» і закриття панелі). */
+  function noDirty() {
+    var f = $("#noForm");
+    if (!no || !f) return false;
+    return no.lines.length > 0 || ["lastName", "firstName", "phone", "cityName"].some(function (k) { return f[k] && f[k].value.trim(); });
+  }
+  /** Перевірка кроку; повертає текст помилки або "" і ставить фокус на поле. */
+  function wzCheck(step) {
+    var f = $("#noForm");
+    var bad = function (el, msg) { if (el) el.focus(); return msg; };
+    if (step === 0) {
+      if (!f.lastName.value.trim()) return bad(f.lastName, "Вкажіть прізвище отримувача");
+      if (!f.firstName.value.trim()) return bad(f.firstName, "Вкажіть ім'я отримувача");
+      if (f.phone.value.replace(/\D/g, "").length < 10) return bad(f.phone, "Вкажіть телефон: щонайменше 10 цифр");
+    }
+    if (step === 1 && !no.lines.length) return bad($("#noPick"), "Додайте хоча б один товар");
+    if (step === 2) {
+      var t = noTotals();
+      if (t.prepaid > t.total) return bad($("#noPrepaid"), "Передоплата більша за суму замовлення");
+    }
+    if (step === 3) {
+      if (!f.cityName.value.trim()) return bad(f.cityName, "Вкажіть місто");
+      var courier = f.deliveryType.value === "NP_COURIER";
+      if (courier && !f.courierAddress.value.trim()) return bad(f.courierAddress, "Вкажіть адресу для кур'єра");
+      if (!courier && !f.warehouse.value && !f.warehouseNumber.value.trim()) return bad(f.warehouse, "Оберіть відділення або поштомат");
+    }
+    return "";
+  }
+  function wzShow(n) {
+    no.step = n;
+    document.querySelectorAll("#noForm .wz__p").forEach(function (p) { p.hidden = Number(p.dataset.step) !== n; });
+    document.querySelectorAll("#noSteps .wz__s").forEach(function (b) {
+      var i = Number(b.dataset.wz);
+      b.classList.toggle("is-active", i === n);
+      b.classList.toggle("is-done", i < n);
+      if (i === n) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    $("[data-wz-back]").hidden = n === 0;
+    $("[data-wz-next]").hidden = n === WZ.length - 1;
+    $("[data-wz-create]").hidden = n !== WZ.length - 1;
+    if (n === WZ.length - 1) renderNoSummary();
+    var p = $('#noForm .wz__p[data-step="' + n + '"] .inp');
+    if (p && isDesk()) setTimeout(function () { try { p.focus({ preventScroll: true }); } catch (e) { /* */ } }, 0);
+  }
+  /** Перехід: назад — завжди; уперед — лише якщо всі попередні кроки заповнені. */
+  function wzGo(n) {
+    if (n <= no.step) { wzShow(n); return; }
+    for (var i = no.step; i < n; i++) {
+      var msg = wzCheck(i);
+      if (msg) { if (i !== no.step) wzShow(i); toast(msg, true); return; }
+    }
+    wzShow(n);
+  }
+  function wzCancel() {
+    if (noDirty() && !window.confirm("Скасувати створення замовлення? Введені дані буде втрачено.")) return;
+    no = null;
+    closeDrawer();
+  }
+  function renderNoSummary() {
+    var f = $("#noForm"), t = noTotals();
+    var dtp = f.deliveryType.value;
+    var whSel = no.whs && f.warehouse.value !== "" ? no.whs[Number(f.warehouse.value)] : null;
+    var where = dtp === "NP_COURIER" ? "кур'єр: " + f.courierAddress.value.trim()
+      : (dtp === "NP_POSTOMAT" ? "поштомат " : "відділення ") + "№" + (whSel ? whSel.number : f.warehouseNumber.value.trim());
+    var row = function (k, v) { return '<div class="kv"><span class="sub">' + esc(k) + "</span><span>" + v + "</span></div>"; };
+    $("#noSummary").innerHTML =
+      row("Клієнт", esc((f.lastName.value + " " + f.firstName.value).trim()) + ' <span class="sub num">' + esc(f.phone.value.trim()) + "</span>") +
+      row("Товари", no.lines.map(function (l) { return esc(l.name) + " × " + l.qty + " · " + uah(l.price * l.qty); }).join("<br>")) +
+      row("Доставка", esc(f.cityName.value.trim() + ", " + where)) +
+      row("Оплата", esc(f.paymentType.value === "COD" ? "накладений платіж" : "передоплата") + (t.prepaid ? " · сплачено " + uah(t.prepaid) : "")) +
+      '<div class="totals">' + totalsHtml(t) + "</div>";
   }
   function noTotals() {
     var f = $("#noForm");
@@ -2035,24 +2306,42 @@
     var discount = Math.max(0, Number($("#noDiscount").value) || 0);
     var shipRaw = $("#noShip").value.trim();
     var dtp = $("#noDelivery").value;
-    var ship = shipRaw === "" ? (goods - discount >= FREE_FROM ? 0 : SHIP[dtp]) : Math.max(0, Number(shipRaw) || 0);
-    var cod = f.paymentType.value === "COD" ? COD : 0;
-    return { goods: goods, discount: discount, ship: ship, cod: cod, total: Math.max(0, goods - discount + ship + cod) };
+    var ship = shipRaw === "" ? 0 : Math.max(0, Number(shipRaw) || 0);
+    var cod = 0;
+    var total = Math.max(0, goods - discount + ship + cod);
+    var prepaid = Math.max(0, Math.round(Number(f.prepaidAmount.value) || 0));
+    return { goods: goods, discount: discount, ship: ship, cod: cod, total: total, prepaid: prepaid, due: Math.max(0, total - prepaid) };
+  }
+  function totalsHtml(t) {
+    return "<span>Товари " + uah(t.goods) + "</span>" +
+      (t.discount ? "<span>Знижка −" + uah(t.discount) + "</span>" : "") +
+      (t.ship ? "<span>Доставка " + uah(t.ship) + "</span>" : '<span class="sub">Доставка — за тарифом НП, платить отримувач</span>') +
+      (t.cod ? "<span>Комісія наложки " + uah(t.cod) + "</span>" : "") +
+      "<b>Разом " + uah(t.total) + "</b>" +
+      (t.prepaid ? "<span>Сплачено −" + uah(t.prepaid) + "</span><b>До сплати " + uah(t.due) + "</b>" : "");
+  }
+  /** Вільний залишок товару (фізичний − резерв); null — облік не ведеться. Остаточно перевіряє сервер. */
+  function freeOf(sku) {
+    var p = no.products.find(function (x) { return x.sku === sku; });
+    return !p || p.stockQty == null ? null : p.stockQty - (p.reservedQty || 0);
   }
   function renderNoLines() {
+    var short = 0;
     $("#noLines tbody").innerHTML = no.lines.map(function (l, i) {
-      return "<tr><td>" + esc(l.name) + '</td><td><input class="inp inp--num" type="number" min="1" max="100" data-qty="' + i + '" value="' + l.qty + '"></td>' +
+      var free = freeOf(l.sku);
+      var over = free != null && l.qty > free;
+      if (over) short++;
+      return "<tr" + (over ? ' class="is-short"' : "") + "><td>" + esc(l.name) +
+        '<div class="sub">' + (free == null ? "без обліку складу" : over ? "⚠️ вільно лише " + Math.max(0, free) : "вільно " + free) + "</div>" + '</td><td><input class="inp inp--num" type="number" min="1" max="100" data-qty="' + i + '" value="' + l.qty + '"></td>' +
         '<td><input class="inp inp--num" type="number" min="0" data-price="' + i + '" value="' + l.price + '" title="Ціна за шт."></td>' +
         '<td><button class="btn btn--ghost btn--sm" type="button" data-rm="' + i + '" title="Прибрати">✕</button></td></tr>';
     }).join("") || '<tr><td class="sub">Додайте хоча б один товар.</td></tr>';
+    var note = $("#noStockNote");
+    if (note) note.textContent = short ? "Деяких товарів менше, ніж у замовленні. Під час створення CRM попросить підтвердити продаж понад залишок." : "";
     renderNoTotals();
   }
   function renderNoTotals() {
-    var t = noTotals();
-    $("#noTotals").innerHTML = "<span>Товари " + uah(t.goods) + "</span>" +
-      (t.discount ? "<span>Знижка −" + uah(t.discount) + "</span>" : "") +
-      "<span>Доставка " + uah(t.ship) + "</span>" + (t.cod ? "<span>Комісія наложки " + uah(t.cod) + "</span>" : "") +
-      "<b>Разом " + uah(t.total) + "</b>";
+    $("#noTotals").innerHTML = totalsHtml(noTotals());
   }
   function addPicked() {
     var v = $("#noPick").value;
@@ -2090,8 +2379,45 @@
     }
     if (e.target.dataset.qty != null) { no.lines[e.target.dataset.qty].qty = Math.max(1, Math.round(Number(e.target.value) || 1)); }
     if (e.target.dataset.price != null) { no.lines[e.target.dataset.price].price = Math.max(0, Math.round(Number(e.target.value) || 0)); }
-    if (["noDiscount", "noShip"].indexOf(e.target.id) >= 0 || e.target.dataset.qty != null || e.target.dataset.price != null) renderNoTotals();
+    if (e.target.id === "noClientQ") findClients(e.target.value.trim());
+    if (["noDiscount", "noShip", "noPrepaid"].indexOf(e.target.id) >= 0 || e.target.dataset.price != null) renderNoTotals();
+    if (e.target.dataset.qty != null) {
+      var qi = e.target.dataset.qty, free = freeOf(no.lines[qi].sku);
+      var tr = e.target.closest("tr");
+      if (tr) {
+        tr.classList.toggle("is-short", free != null && no.lines[qi].qty > free);
+        var sub = tr.querySelector(".sub");
+        if (sub) sub.textContent = free == null ? "без обліку складу" : no.lines[qi].qty > free ? "⚠️ вільно лише " + Math.max(0, free) : "вільно " + free;
+      }
+      renderNoTotals();
+    }
   });
+  var clientTimer;
+  function findClients(q) {
+    clearTimeout(clientTimer);
+    var box = $("#noClientHits");
+    if (q.length < 2) { box.innerHTML = ""; no.hits = []; return; }
+    clientTimer = setTimeout(function () {
+      api("/clients?pageSize=6&q=" + encodeURIComponent(q)).then(function (d) {
+        no.hits = d.items;
+        box.innerHTML = d.items.length ? d.items.map(function (c, i) {
+          var nm = c.fullName || c.igName || c.phone || "—";
+          return '<button type="button" class="wz__hit" data-pick-client="' + i + '"><b>' + esc(nm) + '</b> <span class="sub num">' + esc(c.phone || "") + "</span>" +
+            (c.cityName ? ' <span class="sub">· ' + esc(c.cityName) + "</span>" : "") + (c.orders ? ' <span class="sub">· замовлень ' + c.orders + "</span>" : "") + "</button>";
+        }).join("") : '<p class="sub">Не знайдено — заповніть поля нижче.</p>';
+      }).catch(function () { box.innerHTML = ""; });
+    }, 250);
+  }
+  function pickClient(c) {
+    var f = $("#noForm");
+    var parts = (c.fullName || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length > 1) { f.lastName.value = parts[0]; f.firstName.value = parts.slice(1).join(" "); }
+    else if (parts.length) f.firstName.value = parts[0];
+    if (c.phone) f.phone.value = c.phone;
+    if (c.cityName && !f.cityName.value.trim()) f.cityName.value = c.cityName;
+    $("#noClientHits").innerHTML = '<p class="sub">✓ Обрано: ' + esc(c.fullName || c.phone || "") + "</p>";
+    $("#noClientQ").value = "";
+  }
   function loadWarehouses() {
     var dtp = $("#noDelivery").value;
     if (!no.cityRef || dtp === "NP_COURIER") return;
@@ -2118,6 +2444,13 @@
   $("#drawer").addEventListener("click", function (e) {
     if (!no || !$("#noForm")) return;
     if (e.target.id === "noAdd") addPicked();
+    var st = e.target.closest("[data-wz]");
+    if (st) { wzGo(Number(st.dataset.wz)); return; }
+    if (e.target.closest("[data-wz-next]")) { wzGo(no.step + 1); return; }
+    if (e.target.closest("[data-wz-back]")) { wzShow(Math.max(0, no.step - 1)); return; }
+    if (e.target.closest("[data-wz-cancel]")) { wzCancel(); return; }
+    var pc = e.target.closest("[data-pick-client]");
+    if (pc && no.hits) { pickClient(no.hits[Number(pc.dataset.pickClient)]); return; }
     var rm = e.target.closest("[data-rm]");
     if (rm) { no.lines.splice(Number(rm.dataset.rm), 1); renderNoLines(); }
   });
@@ -2127,7 +2460,12 @@
   $("#drawer").addEventListener("submit", function (e) {
     if (e.target.id !== "noForm") return;
     e.preventDefault();
-    if (!no.lines.length) { toast("Додайте товари", true); return; }
+    // Enter у полі на проміжному кроці — це «Далі», а не створення.
+    if (no.step < WZ.length - 1) { wzGo(no.step + 1); return; }
+    for (var si = 0; si < WZ.length - 1; si++) {
+      var msg = wzCheck(si);
+      if (msg) { wzShow(si); toast(msg, true); return; }
+    }
     var f = new FormData(e.target);
     var s = function (k) { return String(f.get(k) || "").trim(); };
     var dtp = s("deliveryType");
@@ -2154,14 +2492,17 @@
       managerNote: s("managerNote") || null,
       conversationId: no.conversationId,
       confirm: f.get("confirm") === "on",
+      // Один ключ на всю форму: подвійний клік і повтор після збою мережі не створять друге замовлення.
+      requestId: no.requestId,
     };
+    if (s("assigneeId")) body.assigneeId = s("assigneeId");
     if (s("shippingCost") !== "") body.shippingCost = Math.max(0, Math.round(Number(s("shippingCost")) || 0));
-    if (dtp !== "NP_COURIER" && !body.warehouseNumber) { toast("Вкажіть відділення або поштомат", true); return; }
     var btn = e.target.querySelector("button[type=submit]");
+    if (btn.disabled) return;
     btn.disabled = true;
     var send = function () {
       return api("/orders", { method: "POST", body: body }).then(function (d) {
-        toast("Замовлення " + d.order.number + " створено");
+        toast(d.duplicate ? "Замовлення " + d.order.number + " вже створено — показую його" : "Замовлення " + d.order.number + " створено");
         no = null;
         renderDrawer(d.order);
         refreshLists();
@@ -4147,6 +4488,7 @@
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start(me) {
     state.user = me.user;
+    if (me.user.role !== "VIEWER") setTimeout(function () { loadTeam(); }, 0); // етап 7: список команди для «Відповідальний»
     var prefs = me.user.prefs || {};
     // Етап 11: тема «Stanley» прибрана — переводимо збережений вибір у «Темна» (і на сервері).
     if (prefs.theme === "stanley") {

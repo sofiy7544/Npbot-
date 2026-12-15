@@ -1088,3 +1088,40 @@ button.tl__b:hover { background: var(--fill); }
 .pill-st--ok { color: var(--success); background: var(--success-tint); }
 .pill-st--low { color: var(--warn); background: var(--warn-tint); }
 .pill-st--off { color: var(--muted); background: var(--fill); }
+
+/* ── Етап 7: покрокове створення замовлення ── */
+.wz { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; list-style: none; margin: 4px 0 14px; padding: 0; }
+.wz__s { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 6px 2px; border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 10px; }
+.wz__s:hover { background: var(--fill); }
+.wz__n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line-strong); font-weight: 600; font-size: 12.5px; background: var(--card); }
+.wz__s.is-done { color: var(--ink); }
+.wz__s.is-done .wz__n { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.wz__s.is-active { color: var(--ink); font-weight: 600; }
+.wz__s.is-active .wz__n { background: var(--primary); border-color: var(--primary); color: #fff; }
+.wz__nav { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 12px 0 4px; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+.wz__sp { flex: 1; }
+.wz__hits { display: grid; gap: 6px; }
+.wz__hit { display: block; width: 100%; text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; color: inherit; cursor: pointer; }
+.wz__hit:hover { border-color: var(--accent); }
+#noLines tr.is-short td { background: var(--warn-tint); }
+#noSummary .kv { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+#noSummary .totals { margin-top: 10px; }
+@media (max-width: 767px) { .wz__s > span:last-child { font-size: 10.5px; } .wz { gap: 2px; } }
+
+/* ── Етап 7: масові дії ── */
+td.cb, th.cb { width: 36px; padding-right: 0 !important; }
+.cbx { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+tr.is-sel td { background: var(--primary-tint, var(--fill)); }
+.bulkbar {
+  position: fixed; left: calc(var(--sidebar-w, 248px) + 24px); right: 24px; bottom: 18px; z-index: 40;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+}
+.bulkbar__n { margin-right: 6px; }
+.bulkbar__tag { display: inline-flex; gap: 6px; align-items: center; }
+.bulkbar .inp--sm { height: 32px; padding: 4px 10px; font-size: 13px; width: auto; }
+.btn--danger { color: var(--danger); }
+body.has-bulk main { padding-bottom: 90px; }
+#ordersMine.is-active { background: var(--primary); color: #fff; }
+.bulkbar select.inp--sm { min-width: 210px; }
+body:has(#drawer:not([hidden])) .bulkbar { display: none; }

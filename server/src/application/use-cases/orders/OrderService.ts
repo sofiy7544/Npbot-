@@ -25,6 +25,8 @@ export type OrderItemInput = {
 
 export type OrderInput = {
   externalId?: string | null;
+  /** Етап 7: відповідальний менеджер (StaffUser.id). */
+  assigneeId?: bigint | null;
   source: OrderSource;
   conversationId?: bigint | null;
 
@@ -87,6 +89,8 @@ export type OrderUpdate = Partial<{
   /** Етап 10: null — менеджер перевірив чек (знімає «чек отримано — перевірити»). */
   receiptAt: Date | null;
   prepayRequired: number;
+  /** Етап 7: відповідальний менеджер; null — зняти. */
+  assigneeId: bigint | null;
 }>;
 
 /** Етап 10: підпис стану оплати (CRM, Telegram). */
@@ -177,6 +181,7 @@ export class OrderService {
           data: {
             number: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             externalId: input.externalId ?? null,
+            assigneeId: input.assigneeId ?? null,
             source: input.source,
             customerId: customer?.id ?? null,
             conversationId: input.conversationId ?? null,
@@ -245,7 +250,7 @@ export class OrderService {
     }
   }
 
-  async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; receipt?: boolean; q?: string; page?: number; pageSize?: number }) {
+  async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; receipt?: boolean; q?: string; page?: number; pageSize?: number; assigneeId?: bigint | null }) {
     const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
     const page = Math.max(opts.page ?? 1, 1);
     const q = opts.q?.trim();
@@ -255,6 +260,8 @@ export class OrderService {
       ...(opts.callback !== undefined ? { callback: opts.callback } : {}),
       // Етап 11: «🧾 Чек отримано — перевірити» з «Огляду».
       ...(opts.receipt ? { receiptAt: { not: null } } : {}),
+      // Етап 7: «мої замовлення» / «без менеджера» (null).
+      ...(opts.assigneeId !== undefined ? { assigneeId: opts.assigneeId } : {}),
       ...(q
         ? {
             OR: [
@@ -278,6 +285,7 @@ export class OrderService {
         include: {
           items: true,
           shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
+          assignee: { select: { id: true, name: true } },
         },
       }),
     ]);
@@ -292,6 +300,7 @@ export class OrderService {
         events: { orderBy: { createdAt: "desc" } },
         shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
         customer: true,
+        assignee: { select: { id: true, name: true } },
       },
     });
     return o ? withPayment(o) : null;
@@ -342,6 +351,11 @@ export class OrderService {
         (data as Record<string, unknown>)[k] = patch[k];
         changed[k] = patch[k];
       }
+    }
+    // Етап 7: відповідальний менеджер — окремою подією «assigned».
+    if (patch.assigneeId !== undefined && patch.assigneeId !== before.assigneeId) {
+      data.assignee = patch.assigneeId == null ? { disconnect: true } : { connect: { id: patch.assigneeId } };
+      events.push({ type: "assigned", actor, payload: { from: before.assigneeId == null ? null : String(before.assigneeId), to: patch.assigneeId == null ? null : String(patch.assigneeId) } });
     }
     // Нотатка менеджера пишеться окремою подією, щоб історія читалась.
     if ("managerNote" in changed) {

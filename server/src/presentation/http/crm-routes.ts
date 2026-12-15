@@ -28,6 +28,7 @@ import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-route
 import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import { registerStage10Routes } from "./stage10-routes.js";
 import { serial } from "../../shared/serial.js";
+import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../../domain/bulk-rules.js";
 
 /** Ручні замовлення CRM створюються по одному (перевірка складу + резерв атомарні в межах процесу). */
 const manualOrderQueue = serial();
@@ -61,6 +62,8 @@ const PatchSchema = z
     /** Етап 10: true — менеджер перевірив чек клієнта (знімає «чек отримано — перевірити»). */
     receiptChecked: z.literal(true),
     prepayRequired: money,
+    /** Етап 7: відповідальний менеджер (id працівника); null — зняти. */
+    assigneeId: z.string().regex(/^\d{1,18}$/).nullable(),
   })
   .partial()
   .strict();
@@ -105,6 +108,12 @@ const ManualOrderSchema = z
     confirm: z.boolean().optional(),
     /** Продати більше, ніж вільно на складі (менеджер явно підтвердив). Без нього — 409 insufficient_stock. */
     allowOversell: z.boolean().optional(),
+    /**
+     * Етап 7: ключ створення (генерує форма один раз). Повтор з тим самим ключем (подвійний клік, повтор мережі)
+     * повертає вже створене замовлення, а не друге (externalId "crm:<ключ>").
+     */
+    requestId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
+    assigneeId: z.string().regex(/^\d{1,18}$/).nullable().optional(),
   })
   .strict();
 
@@ -361,10 +370,15 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
           q: z.string().trim().max(100).optional(),
           page: z.coerce.number().int().min(1).optional(),
           pageSize: z.coerce.number().int().min(1).max(200).optional(),
+          /** Етап 7: «me» — мої, «none» — без менеджера, або id працівника. */
+          assignee: z.union([z.enum(["me", "none"]), z.string().regex(/^\d{1,18}$/)]).optional(),
         })
         .safeParse(req.query);
       if (!q.success) return reply.code(400).send({ ok: false, error: "Невірний фільтр" });
-      return { ok: true, ...(await orders.list(q.data)) };
+      const { assignee, ...rest } = q.data;
+      const assigneeId =
+        assignee === undefined ? undefined : assignee === "none" ? null : assignee === "me" ? (req.principal!.staffId ?? null) : BigInt(assignee);
+      return { ok: true, ...(await orders.list({ ...rest, ...(assigneeId !== undefined ? { assigneeId } : {}) })) };
     });
 
     crm.post("/orders", async (req, reply) => {
@@ -374,6 +388,14 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       // Перевірка складу й створення замовлення — одна черга: інакше два одночасні замовлення
       // бачать той самий вільний залишок і обидва проходять (продано більше, ніж є).
       return manualOrderQueue(async () => {
+      // Повтор того самого створення (подвійний клік / повтор мережі) — віддаємо вже створене, без перевірки складу.
+      const externalId = b.requestId ? `crm:${b.requestId}` : null;
+      if (externalId) {
+        const existing = await deps.prisma.order.findUnique({ where: { externalId }, select: { id: true } });
+        if (existing) return reply.code(200).send({ ok: true, duplicate: true, order: await orders.get(existing.id) });
+      }
+      const assigneeId = await assigneeOf(b.assigneeId);
+      if (assigneeId === false) return reply.code(400).send({ ok: false, error: "Такого активного працівника немає" });
 
       const products = await admin.products.findBySkus(b.items.map((i) => i.sku));
       const bySku = new Map(products.map((p) => [p.sku, p]));
@@ -418,6 +440,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const r = await orders.create(
         {
           source,
+          externalId,
+          assigneeId,
           conversationId,
           firstName: b.firstName,
           lastName: b.lastName,
@@ -462,13 +486,71 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, order: { ...order, events: order.events.map((e) => ({ ...e, actorName: name(e.actor) })) } };
     });
 
+    // ── Етап 7: відповідальні менеджери й масові дії ─────────
+    /** id працівника → bigint; null — зняти; false — такого активного працівника немає. */
+    const assigneeOf = async (raw: string | null | undefined): Promise<bigint | null | undefined | false> => {
+      if (raw === undefined) return undefined;
+      if (raw === null) return null;
+      const u = await deps.prisma.staffUser.findUnique({ where: { id: BigInt(raw) }, select: { isActive: true, role: true } });
+      return u?.isActive && u.role !== "VIEWER" ? BigInt(raw) : false;
+    };
+
+    /** Кого можна призначити відповідальним (усі ролі бачать імена; логіни й ролі — ні). */
+    crm.get("/team", async (req) => ({
+      ok: true,
+      items: await deps.prisma.staffUser.findMany({ where: { isActive: true, role: { not: "VIEWER" } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      /** Хто я (id працівника; null — власник за токеном): форма ставить «відповідальний — я» за замовчуванням. */
+      meId: req.principal!.staffId == null ? null : String(req.principal!.staffId),
+    }));
+
+    crm.post("/orders/bulk", async (req, reply) => {
+      const b = z
+        .object({
+          ids: z.array(z.string().regex(/^\d{1,18}$/)).min(1).max(BULK_MAX),
+          action: z.enum(["status", "assign"]),
+          status: z.enum(BULK_ORDER_STATUSES).optional(),
+          assigneeId: z.string().regex(/^\d{1,18}$/).nullable().optional(),
+        })
+        .strict()
+        .safeParse(req.body);
+      if (!b.success) return badRequest(reply, b.error);
+      const { ids, action, status } = b.data;
+      if (action === "status" && !status) return reply.code(400).send({ ok: false, error: "Оберіть статус" });
+      let assigneeId: bigint | null = null;
+      if (action === "assign") {
+        if (b.data.assigneeId === undefined) return reply.code(400).send({ ok: false, error: "Оберіть менеджера" });
+        const a = await assigneeOf(b.data.assigneeId);
+        if (a === false || a === undefined) return reply.code(400).send({ ok: false, error: "Такого активного працівника немає" });
+        assigneeId = a;
+      }
+      const results: Array<{ id: string; ok: boolean; reason?: string }> = [];
+      // По одному й послідовно: кожне замовлення проходить звичайний update (резерв / списання / події),
+      // а черга спільна з ручним створенням — склад не рахується двічі.
+      await manualOrderQueue(async () => {
+        for (const raw of [...new Set(ids)]) {
+          const id = BigInt(raw);
+          const o = await deps.prisma.order.findUnique({ where: { id }, select: { status: true } });
+          if (!o) { results.push({ id: raw, ok: false, reason: "не знайдено" }); continue; }
+          if (action === "status") {
+            const skip = bulkOrderSkip(o.status, status!);
+            if (skip) { results.push({ id: raw, ok: false, reason: skip }); continue; }
+          }
+          const r = await orders.update(id, action === "status" ? { status: status! } : { assigneeId }, actor(req));
+          results.push(r.ok ? { id: raw, ok: true } : { id: raw, ok: false, reason: r.error.message });
+        }
+      });
+      return { ok: true, ...bulkSummary(results) };
+    });
+
     crm.patch("/orders/:id", async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
       const body = PatchSchema.safeParse(req.body);
       if (!body.success) return badRequest(reply, body.error);
-      const { receiptChecked, ...patch } = body.data;
-      const r = await orders.update(id, { ...patch, ...(receiptChecked ? { receiptAt: null } : {}) }, actor(req));
+      const { receiptChecked, assigneeId: rawAssignee, ...patch } = body.data;
+      const assigneeId = rawAssignee === undefined ? undefined : await assigneeOf(rawAssignee);
+      if (assigneeId === false) return reply.code(400).send({ ok: false, error: "Такого активного працівника немає" });
+      const r = await orders.update(id, { ...patch, ...(assigneeId !== undefined ? { assigneeId } : {}), ...(receiptChecked ? { receiptAt: null } : {}) }, actor(req));
       if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 400).send({ ok: false, error: r.error.message });
       return { ok: true, order: await orders.get(id) };
     });
