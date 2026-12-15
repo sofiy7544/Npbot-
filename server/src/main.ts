@@ -21,6 +21,7 @@ import { buildContainer } from "./main.container.js";
 import { TelegramBot } from "./infrastructure/telegram/TelegramBot.js";
 import { registerHandlers } from "./presentation/bot/handlers.js";
 import { closePrisma } from "./infrastructure/persistence/prisma.js";
+import { dbWatchStep, dbWatchText, initialDbWatch } from "./application/use-cases/health/db-watch.js";
 import { closeRedis } from "./infrastructure/redis/redis.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { buildHttpServer, startHttpServer } from "./presentation/http/server.js";
@@ -302,6 +303,26 @@ async function main() {
     setTimeout(segments, 90_000).unref();
   }
 
+  // ── Нагляд за базою: одне повідомлення адмінам, коли Postgres недоступна, і одне — коли повернулася ──
+  let dbState = initialDbWatch();
+  const dbProbe = async () => {
+    let ok = true, error = "";
+    try {
+      await container.prisma.$queryRawUnsafe("SELECT 1");
+    } catch (e) {
+      ok = false;
+      error = String(e).split("\n")[0];
+    }
+    const r = dbWatchStep(dbState, ok, Date.now(), error);
+    dbState = r.state;
+    if (!r.event) return;
+    if (r.event.kind === "down") log.error({ err: error }, "db.down");
+    else log.warn({ downMs: r.event.downMs }, "db.up");
+    await container.adminNotifier.send(dbWatchText(r.event)).catch((e) => log.warn({ err: String(e) }, "db.alert_failed"));
+  };
+  const dbTimer = setInterval(() => void dbProbe(), 60_000);
+  dbTimer.unref();
+
   log.info("app.ready");
 
   // ── Graceful shutdown ──────────────────────────────────────
@@ -315,6 +336,7 @@ async function main() {
     for (const t of threadsTimers) clearInterval(t);
     if (warehouseTimer) clearInterval(warehouseTimer);
     for (const t of stage10Timers) clearInterval(t);
+    clearInterval(dbTimer);
     await supervisor.stop().catch((e) => log.warn({ err: String(e) }, "shutdown.bot_stop_failed"));
     if (http) await http.close().catch((e) => log.warn({ err: String(e) }, "shutdown.http_failed"));
     await closePrisma().catch((e) => log.warn({ err: String(e) }, "shutdown.prisma_failed"));

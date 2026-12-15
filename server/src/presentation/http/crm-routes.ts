@@ -27,6 +27,10 @@ import { registerLiveCrmRoutes } from "./live-routes.js";
 import { registerWarehouseRoutes, WAREHOUSE_OWNER_ONLY } from "./warehouse-routes.js";
 import { registerAnalyticsRoutes } from "./analytics-routes.js";
 import { registerStage10Routes } from "./stage10-routes.js";
+import { serial } from "../../shared/serial.js";
+
+/** Ручні замовлення CRM створюються по одному (перевірка складу + резерв атомарні в межах процесу). */
+const manualOrderQueue = serial();
 import type { PrismaClient } from "@prisma/client";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
@@ -367,6 +371,9 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const body = ManualOrderSchema.safeParse(req.body);
       if (!body.success) return badRequest(reply, body.error);
       const b = body.data;
+      // Перевірка складу й створення замовлення — одна черга: інакше два одночасні замовлення
+      // бачать той самий вільний залишок і обидва проходять (продано більше, ніж є).
+      return manualOrderQueue(async () => {
 
       const products = await admin.products.findBySkus(b.items.map((i) => i.sku));
       const bySku = new Map(products.map((p) => [p.sku, p]));
@@ -444,6 +451,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       };
       if (Object.keys(follow).length) await orders.update(id, follow, actor(req));
       return reply.code(201).send({ ok: true, order: await orders.get(id) });
+      });
     });
 
     crm.get("/orders/:id", async (req, reply) => {
