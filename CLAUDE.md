@@ -146,8 +146,9 @@ handles 264+ Ukrainian order formats, typo correction, postomat/branch detection
 - Full stack: `docker compose up -d --build` in `server/`.
 
 ### Tests — IMPORTANT gotcha
-`src/**/*.test.ts` are **tsx scripts**, NOT vitest suites (`npm test` finds nothing — packaging
-mismatch, not a failure). Run them:
+`src/**/*.test.ts` are **tsx scripts**, NOT vitest suites. `npm test` now runs `npm run test:all`
+(needs Postgres + Redis via `DATABASE_URL` / `REDIS_URL`). `npm run lint` = `tsc --noEmit` + ESLint
+(`eslint.config.mjs`: real bugs are errors, style is only warnings; `npm run lint:strict` shows all). Run single files:
 ```bash
 for f in $(find src -name '*.test.ts'); do npx tsx "$f"; done
 ```
