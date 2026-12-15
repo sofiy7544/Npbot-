@@ -69,23 +69,28 @@
 
   <!-- Вхід -->
   <section id="login" class="login" hidden>
-    <form id="loginForm" class="login__card" autocomplete="off">
-      <div class="login__logo" aria-hidden="true"><svg class="ico"><use href="#i-orders"/></svg></div>
-      <h1 class="login__title">StanSmay <span>CRM</span></h1>
-      <p class="muted login__sub">Замовлення, діалоги, товари й налаштування магазину в одному місці.</p>
-      <div class="list-inset login__fields">
-        <label class="cell cell--input">
-          <span class="cell__label">Логін</span>
-          <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="власнику — залишити порожнім" aria-label="Логін">
-        </label>
-        <label class="cell cell--input">
-          <span class="cell__label">Пароль</span>
-          <input id="loginToken" type="password" required autocomplete="current-password" aria-label="Пароль">
-        </label>
+    <form id="loginForm" class="login__card" autocomplete="off" novalidate>
+      <div class="login__brand l-in" aria-hidden="true">
+        <span class="login__mark">S</span>
+        <span class="login__word">StanSmay</span> <span class="login__tag">CRM</span>
       </div>
-      <button class="btn btn--primary btn--block btn--lg" type="submit">Увійти</button>
+      <h1 class="login__title l-in">З поверненням</h1>
+      <p class="login__sub l-in">Увійдіть до свого акаунта</p>
+      <label class="lfield l-in">
+        <svg class="lfield__ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+        <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Логін (власнику — порожньо)" aria-label="Логін">
+      </label>
+      <label class="lfield l-in">
+        <svg class="lfield__ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+        <input id="loginToken" type="password" required autocomplete="current-password" placeholder="Пароль" aria-label="Пароль">
+        <button type="button" class="lfield__eye" id="loginEye" aria-label="Показати пароль" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </label>
+      <div class="login__row l-in"><button type="button" class="login__link" data-login-help="forgot">Забули пароль?</button></div>
+      <button class="login__btn l-in" type="submit"><span>Увійти</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       <p id="loginError" class="error" hidden role="alert"></p>
-      <div class="seg seg--center" data-pref-seg="lang" role="group" aria-label="Мова">
+      <p id="loginHelp" class="login__help" hidden role="status"></p>
+      <p class="login__foot l-in">Немає акаунта? <button type="button" class="login__link" data-login-help="create">Створити акаунт</button></p>
+      <div class="seg seg--center login__lang l-in" data-pref-seg="lang" role="group" aria-label="Мова">
         <button type="button" data-pref-val="uk">UA</button><button type="button" data-pref-val="ru">RU</button><button type="button" data-pref-val="en">EN</button>
       </div>
     </form>
@@ -276,5 +281,6 @@
 
   <script src="/crm/schema.js"></script>
   <script src="/crm/app.js"></script>
+  <script src="/crm/swarm.js"></script>
 </body>
 </html>

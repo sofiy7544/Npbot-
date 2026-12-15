@@ -116,6 +116,7 @@
     e.preventDefault();
     var err = $("#loginError");
     err.hidden = true;
+    if (!$("#loginToken").value) { err.textContent = "Введіть пароль"; err.hidden = false; $("#loginToken").focus(); return; }
     var btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true;
     fetch("/api/crm/login", {
@@ -133,6 +134,22 @@
       err.textContent = ex.message;
       err.hidden = false;
     }).then(function () { btn.disabled = false; });
+  });
+  // Екран входу: показати пароль; «Забули пароль?» і «Створити акаунт» — чесні підказки (самореєстрації немає).
+  $("#loginEye").addEventListener("click", function () {
+    var f = $("#loginToken"), show = f.type === "password";
+    f.type = show ? "text" : "password";
+    this.setAttribute("aria-pressed", String(show));
+    this.setAttribute("aria-label", show ? "Сховати пароль" : "Показати пароль");
+    f.focus();
+  });
+  $("#loginForm").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-login-help]"); if (!b) return;
+    var h = $("#loginHelp");
+    h.textContent = b.getAttribute("data-login-help") === "forgot"
+      ? "Пароль менеджера скидає власник: Налаштування → Команда → «Новий пароль». Пароль власника задається на сервері (ADMIN_API_TOKEN)."
+      : "Акаунти менеджерів створює власник: Налаштування → Команда → додати співробітника. Самостійної реєстрації немає — так ніхто сторонній не потрапить у CRM.";
+    h.hidden = false;
   });
   // Етап 9: «Вийти» завершує сесію й на сервері (власник може бачити й завершувати сесії менеджерів).
   function doLogout() {

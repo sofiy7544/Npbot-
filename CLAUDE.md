@@ -206,6 +206,12 @@ https domains only). `social/SocialBrowserService.ts` — accounts, command queu
 TTL 2 min), journal `SocialAccountEvent`. Routes `presentation/http/social-browser-routes.ts`; create/rename/delete accounts and helpers
 are owner-only. Delete = helper wipes the profile first. Migration `9z_social_browser`. Test: `npm run test:social-browser` (real Chrome, headless).
 
+**Login screen** (`public/crm/swarm.js`, served via `CRM_FILES` in `server.ts`): Canvas 2D «Swarm Rebuild» — ~300 procedurally drawn
+tumbler stickers (no image files), 10 s intro once per browser session (`sessionStorage stanley_crm_swarm_seen`, later ×4 speed), skip
+button / Esc, `prefers-reduced-motion` → final frame, stops and frees memory when `#login` gets `hidden` (MutationObserver). The form keeps
+the old ids (`#loginForm`, `#loginName`, `#loginToken`, `#loginError`) and the same `/api/crm/login`. No self sign-up: the
+«Створити акаунт» / «Забули пароль?» links only show help text.
+
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
 
