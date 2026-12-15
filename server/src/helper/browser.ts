@@ -126,7 +126,11 @@ export class BrowserManager {
     const cookieSession = cookies.some((c) => sc.domain.test(c.domain.replace(/^\./, "")) && sc.names.includes(c.name) && !!c.value);
     const u = a.username.replace(/^@/, "");
     let ownProfileLink: boolean | null = null;
-    if (u) {
+    if (u && a.platform === "FACEBOOK" && /^\d{5,20}$/.test(u)) {
+      // Facebook: профіль за номером. Номер поточного користувача порівнюємо ЛИШЕ тут, на комп'ютері; нікуди не передаємо.
+      const cu = cookies.find((c) => /facebook\.com$/.test(c.domain.replace(/^\./, "")) && c.name === "c_user");
+      ownProfileLink = cu ? cu.value === u : false;
+    } else if (u) {
       const sel =
         a.platform === "INSTAGRAM" ? `a[href="/${u}/"], a[href="https://www.instagram.com/${u}/"]`
           : a.platform === "THREADS" ? `a[href="/@${u}"], a[href="https://www.threads.com/@${u}"], a[href="https://www.threads.net/@${u}"]`
