@@ -318,6 +318,12 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       if (!q.success) return reply.code(400).send({ ok: false, error: "days: 1–365" });
       return { ok: true, ...(await admin.dashboard.sources(q.data.days)) };
     });
+    // Редизайн, крок 3: показники за період + порівняння з попереднім (картки головної панелі).
+    crm.get("/dashboard/period", async (req, reply) => {
+      const q = z.object({ days: z.coerce.number().pipe(z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)])).default(7) }).safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ ok: false, error: "days: 1, 7, 30 або 90" });
+      return { ok: true, ...(await admin.dashboard.period(q.data.days)) };
+    });
     crm.get("/dashboard", async (req) => {
       const m = deps.marketing;
       const site = deps.stage5?.integration.site;

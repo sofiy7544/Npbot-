@@ -150,6 +150,21 @@
   }
   $("#sidebar").addEventListener("click", onNav);
   $("#tabbar").addEventListener("click", onNav);
+  // Редизайн, крок 2: згортання бічної панелі до іконок (запам'ятовується в браузері).
+  var SB_KEY = "stanley_crm_sidebar";
+  function setSidebarMini(mini) {
+    document.documentElement.toggleAttribute("data-sb-mini", mini);
+    var b = $("#sbCollapse"), label = mini ? "Розгорнути меню" : "Згорнути меню";
+    b.title = label; b.setAttribute("aria-label", label); b.setAttribute("aria-pressed", String(mini));
+    // Підказки з назвою розділу, коли видно лише іконки.
+    document.querySelectorAll("#sidebar .tab").forEach(function (x) {
+      var s = x.querySelector("span");
+      if (mini && s) x.title = s.textContent; else if (!x.hasAttribute("data-account") && x.id !== "logout") x.removeAttribute("title");
+    });
+    try { localStorage.setItem(SB_KEY, mini ? "mini" : ""); } catch (e) { /* private mode */ }
+  }
+  $("#sbCollapse").addEventListener("click", function () { setSidebarMini(!document.documentElement.hasAttribute("data-sb-mini")); });
+  try { if (localStorage.getItem(SB_KEY) === "mini") setSidebarMini(true); } catch (e) { /* private mode */ }
   /** Перехід у розділ; sub — підрозділ («Склад» у Товарах, «Медіа» в Маркетингу). */
   function go(tab, sub) {
     if (tab === "products" && sub) { wh.view = sub === "stock" ? "stock" : sub === "catalog" ? "catalog" : sub; }
@@ -1296,10 +1311,14 @@
 
   // ── Огляд (етап 11): «Потрібна дія» рядками з лічильниками, KPI плитками 2×2 ──
   var SOURCE_ICON = { SITE: "🌐", TELEGRAM: "✈️", INSTAGRAM: "📸", FACEBOOK: "💙", THREADS: "🧵", TIKTOK: "🎵", MANUAL: "✍️" };
-  var ov = { period: "today", data: null };
-  var OV_PERIOD = [["today", "Сьогодні"], ["week", "7 днів"], ["month", "30 днів"]];
+  // Редизайн, крок 3: період — 1 / 7 / 30 / 90 днів; картки з порівнянням тягнуть /dashboard/period.
+  var ov = { period: 7, data: null, per: null };
+  var OV_PERIOD = [[1, "Сьогодні"], [7, "7 днів"], [30, "30 днів"], [90, "90 днів"]];
+  try { var savedPeriod = Number(localStorage.getItem("stanley_crm_period")); if ([1, 7, 30, 90].indexOf(savedPeriod) >= 0) ov.period = savedPeriod; } catch (e) { /* private mode */ }
   function loadOverview() {
-    return api("/dashboard").then(function (d) { ov.data = d; renderOverview(d); }).catch(function (e) { toast(e.message, true); });
+    return Promise.all([api("/dashboard"), api("/dashboard/period?days=" + ov.period)])
+      .then(function (r) { ov.data = r[0]; ov.per = r[1]; renderOverview(r[0]); })
+      .catch(function (e) { toast(e.message, true); });
   }
   function kpi(value, label, sub, attrs, cls) {
     var tag = attrs ? "button" : "div";
@@ -1322,17 +1341,72 @@
     var roas = a.spend > 0 ? d.today.sum / a.spend : null;
     return kpi(money(a.spend, a.currency), "Реклама сьогодні", "ROAS " + (roas == null ? "—" : num(roas, 2)) + (range !== "today" ? " · за сьогодні" : ""), ' data-go="marketing:ads"');
   }
-  function renderOverview(d) {
-    var a = d.attention;
-    var r = d[ov.period] || d.today;
-    var avg = r.orders ? Math.round(r.sum / r.orders) : 0;
-    var max = Math.max.apply(null, d.series14d.map(function (x) { return x.sum; }).concat([1]));
-    var bars = d.series14d.map(function (x) {
-      var h = Math.round((x.sum / max) * 100);
-      var day = x.day.slice(8, 10) + "." + x.day.slice(5, 7);
-      return '<div class="bar" title="' + esc(day + ": " + x.orders + " замовл., " + uah(x.sum)) + '">' +
-        '<span class="bar__n">' + (x.orders || "") + '</span><i style="height:' + Math.max(h, x.orders ? 4 : 1) + '%"></i><em>' + esc(day.slice(0, 2)) + "</em></div>";
+  /** Міні-графік для картки: лінія + заливка, без осей (значення — у підказці картки). */
+  function spark(vals) {
+    if (!vals || !vals.length) return "";
+    var w = 120, h = 34, max = Math.max.apply(null, vals.concat([1]));
+    var step = vals.length > 1 ? w / (vals.length - 1) : w;
+    var pts = vals.map(function (v, i) { return (vals.length > 1 ? i * step : w / 2).toFixed(1) + "," + (h - 3 - (v / max) * (h - 8)).toFixed(1); });
+    return '<svg class="spark" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path class="spark__area" d="M0,' + h + " L" + pts.join(" L") + " L" + w + "," + h + ' Z"/><polyline class="spark__line" points="' + pts.join(" ") + '"/></svg>';
+  }
+  /** Зміна до попереднього періоду. inverse — коли зростання погане (повернення). */
+  function deltaChip(pct, prev, inverse) {
+    if (pct == null) return '<span class="delta delta--flat">' + esc(prev ? "—" : "раніше 0") + "</span>";
+    var good = pct === 0 ? null : (pct > 0) !== !!inverse;
+    var cls = good == null ? "delta--flat" : good ? "delta--up" : "delta--down";
+    var ic = pct > 0 ? "trend-up" : pct < 0 ? "trend-down" : "";
+    return '<span class="delta ' + cls + '">' + (ic ? icon(ic, "ico--xs") : "") + (pct > 0 ? "+" : "") + pct + " %</span>";
+  }
+  /** Картка показника: назва, значення, зміна, міні-графік; натиск відкриває розділ. */
+  function kcard(o) {
+    return '<button type="button" class="kc' + (o.cls ? " " + o.cls : "") + '" data-go="' + esc(o.go) + '" title="' + esc(o.hint || "") + '">' +
+      '<span class="kc__label">' + esc(o.label) + "</span>" +
+      '<b class="kc__value num">' + esc(o.value) + "</b>" +
+      '<span class="kc__foot">' + (o.foot != null ? o.foot : "") + "</span>" +
+      (o.spark ? '<span class="kc__spark">' + o.spark + "</span>" : "") + "</button>";
+  }
+  /** «було …» лише коли попередній період не нульовий (інакше вже сказано «раніше 0»). */
+  function wasNote(v, fmt) { return v ? '<span class="kc__prev">було ' + esc(fmt(v)) + "</span>" : ""; }
+  function bucketLabel(k, days) { return days === 1 ? k + ":00" : k.slice(8, 10) + "." + k.slice(5, 7); }
+  /** Графік продажів за період: площа виручки, точки з підказками, підписи осі X. */
+  function salesChart(series, days) {
+    if (!series.length) return '<p class="sub">Немає даних.</p>';
+    var W = 640, H = 190, T = 12, B = 22, n = series.length;
+    var max = Math.max.apply(null, series.map(function (x) { return x.revenue; }).concat([1]));
+    var colW = W / n;
+    var xy = series.map(function (x, i) { return [(i + .5) * colW, T + (H - T - B) * (1 - x.revenue / max)]; });
+    var line = xy.map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+    var area = "M" + xy[0][0].toFixed(1) + "," + (H - B) + " L" + line.split(" ").join(" L") + " L" + xy[n - 1][0].toFixed(1) + "," + (H - B) + " Z";
+    var every = Math.max(1, Math.ceil(n / 8));
+    var cols = series.map(function (x, i) {
+      var tip = bucketLabel(x.k, days) + ": " + uah(x.revenue) + " · " + x.orders + " замовл.";
+      return '<g class="ch__col"><title>' + esc(tip) + "</title>" +
+        '<rect x="' + (i * colW).toFixed(1) + '" y="0" width="' + colW.toFixed(1) + '" height="' + (H - B) + '"/>' +
+        '<circle cx="' + xy[i][0].toFixed(1) + '" cy="' + xy[i][1].toFixed(1) + '" r="' + (x.revenue ? 3 : 0) + '"/>' +
+        (i % every === 0 || i === n - 1 ? '<text x="' + xy[i][0].toFixed(1) + '" y="' + (H - 6) + '">' + esc(bucketLabel(x.k, days)) + "</text>" : "") + "</g>";
     }).join("");
+    return '<div class="ch"><span class="ch__max num">' + esc(uah(max)) + "</span>" +
+      '<svg class="ch__svg" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="Виручка за період">' +
+      '<line class="ch__base" x1="0" x2="' + W + '" y1="' + (H - B) + '" y2="' + (H - B) + '"/>' +
+      '<line class="ch__grid" x1="0" x2="' + W + '" y1="' + T + '" y2="' + T + '"/>' +
+      '<path class="ch__area" d="' + area + '"/><polyline class="ch__line" points="' + line + '"/>' + cols + "</svg></div>";
+  }
+  function greeting() {
+    var h = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Kyiv" }));
+    return h < 5 ? "Доброї ночі" : h < 12 ? "Доброго ранку" : h < 18 ? "Добрий день" : "Добрий вечір";
+  }
+  function renderOverview(d) {
+    var a = d.attention, P = ov.per, days = ov.period;
+    var cur = P.cur, prev = P.prev, dl = P.delta;
+    var rev = P.series.map(function (x) { return x.revenue; });
+    var cnt = P.series.map(function (x) { return x.orders; });
+    var avgs = P.series.map(function (x) { return x.orders ? x.revenue / x.orders : 0; });
+    var attnTotal = a.newOrders + a.confirmedNoTtn + a.atBranch + a.unreadDialogs + (a.receipts || 0) + (a.callbacks || 0);
+    var whoName = state.user && state.user.kind !== "owner" ? ", " + state.user.name : "";
+    var today = new Date().toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Kyiv" });
+    var prevNote = days === 1 ? "до вчора" : "до попер. " + days + " дн.";
+
     var srcTotal = d.bySource30d.reduce(function (s, x) { return s + x.orders; }, 0) || 1;
     var sources = d.bySource30d.map(function (x) {
       return '<div class="hbar"><span>' + (SOURCE_ICON[x.source] || "") + " " + esc(SOURCE[x.source] || x.source) + "</span>" +
@@ -1347,42 +1421,69 @@
     var dialogs = d.recentDialogs.map(function (c) {
       return cell({ title: who(c), sub: dt(c.lastMessageAt), value: '<span class="cell__count is-hot">' + c.unreadCount + "</span>", attrs: ' data-dialog="' + esc(c.id) + '"' });
     }).join("");
-    var o = d.outcomes30d;
+    var low = P.lowStock.map(function (p) {
+      var tone = p.free <= 0 ? "tag--bad" : "tag--warn";
+      return cell({ icon: "stock", tone: p.free <= 0 ? "red" : "orange", title: p.name,
+        sub: "склад " + p.stock + " · резерв " + p.reserved + (p.threshold != null ? " · поріг " + p.threshold : ""),
+        value: '<span class="tag ' + tone + '">' + (p.free <= 0 ? "немає" : "вільно " + p.free) + "</span>", attrs: ' data-go="products:stock"' });
+    }).join("");
 
     $("#ovBody").innerHTML =
-      group("Потрібна дія",
-        attnRow(a.newOrders, "Нові замовлення", "orders:NEW", "orders", "blue") +
-        attnRow(a.confirmedNoTtn, "Без ТТН", "orders:CONFIRMED", "truck", "indigo") +
-        attnRow(a.atBranch, "Чекають у відділенні", "orders:SHIPPED", "store", "orange", "is-warn") +
-        attnRow(a.unreadDialogs, "Непрочитані діалоги", "dialogs", "dialogs", "", "is-hot") +
-        attnRow(a.receipts || 0, "Чек отримано — перевірити", "orders::receipt", "receipt", "teal", "is-warn") +
-        attnRow(a.callbacks || 0, "Передзвонити", "orders:NEW:callback", "phone", "", "is-warn")) +
-      '<div class="toolbar"><div class="seg seg--fill" role="group" aria-label="Період" id="ovPeriod">' + OV_PERIOD.map(function (p) {
-        var on = ov.period === p[0];
-        return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-period="' + p[0] + '">' + esc(p[1]) + "</button>";
-      }).join("") + "</div></div>" +
-      '<div class="stats">' +
-        kpi(String(r.orders), "Замовлення", ov.period === "today" ? "7 днів: " + d.week.orders : "", ' data-go="orders:"') +
-        kpi(uah(r.sum), "Виручка", "без скасувань і повернень") +
-        kpi(uah(ov.period === "month" ? d.avgCheck30d : avg), "Середній чек", o.buyoutRate == null ? "" : "викуп " + o.buyoutRate + "%") +
-        adsTile(d, ov.period) +
+      '<div class="dh">' +
+        '<div class="dh__hi"><p class="dh__date">' + esc(today) + '</p><p class="dh__greet">' + esc(greeting() + whoName) + "</p></div>" +
+        '<form class="dh__search" id="ovSearch" role="search"><svg class="ico"><use href="#i-search"/></svg><input type="search" name="q" placeholder="Знайти замовлення: №, телефон, прізвище, ТТН" aria-label="Знайти замовлення"></form>' +
+        '<button type="button" class="dh__bell" data-scroll="ovAttn" title="Потрібна дія" aria-label="Потрібна дія"><svg class="ico"><use href="#i-bell"/></svg>' + (attnTotal ? '<i class="count">' + attnTotal + "</i>" : "") + "</button>" +
       "</div>" +
-      marketingRow(d.marketing) +
-      siteRow(d.site) +
+      '<div class="toolbar dh__period"><div class="seg" role="group" aria-label="Період" id="ovPeriod">' + OV_PERIOD.map(function (p) {
+        var on = days === p[0];
+        return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-period="' + p[0] + '">' + esc(p[1]) + "</button>";
+      }).join("") + '</div><span class="sub">Порівняння ' + esc(prevNote) + "</span></div>" +
+      '<div class="kgrid">' +
+        kcard({ label: "Виручка", value: uah(cur.revenue), go: "orders:", foot: deltaChip(dl.revenue, prev.revenue) + wasNote(prev.revenue, uah), spark: spark(rev),
+          hint: "Сума замовлень за період без скасованих, відмов і повернень. Це не гроші на рахунку: оплату видно в замовленні." }) +
+        kcard({ label: "Замовлення", value: num(cur.orders), go: "orders:", foot: deltaChip(dl.orders, prev.orders) + wasNote(prev.orders, num), spark: spark(cnt),
+          hint: "Кількість замовлень за період без скасованих, відмов і повернень." }) +
+        kcard({ label: "Середній чек", value: uah(cur.avgCheck), go: "orders:", foot: deltaChip(dl.avgCheck, prev.avgCheck) + wasNote(prev.avgCheck, uah), spark: spark(avgs),
+          hint: "Виручка ÷ кількість замовлень за період." }) +
+        kcard({ label: "Нові клієнти", value: num(cur.newCustomers), go: "customers", foot: deltaChip(dl.newCustomers, prev.newCustomers) + wasNote(prev.newCustomers, num),
+          hint: "Клієнти, чий перший контакт з магазином припав на період." }) +
+        kcard({ label: "Повернення й відмови", value: num(cur.returns), go: "orders:RETURNED", cls: cur.returns ? "kc--warn" : "",
+          foot: deltaChip(dl.returns, prev.returns, true) + '<span class="kc__prev">' + esc(uah(cur.returnsSum)) + "</span>",
+          hint: "Замовлення, закриті за період як «Відмова» або «Повернення»." }) +
+        kcard({ label: "Прибуток", value: "—", go: "products", cls: "kc--off",
+          foot: '<span class="kc__prev">Потрібна собівартість товарів</span>',
+          hint: "Прибуток не рахуємо без собівартості: у товарів її ще не вказано. Жодних вигаданих цифр." }) +
+      "</div>" +
+      '<div class="dgrid">' +
+        '<section class="box dgrid__wide"><div class="box__h"><h3>Продажі</h3><span class="sub">' + esc(days === 1 ? "сьогодні по годинах" : "за " + days + " дн. по днях") + "</span></div>" +
+          salesChart(P.series, days) + "</section>" +
+        '<div id="ovAttn">' + group("Потрібна дія",
+          attnRow(a.newOrders, "Нові замовлення", "orders:NEW", "orders", "blue") +
+          attnRow(a.confirmedNoTtn, "Без ТТН", "orders:CONFIRMED", "truck", "indigo") +
+          attnRow(a.atBranch, "Чекають у відділенні", "orders:SHIPPED", "store", "orange", "is-warn") +
+          attnRow(a.unreadDialogs, "Непрочитані діалоги", "dialogs", "dialogs", "", "is-hot") +
+          attnRow(a.receipts || 0, "Чек отримано — перевірити", "orders::receipt", "receipt", "teal", "is-warn") +
+          attnRow(a.callbacks || 0, "Передзвонити", "orders:NEW:callback", "phone", "", "is-warn")) + "</div>" +
+      "</div>" +
+      '<div class="grid-3">' +
+        group("Залишки", low || cell({ icon: "check", tone: "ok", title: "Усе в нормі", sub: "Немає товарів на межі", chev: false, tag: "div", cls: "cell--static" })) +
+        group("Останні замовлення", recent || '<div class="cell cell--static"><span class="sub">Поки порожньо.</span></div>') +
+        group("Топ товарів (30 дн.)", top || '<div class="cell cell--static"><span class="sub">Ще немає продажів.</span></div>') +
+      "</div>" +
       '<div class="grid-2">' +
-        '<section class="box"><h3>Замовлення за 14 днів</h3><div class="bars">' + bars + "</div>" +
-          '<p class="sub">Висота — сума замовлень за день (без скасувань і повернень), число — кількість.</p></section>' +
         '<section class="box"><h3>Звідки замовлення (30 дн.)</h3>' + sources +
           '<button class="btn btn--sm" data-go="marketing:sources" style="margin-top:8px">Джерела й кампанії →</button></section>' +
+        group("Непрочитані діалоги", dialogs || '<div class="cell cell--static"><span class="sub">Усі повідомлення прочитані 👌</span></div>') +
       "</div>" +
       '<div class="grid-2">' +
-        group("Останні замовлення", recent || '<div class="cell cell--static"><span class="sub">Поки порожньо.</span></div>') +
-        group("Непрочитані діалоги", dialogs || '<div class="cell cell--static"><span class="sub">Усі повідомлення прочитані 👌</span></div>') +
-        group("Топ товарів (30 дн.)", top || '<div class="cell cell--static"><span class="sub">Ще немає продажів.</span></div>') +
+        '<div class="stats">' + adsTile(d, days === 1 ? "today" : days === 7 ? "week" : "month") +
+          kpi(d.outcomes30d.buyoutRate == null ? "—" : d.outcomes30d.buyoutRate + "%", "Викуп (30 дн.)", d.outcomes30d.delivered + " отримано") + "</div>" +
         group("Товари", cell({ icon: "products", title: "У продажу", value: '<span class="cell__count">' + d.products.active + "</span>", attrs: ' data-go="products"' }) +
           cell({ icon: "stock", tone: "orange", title: "Немає в наявності", value: '<span class="cell__count">' + d.products.outOfStock + "</span>", attrs: ' data-go="products"' }) +
           cell({ icon: "close", tone: "grey", title: "Приховані", value: '<span class="cell__count">' + d.products.hidden + "</span>", attrs: ' data-go="products"' })) +
-      "</div>";
+      "</div>" +
+      marketingRow(d.marketing) +
+      siteRow(d.site);
   }
   function siteRow(x) {
     if (!x || !x.funnel) return "";
@@ -1410,9 +1511,24 @@
     }
     go(parts[0], parts[1]);
   }
+  $("#tab-overview").addEventListener("submit", function (e) {
+    if (e.target.id !== "ovSearch") return;
+    e.preventDefault();
+    var q = e.target.q.value.trim();
+    $("#search").value = q;
+    state.q = q; state.status = ""; state.source = ""; state.callback = false; state.receipt = false; state.page = 1;
+    showTab("orders");
+  });
   $("#tab-overview").addEventListener("click", function (e) {
     var p = e.target.closest("[data-period]");
-    if (p) { ov.period = p.dataset.period; if (ov.data) renderOverview(ov.data); return; }
+    if (p) {
+      ov.period = Number(p.dataset.period);
+      try { localStorage.setItem("stanley_crm_period", String(ov.period)); } catch (er) { /* private mode */ }
+      api("/dashboard/period?days=" + ov.period).then(function (r) { ov.per = r; if (ov.data) renderOverview(ov.data); }).catch(function (er) { toast(er.message, true); });
+      return;
+    }
+    var sc = e.target.closest("[data-scroll]");
+    if (sc) { var el = $("#" + sc.dataset.scroll); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     var g = e.target.closest("[data-go]");
     if (g) { goTo(g.dataset.go); return; }
     var o = e.target.closest("[data-order]");

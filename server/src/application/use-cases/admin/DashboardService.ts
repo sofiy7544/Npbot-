@@ -6,6 +6,8 @@
  * Дні рахуються за київським часом.
  */
 import type { PrismaClient } from "@prisma/client";
+import { avgCheck, bucketKeys, deltaPct, fillSeries, periodWindows, type DashPeriod } from "./dashboard-rules.js";
+import { available, isLow } from "../warehouse/stock-rules.js";
 
 const TZ = "Europe/Kyiv";
 /**
@@ -175,5 +177,69 @@ export class DashboardService {
       }))
       .sort((a, b) => b.orders - a.orders);
     return { days, rows, campaigns };
+  }
+
+  /**
+   * Редизайн, крок 3: показники за період із порівнянням (головна панель).
+   * Виручка = сума замовлень без скасованих / відмов / повернень (як і в overview); нові клієнти — перший контакт
+   * у вікні; повернення — відмови й повернення, закриті у вікні. Прибуток не рахуємо: у товарів немає собівартості.
+   */
+  async period(days: DashPeriod) {
+    const now = new Date();
+    const todayStart = await this.kyivDayStart();
+    const w = periodWindows(days, now, todayStart);
+    const win = async (from: Date, to: Date) => {
+      const [sale, customers, returns] = await Promise.all([
+        this.prisma.order.aggregate({
+          where: { createdAt: { gte: from, lt: to }, status: { notIn: [...NOT_SALE] } },
+          _count: { _all: true }, _sum: { total: true },
+        }),
+        this.prisma.customer.count({ where: { firstSeenAt: { gte: from, lt: to } } }),
+        this.prisma.order.aggregate({
+          where: { closedAt: { gte: from, lt: to }, status: { in: ["REFUSED", "RETURNED"] } },
+          _count: { _all: true }, _sum: { total: true },
+        }),
+      ]);
+      const orders = sale._count._all;
+      const revenue = sale._sum.total ?? 0;
+      return { orders, revenue, avgCheck: avgCheck(revenue, orders), newCustomers: customers, returns: returns._count._all, returnsSum: returns._sum.total ?? 0 };
+    };
+    const bucket = days === 1 ? "HH24" : "YYYY-MM-DD";
+    const [cur, prev, rows, products] = await Promise.all([
+      win(w.cur.from, w.cur.to),
+      win(w.prev.from, w.prev.to),
+      // createdAt — timestamp без поясу (UTC). Явне приведення: результат не залежить від TimeZone сесії Postgres.
+      this.prisma.$queryRawUnsafe<{ k: string; orders: number; revenue: number }[]>(
+        `SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE $1, '${bucket}') AS k,
+                count(*)::int AS orders, coalesce(sum(total), 0)::int AS revenue
+         FROM "Order"
+         WHERE "createdAt" >= ($2::timestamptz AT TIME ZONE 'UTC') AND status NOT IN ('CANCELLED', 'REFUSED', 'RETURNED')
+         GROUP BY 1 ORDER BY 1`,
+        TZ, days === 1 ? todayStart : new Date(todayStart.getTime() - (days - 1) * DAY),
+      ),
+      this.prisma.product.findMany({
+        where: { isActive: true, stockQty: { not: null } },
+        select: { id: true, sku: true, name: true, stockQty: true, reservedQty: true, lowStockThreshold: true },
+      }),
+    ]);
+    const series = fillSeries(bucketKeys(days, now, todayStart), rows, { orders: 0, revenue: 0 });
+    const lowStock = products
+      .map((p) => ({ id: p.id, sku: p.sku, name: p.name, stock: p.stockQty, reserved: p.reservedQty, free: available(p.stockQty, p.reservedQty) ?? 0, threshold: p.lowStockThreshold }))
+      .filter((p) => p.free <= 0 || isLow(p.stock, p.reserved, p.threshold))
+      .sort((a, b) => a.free - b.free)
+      .slice(0, 8);
+    const keys = ["orders", "revenue", "avgCheck", "newCustomers", "returns"] as const;
+    const delta = Object.fromEntries(keys.map((k) => [k, deltaPct(cur[k], prev[k])])) as Record<(typeof keys)[number], number | null>;
+    return {
+      days,
+      from: w.cur.from,
+      to: w.cur.to,
+      cur,
+      prev,
+      delta,
+      series,
+      lowStock,
+      profit: { available: false as const, reason: "no_cost_price" as const },
+    };
   }
 }

@@ -79,7 +79,7 @@ function staticChecks() {
 
   assert(/prefers-color-scheme: dark/.test(css) && /:root\[data-theme="dark"\]/.test(css), "темна тема: за системою (Авто) і вручну");
   assert(!/data-theme="stanley"|stanley/i.test(css.replace(/stansmay/gi, "")), "тема «Stanley» прибрана зі стилів");
-  assert(/--accent:\s*#1F7A4D/i.test(css), "один акцентний колір StanSmay #1F7A4D");
+  assert(/--primary:\s*#1B6B4A/i.test(css) && /--accent:\s*var\(--primary\)/.test(css), "один фірмовий колір StanSmay #1B6B4A (--accent = --primary)");
   assert(/prefers-reduced-motion: reduce/.test(css), "prefers-reduced-motion");
   assert(/:focus-visible/.test(css), "видимий фокус клавіатури");
   assert(/min-height: 44px/.test(css), "цілі дотику ≥ 44 px");
