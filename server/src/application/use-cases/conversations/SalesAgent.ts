@@ -14,6 +14,7 @@ import type { OrderService } from "../orders/OrderService.js";
 import type { ConversationService } from "./ConversationService.js";
 import type { Catalog, CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { codFee, orderTerms, shippingCost, shopRulesText } from "../../../domain/shop-rules.js";
+import { customerOrderNo } from "../../../domain/miniapp.js";
 import {
   ACCESSORY_UPSELL,
   BRAND_EMOJI,
@@ -600,7 +601,7 @@ export class SalesAgent {
     await this.d.conversations.setFunnel(ctx.conv.id, "ordered", this.now());
     const t = orderTerms({ ...order, prepayRequired: (order as { prepayRequired?: number }).prepayRequired ?? 0 });
     return [
-      created ? `Замовлення створено: ${order.number}.` : `Таке замовлення вже існує: ${order.number} (повторно не створено).`,
+      created ? `Замовлення створено. Номер для клієнта: ${customerOrderNo(order.number)} (службовий «${order.number}» клієнту не пиши).` : `Таке замовлення вже існує: ${customerOrderNo(order.number)} (повторно не створено).`,
       `До сплати: ${Number(order.total)} гривень (доставка — за тарифами НП, оплачує покупець).`,
       payment === "COD"
         ? `Накладений платіж: передоплата ${t.prepay} грн на рахунок ФОП, на пошті — ${t.cod} грн + комісія НП 20 грн + 2%. Далі виклич send_requisites з amount ${t.prepay}.`

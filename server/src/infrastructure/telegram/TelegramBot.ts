@@ -54,7 +54,7 @@ export class TelegramBot {
         const r = await this.rateLimiter.checkUser(ctx.from.id, cfg.RATE_LIMIT_PER_USER_PER_MIN);
         if (!r.allowed) {
           log.warn({ userId: ctx.from.id, retryAfterMs: r.retryAfterMs }, "tg.rate_limited");
-          await ctx.reply(`⏳ Занадто багато запитів. Спробуй через ${Math.ceil(r.retryAfterMs / 1000)}с.`).catch(() => {});
+          await ctx.reply(`⏳ Трохи зачекайте (${Math.ceil(r.retryAfterMs / 1000)} с) і напишіть ще раз, будь ласка 🙏`).catch(() => {});
           return;
         }
       } catch (e) {

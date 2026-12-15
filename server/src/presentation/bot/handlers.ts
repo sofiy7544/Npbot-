@@ -78,6 +78,22 @@ export type Handlers = {
   waitlist?: Pick<WaitlistService, "subscribe"> | null;
 };
 
+/** Привітання адміна магазину в особистому чаті. */
+export const ADMIN_WELCOME = [
+  "👋 <b>Ви — адміністратор StanSmay.</b>",
+  "",
+  "Сюди я надсилатиму лише вам:",
+  "• 🛒 нові замовлення;",
+  "• 💬 коли клієнту потрібен живий менеджер;",
+  "• 🧾 чеки оплати на перевірку;",
+  "• 📦 товари, що закінчуються;",
+  "• 📊 щоденний звіт о 21:00.",
+  "",
+  "Клієнтам я відповідаю сам: консультую й оформлюю замовлення. Усі діалоги — в CRM «Діалоги».",
+  "",
+  "🧪 Перевірити, як бачить бота клієнт — /client (повернутися — /admin)",
+].join("\n");
+
 const ADMIN_CLIENT_HINT = "\n\n🧪 Перевірити, як бот спілкується з клієнтами — /client (повернутися — /admin)";
 
 export function registerHandlers(bot: Bot, deps: Handlers): void {
@@ -107,6 +123,16 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     return chatId !== undefined && ((await deps.chats?.content().catch(() => [] as number[])) ?? []).includes(chatId);
   };
 
+  /**
+   * Службова команда від не-адміна. Клієнту в особистому чаті — звичайна підказка магазину (не «це для адмінів»:
+   * клієнт не має знати про службові функції). У групі — як було: «команда для адміністраторів».
+   */
+  const notForClient = async (ctx: Context) => {
+    const l = langOf(ctx);
+    if (ctx.chat?.type === "private") await ctx.reply(T.shopHint(l), { reply_markup: shopKeyboard(l, shopUrl(), site()) });
+    else await ctx.reply(T.noAccess(l));
+  };
+
   // ── Commands ──────────────────────────────────────────────
   bot.command("start", async (ctx) => {
     // Етап 10: /start wl_<артикул> — запис у лист очікування (лише особистий чат клієнта).
@@ -127,6 +153,11 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     }
     if (isShopper(ctx) || !isStaff(ctx)) {
       await sendWelcome(ctx);
+      return;
+    }
+    // Адмін в особистому чаті: що бот йому надсилатиме (не інструкція з ТТН — вона в /help).
+    if (ctx.chat?.type === "private" && isAdmin(ctx)) {
+      await ctx.reply(ADMIN_WELCOME, { parse_mode: "HTML" });
       return;
     }
     await ctx.reply(renderStart() + ADMIN_CLIENT_HINT, { parse_mode: "HTML" });
@@ -223,7 +254,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   bot.command("whoami", async (ctx) => {
     if (!isStaff(ctx)) {
-      await ctx.reply(T.noAccess(langOf(ctx)));
+      await notForClient(ctx);
       return;
     }
     await ctx.reply(`Chat ID: <code>${ctx.chat.id}</code>\nType: ${ctx.chat.type}`, { parse_mode: "HTML" });
@@ -231,7 +262,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   bot.command("stats", async (ctx) => {
     if (!isAdmin(ctx) || !deps.shop) {
-      await ctx.reply(T.noAccess(langOf(ctx)));
+      await notForClient(ctx);
       return;
     }
     const s = await deps.shop.queries.todayStats();
@@ -242,7 +273,8 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   bot.command("register", async (ctx) => {
     if (!deps.chats) return;
     if (!ctx.from || !deps.adminIds.includes(ctx.from.id)) {
-      await ctx.reply("Підключати групи може лише адміністратор магазину (ADMIN_TG_IDS). Або увімкніть групу в CRM → Налаштування.");
+      if (ctx.chat?.type === "private") await notForClient(ctx);
+      else await ctx.reply("Підключати групи може лише адміністратор магазину (ADMIN_TG_IDS). Або увімкніть групу в CRM → Налаштування.");
       return;
     }
     const chat = ctx.chat;
@@ -323,7 +355,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   bot.command("threads", async (ctx) => {
     if (!adminDm(ctx) || !links) {
-      await ctx.reply(T.noAccess(langOf(ctx)));
+      await notForClient(ctx);
       return;
     }
     const arg = ctx.match?.toString().trim() ?? "";
@@ -354,7 +386,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   // ── Етап 9: інвентаризація (лише адміни, лише особистий чат) ──
   bot.command("inventory", async (ctx) => {
     if (!adminDm(ctx) || !deps.inventory) {
-      await ctx.reply(T.noAccess(langOf(ctx)));
+      await notForClient(ctx);
       return;
     }
     const arg = ctx.match?.toString().trim().toLowerCase() ?? "";
@@ -368,7 +400,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
 
   bot.command("test", async (ctx) => {
     if (!isStaff(ctx)) {
-      await ctx.reply(T.noAccess(langOf(ctx)));
+      await notForClient(ctx);
       return;
     }
     const m = await ctx.reply("🔄 Перевіряю NP API…");
@@ -454,10 +486,17 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       return;
     }
 
+    // Особистий чат: розбір замовлення на ТТН — лише для адміна. Клієнт сюди не потрапляє ніколи
+    // (навіть якщо ІІ-продавця вимкнено) — інакше він побачив би службові відповіді про ТТН.
+    if (ctx.chat.type === "private" && !isStaff(ctx)) {
+      if (!deps.customerChat) await ctx.reply(T.shopHint(langOf(ctx)), { reply_markup: shopKeyboard(langOf(ctx), shopUrl(), site()) }).catch(() => {});
+      return;
+    }
+
     if (ctx.message.text.length < 10) {                    // ignore short msgs
       // Адмін у приватному чаті написав щось коротке («привіт») — підказуємо, а не мовчимо.
       if (ctx.chat.type === "private" && isAdmin(ctx)) {
-        await ctx.reply("Ви адміністратор: сюди я приймаю замовлення для ТТН (ПІБ, місто, відділення, телефон).\nЩоб поговорити зі мною як клієнт — /client").catch(() => {});
+        await ctx.reply("Ви адміністратор: сюди приходять сповіщення магазину. Щоб поговорити зі мною як клієнт — /client").catch(() => {});
       }
       return;
     }

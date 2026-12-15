@@ -174,12 +174,21 @@ function deliveryLine(o: ConfirmOrder, l: MiniLang): string {
   return `${head}: ${[o.cityName, where].filter(Boolean).join(", ")}`;
 }
 
+/**
+ * Номер замовлення для КЛІЄНТА: «№1013» замість службового «SB-1013» (його бачать лише менеджери в CRM).
+ * Пошук у CRM за «1013» знаходить те саме замовлення.
+ */
+export function customerOrderNo(number: string): string {
+  const digits = /(\d+)\s*$/.exec(String(number ?? ""))?.[1];
+  return digits ? `№${digits}` : String(number ?? "");
+}
+
 /** Підтвердження після замовлення в Mini App (без реквізитів — вони окремим повідомленням). */
 export function miniAppConfirmation(o: ConfirmOrder, l: MiniLang): string {
   const t = orderTerms(o);
   const lines: string[] = [];
   lines.push(
-    { uk: `Дякуємо! Замовлення ${o.number} прийнято 🤍`, ru: `Спасибо! Заказ ${o.number} принят 🤍`, en: `Thank you! Order ${o.number} is placed 🤍` }[l],
+    { uk: `Дякуємо! Ваше замовлення ${customerOrderNo(o.number)} прийнято 🤍`, ru: `Спасибо! Ваш заказ ${customerOrderNo(o.number)} принят 🤍`, en: `Thank you! Your order ${customerOrderNo(o.number)} is placed 🤍` }[l],
     "",
     ...o.items.map((it) => itemLine(it, l)),
     { uk: `Разом: ${uah(t.toPay, l)}`, ru: `Итого: ${uah(t.toPay, l)}`, en: `Total: ${uah(t.toPay, l)}` }[l],
@@ -227,24 +236,25 @@ export function statusKind(status: string): StatusKind | null {
 
 /** Повідомлення клієнту при зміні статусу. ttn — лише справжній номер (у тестовому режимі НП — null). */
 export function statusMessage(kind: StatusKind, number: string, ttn: string | null, l: MiniLang): string {
+  const no = customerOrderNo(number);
   if (kind === "confirmed") {
     return {
-      uk: `✅ Замовлення ${number} підтверджено. Відправимо з Одеси протягом 1–2 днів 🇺🇦📦`,
-      ru: `✅ Заказ ${number} подтверждён. Отправим из Одессы в течение 1–2 дней 🇺🇦📦`,
-      en: `✅ Order ${number} is confirmed. We will ship it from Odesa within 1–2 days 🇺🇦📦`,
+      uk: `✅ Ваше замовлення ${no} підтверджено. Відправимо з Одеси протягом 1–2 днів 🇺🇦📦`,
+      ru: `✅ Ваш заказ ${no} подтверждён. Отправим из Одессы в течение 1–2 дней 🇺🇦📦`,
+      en: `✅ Your order ${no} is confirmed. We will ship it from Odesa within 1–2 days 🇺🇦📦`,
     }[l];
   }
   if (kind === "shipped") {
-    const head = { uk: `📦 Замовлення ${number} відправлено Новою Поштою.`, ru: `📦 Заказ ${number} отправлен Новой Почтой.`, en: `📦 Order ${number} has been shipped with Nova Poshta.` }[l];
+    const head = { uk: `📦 Ваше замовлення ${no} відправлено Новою Поштою.`, ru: `📦 Ваш заказ ${no} отправлен Новой Почтой.`, en: `📦 Your order ${no} has been shipped with Nova Poshta.` }[l];
     if (!ttn) return head;
     return `${head}\n${{ uk: "ТТН", ru: "ТТН", en: "Tracking number" }[l]}: ${ttn}\n${
       { uk: "Відстежити можна в застосунку Нової Пошти за цим номером.", ru: "Отследить можно в приложении Новой Почты по этому номеру.", en: "You can track it in the Nova Poshta app with this number." }[l]
     }`;
   }
   return {
-    uk: `🤍 Замовлення ${number} отримано. Дякуємо, що обрали StanSmay! Якщо будуть питання — просто напишіть сюди.`,
-    ru: `🤍 Заказ ${number} получен. Спасибо, что выбрали StanSmay! Если будут вопросы — просто напишите сюда.`,
-    en: `🤍 Order ${number} has been delivered. Thank you for choosing StanSmay! Any questions — just write here.`,
+    uk: `🤍 Ваше замовлення ${no} отримано. Дякуємо, що обрали StanSmay! Якщо будуть питання — просто напишіть сюди.`,
+    ru: `🤍 Ваш заказ ${no} получен. Спасибо, что выбрали StanSmay! Если будут вопросы — просто напишите сюда.`,
+    en: `🤍 Your order ${no} has been delivered. Thank you for choosing StanSmay! Any questions — just write here.`,
   }[l];
 }
 

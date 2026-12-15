@@ -34,7 +34,7 @@ import { CustomerOrderUpdates } from "../src/application/use-cases/orders/Custom
 import { registerHandlers } from "../src/presentation/bot/handlers.js";
 import { syncBotCommands } from "../src/presentation/bot/shop-commands.js";
 import { signWebAppData, verifiedContactPhone, verifyWebAppData } from "../src/shared/telegram-webapp.js";
-import { groupCatalog, miniAppConfirmation, miniAppUrl, statusMessage } from "../src/domain/miniapp.js";
+import { customerOrderNo, groupCatalog, miniAppConfirmation, miniAppUrl, statusMessage } from "../src/domain/miniapp.js";
 import { thermoClaimIssue } from "../src/domain/product-specs.js";
 import { REQUISITES_BY_MANAGER } from "../src/domain/sales-playbook.js";
 import { isSellable } from "../src/domain/stock.js";
@@ -253,7 +253,7 @@ async function main() {
   assert(o1?.conversation?.channel === "TELEGRAM" && o1.conversation.externalThreadId === String(U1) && /Олена Коваль @olena_test/.test(o1.conversation.title ?? ""), "замовлення прив'язане до діалогу TELEGRAM цього користувача", o1?.conversation);
   assert(o1?.customer?.tgUserId === BigInt(U1), "номер підтвердив Telegram → клієнт прив'язаний до Telegram (для /order)", o1?.customer?.tgUserId);
   const dms = calls.filter((x) => x.method === "sendMessage" && x.payload.chat_id === U1).map((x) => String(x.payload.text));
-  assert(dms.length === 2 && dms[0]!.includes(`Замовлення ${o1!.number} прийнято`) && /передоплата 200 ₴ на рахунок ФОП/.test(dms[0]!), "бот написав клієнту підтвердження з товарами й умовами", dms);
+  assert(dms.length === 2 && dms[0]!.includes(`Ваше замовлення №${o1!.number.replace(/\D/g, "")} прийнято`) && !dms[0]!.includes(o1!.number) && /передоплата 200 ₴ на рахунок ФОП/.test(dms[0]!), "бот написав клієнту підтвердження з товарами й умовами", dms);
   assert(/ФОП Тестовий/.test(dms[1] ?? "") && /Сума до сплати: 200 гривень/.test(dms[1] ?? "") && /надішліть чек/.test(dms[1] ?? ""), "реквізити — з CRM, сума передоплати й прохання про чек", dms[1]);
   assert(calls.every((x) => !("chat_id" in x.payload) || Number(x.payload.chat_id) > 0), "лише особисті чати — жодної групи");
   assert(!!(await prisma.conversation.findFirst({ where: { channel: "TELEGRAM", externalThreadId: String(U1), requisitesSentAt: { not: null } } })), "діалог позначено «реквізити надіслано» (чек прив'яжеться до замовлення)");
@@ -273,7 +273,7 @@ async function main() {
   assert(r2.status === 201 && o2?.paymentType === "PREPAID" && o2.prepayRequired === 0, "повна оплата на ФОП — без передоплати");
   assert(o2?.customer?.tgUserId === null && o2.conversationId !== null, "номер не підтверджено Telegram → клієнт не прив'язаний, лише діалог", o2?.customer);
   const dms2 = calls.filter((x) => x.method === "sendMessage").map((x) => String(x.payload.text));
-  assert(/Спасибо! Заказ/.test(dms2[0] ?? "") && /Полная оплата/.test(dms2[0] ?? ""), "мова — з Telegram (ru)", dms2[0]);
+  assert(/Спасибо! Ваш заказ №\d+ принят/.test(dms2[0] ?? "") && /Полная оплата/.test(dms2[0] ?? ""), "мова — з Telegram (ru)", dms2[0]);
   assert(dms2[1] === REQUISITES_BY_MANAGER && adminDms.at(-1)!.includes("Реквізити ФОП у CRM не заповнені"), "реквізитів немає → «реквізити надішле менеджер» + адмінам підказка", { dm: dms2[1], admin: adminDms.at(-1) });
   const foreign = await call("POST", "/api/tg/miniapp/order", orderBody("TG-B2", PH(1), { initData: initData(u2), contact: contactProof(U1, PH(1)) }));
   const cust1 = await prisma.customer.findUnique({ where: { phone: PH(1) } });
@@ -396,6 +396,9 @@ async function main() {
   // Тексти (чисті функції)
   const conf = miniAppConfirmation({ number: "SB-1", paymentType: "COD", total: 4400, shippingCost: 0, prepaidAmount: 0, prepayRequired: 200, isPaid: false, cityName: "Київ", warehouseText: "Відділення №1", warehouseNumber: "1", courierAddress: null, deliveryType: "NP_BRANCH", items: [{ name: "Stanley Quencher 40oz", color: "Rose", qty: 2, unitPrice: 2200 }] }, "uk");
   assert(/Разом: 4 400 ₴/.test(conf) && /решту 4 200 ₴/.test(conf) && /~104 ₴/.test(conf) && /Відправка з Одеси 1–2 дні/.test(conf), "підтвердження: сума, наложка, комісія НП 20 + 2%, відправка", conf);
+  assert(customerOrderNo("SB-1013") === "№1013" && customerOrderNo("1013") === "№1013" && customerOrderNo("") === "", "клієнту — «№1013», не службовий «SB-1013»");
+  assert(!/SB-/.test(conf) && /Ваше замовлення №1 прийнято/.test(conf), "підтвердження без «SB-»", conf);
+  assert(["confirmed", "shipped", "delivered"].every((k) => !/SB-/.test(statusMessage(k as "confirmed", "SB-1013", "2045", "uk")) && statusMessage(k as "confirmed", "SB-1013", "2045", "uk").includes("№1013")), "статуси клієнту — «№1013»");
   assert(statusMessage("shipped", "SB-1", null, "en").indexOf("Tracking") === -1 && /Tracking number: 2045/.test(statusMessage("shipped", "SB-1", "2045", "en")), "статус «відправлено»: ТТН лише коли є");
 
   await browserChecks(http, miniApp);

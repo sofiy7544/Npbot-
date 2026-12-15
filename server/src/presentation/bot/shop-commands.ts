@@ -11,7 +11,7 @@
 import { InlineKeyboard, Keyboard, type Api, type Context } from "grammy";
 import type { ShopItem, ShopOrder } from "../../application/use-cases/bot/ShopBotQueries.js";
 import { errorText, isChatUnreachable } from "../../infrastructure/telegram/AdminReach.js";
-import { MENU_BUTTON } from "../../domain/miniapp.js";
+import { MENU_BUTTON, customerOrderNo } from "../../domain/miniapp.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("tg.commands");
@@ -210,7 +210,7 @@ export function renderOrders(orders: ShopOrder[], l: Lang): string {
   const lines = orders.map((o) => {
     const d = o.createdAt.toLocaleDateString(LOCALE[l], { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Kyiv" });
     const ttn = o.ttn ? `\n   ТТН <code>${esc(o.ttn)}</code>` : "";
-    return `• <b>${esc(o.number)}</b> · ${d} · ${STATUS[l][o.status] ?? o.status} · ${uah(o.total, l)}${ttn}`;
+    return `• <b>${esc(customerOrderNo(o.number))}</b> · ${d} · ${STATUS[l][o.status] ?? o.status} · ${uah(o.total, l)}${ttn}`;
   });
   return `${T.ordersTitle(l)}\n\n${lines.join("\n")}`;
 }
