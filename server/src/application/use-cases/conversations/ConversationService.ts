@@ -226,6 +226,16 @@ export class ConversationService {
     return (await this.prisma.order.findUnique({ where: { id: orderId }, select: { number: true } }))?.number ?? null;
   }
 
+  /** Активне (неоплачене, NEW|CONFIRMED) замовлення діалогу з деталями — щоб не створювати дубль. null — немає. */
+  async openOrderInfo(id: bigint): Promise<{ id: bigint; number: string; total: number; externalId: string | null } | null> {
+    const o = await this.prisma.order.findFirst({
+      where: { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, number: true, total: true, externalId: true },
+    });
+    return o ? { id: o.id, number: o.number, total: Number(o.total), externalId: o.externalId } : null;
+  }
+
   async markRequisitesSent(id: bigint): Promise<void> {
     await this.prisma.conversation.update({ where: { id }, data: { requisitesSentAt: new Date() } }).catch(() => {});
     await this.setFunnel(id, "requisites");

@@ -321,7 +321,7 @@ export const TOOLS = TOOL_SPECS.map(toAnthropicTool);
 
 // ─── Агент ───────────────────────────────────────────────────────────────────
 
-type ToolCtx = { conv: Conversation; orderNumbers: string[]; handedOff: boolean; quoted: boolean; requisitesSent: boolean };
+type ToolCtx = { conv: Conversation; orderNumbers: string[]; handedOff: boolean; quoted: boolean; requisitesSent: boolean; orderCreatedNow: boolean };
 
 export class SalesAgent {
   private readonly llm: LlmClient;
@@ -346,7 +346,7 @@ export class SalesAgent {
     // Остання репліка не від клієнта — відповідати нема на що (усе вже відповіли).
     if (messages.at(-1)?.role !== "user") return { kind: "skipped", reason: "nothing_new" };
     const lastIn = [...history].reverse().find((m) => m.direction === "IN");
-    const ctx: ToolCtx = { conv, orderNumbers: [], handedOff: false, quoted: false, requisitesSent: false };
+    const ctx: ToolCtx = { conv, orderNumbers: [], handedOff: false, quoted: false, requisitesSent: false, orderCreatedNow: false };
 
     // Етап 10: явні випадки «до менеджера» (опт, гравіювання, повернення, «платіж не пройшов»…) — без ІІ.
     const fresh = freshCustomerText(history);
@@ -543,6 +543,10 @@ export class SalesAgent {
       return `Реквізитів у налаштуваннях немає — менеджеру повідомлено. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}» і далі допомагай з іншими питаннями.`;
     }
     if (ctx.requisitesSent) return "Реквізити вже надіслано в цій відповіді — не повторюй.";
+    // Не спамити реквізитами між повідомленнями: якщо їх уже надсилали в цьому діалозі й зараз НЕ створено нове замовлення — не повторювати.
+    if (!ctx.orderCreatedNow && ctx.conv.requisitesSentAt) {
+      return "Реквізити ФОП уже надсилалися в цьому діалозі раніше — повторно НЕ надсилай. Якщо клієнт питає про оплату, нагадай коротко, що реквізити вже надіслані вище, і попроси надіслати чек після оплати.";
+    }
     const sum = amount && amount > 0 && amount <= 1_000_000 ? Math.round(amount) : null;
     // Еквайринг Mono: посилання на оплату з проставленою сумою (reference = id замовлення для вебхука).
     let payUrl: string | null = null;
@@ -578,10 +582,22 @@ export class SalesAgent {
       .update(JSON.stringify([items.map((i) => [i.sku, i.qty]), phone.replace(/\D/g, ""), nz(input.warehouse_number), nz(input.courier_address)]))
       .digest("hex")
       .slice(0, 16);
+    const externalId = `conv-${ctx.conv.id}-${fingerprint}`;
+
+    // Захист від дублів: у діалозі вже є активне (неоплачене) замовлення, а це — інше (клієнт щось змінив).
+    // НЕ створюємо друге — просимо ІІ передати менеджеру для редагування того самого замовлення.
+    const existingOpen = await this.d.conversations.openOrderInfo(ctx.conv.id).catch(() => null);
+    if (existingOpen && existingOpen.externalId !== externalId) {
+      return [
+        `У цьому діалозі вже є активне замовлення ${customerOrderNo(existingOpen.number)} на суму ${existingOpen.total} грн — друге замовлення НЕ створюй.`,
+        `Якщо клієнт хоче змінити товар, кількість, відділення чи оплату — виклич handoff_to_manager з коротким описом змін, менеджер відредагує це саме замовлення.`,
+        `Якщо клієнт лише підтверджує наявне замовлення — переходь до оплати (send_requisites), не створюючи нове.`,
+      ].join("\n");
+    }
 
     const r = await this.d.orders.create(
       {
-        externalId: `conv-${ctx.conv.id}-${fingerprint}`,
+        externalId,
         source: SOURCE_BY_CHANNEL[ctx.conv.channel],
         conversationId: ctx.conv.id,
         firstName: String(input.first_name ?? ""),
@@ -607,6 +623,7 @@ export class SalesAgent {
     if (!r.ok) throw new Error(r.error.message);
     const { order, created } = r.value;
     ctx.orderNumbers.push(order.number);
+    if (created) ctx.orderCreatedNow = true;
     if (order.customerId && !ctx.conv.customerId) await this.d.conversations.linkCustomer(ctx.conv.id, order.customerId);
     await this.d.conversations.setFunnel(ctx.conv.id, "ordered", this.now());
     const t = orderTerms({ ...order, prepayRequired: (order as { prepayRequired?: number }).prepayRequired ?? 0 });

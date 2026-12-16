@@ -295,6 +295,61 @@ async function apiError() {
   ok(c.aiEnabled && notified.alerts.slice(alertsBefore).some((a) => a.text.includes("не зміг відповісти")), "API error → manager alerted, AI stays on");
 }
 
+// ── 8. Захист від дублів замовлення та спаму реквізитів ──────
+async function duplicateAndRequisitesGuards() {
+  const REQ = "ФОП Тест, IBAN UA000000000000TEST";
+  const reqCount = (id: bigint) => prisma.message.count({ where: { conversationId: id, direction: "OUT", text: { contains: "IBAN UA000000000000TEST" } } });
+  const buildReq = (llm: LlmCreate) =>
+    new HandleIncomingMessageUseCase({
+      conversations,
+      notifier,
+      agent: new SalesAgent({ llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier, requisites: async () => REQ }),
+    });
+  const threadId = thread();
+  const base = {
+    first_name: "Марія", last_name: "Коваль", phone: "+380931112233",
+    city_name: "Київ", city_ref: "CITY-KYIV", delivery_type: "NP_BRANCH",
+    warehouse_ref: "WH-5", warehouse_text: "Відділення №5: вул. Федорова, 32",
+    courier_address: null, payment_type: "COD", items: [{ sku: "Q40-ROSE", qty: 1 }], comment: null,
+  };
+
+  // Хід 1: створення замовлення + реквізити
+  const t1 = scripted([
+    () => msg([toolUse("create_order", { ...base, warehouse_number: "5" })], "tool_use"),
+    () => msg([toolUse("send_requisites", { amount: 200 })], "tool_use"),
+    () => msg([text("Готово, чекаємо чек.")], "end_turn"),
+  ]);
+  const r1 = await buildReq(t1.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Оформлюю, відділення 5, наложка." });
+  if (r1.status === "ai") await r1.done;
+  const c = await conv(cid(r1));
+  ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "guard: first order created");
+  ok(!!(await conv(c.id)).requisitesSentAt, "guard: requisitesSentAt set after send_requisites");
+  ok((await reqCount(c.id)) === 1, "guard: requisites sent exactly once");
+
+  // Хід 2: інше замовлення (інше відділення) — другого замовлення НЕ створюємо
+  const t2 = scripted([
+    () => msg([toolUse("create_order", { ...base, warehouse_number: "7", warehouse_ref: "WH-7" })], "tool_use"),
+    () => msg([text("Передаю менеджеру для зміни.")], "end_turn"),
+  ]);
+  const r2 = await buildReq(t2.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Ой, краще на відділення 7." });
+  if (r2.status === "ai") await r2.done;
+  const res2 = toolResults(t2.calls[1]!).at(-1)!;
+  ok(res2.content.includes("вже є активне замовлення") && !res2.content.includes("Замовлення створено"), "guard: second order blocked (no duplicate)", res2.content.slice(0, 120));
+  ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "guard: still exactly one order after change request");
+
+  // Хід 3: повторне send_requisites — не спамимо
+  const before = await reqCount(c.id);
+  const t3 = scripted([
+    () => msg([toolUse("send_requisites", { amount: 200 })], "tool_use"),
+    () => msg([text("Реквізити вже надсилав вище.")], "end_turn"),
+  ]);
+  const r3 = await buildReq(t3.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "А куди платити?" });
+  if (r3.status === "ai") await r3.done;
+  const res3 = toolResults(t3.calls[1]!).at(-1)!;
+  ok(res3.content.includes("надсилалися в цьому діалозі раніше"), "guard: repeat send_requisites blocked", res3.content.slice(0, 120));
+  ok((await reqCount(c.id)) === before, "guard: no second requisites message sent");
+}
+
 try {
   await fullOrderFlow();
   await outOfStock();
@@ -303,6 +358,7 @@ try {
   await lock();
   await refusal();
   await apiError();
+  await duplicateAndRequisitesGuards();
 } catch (e) {
   failed++;
   console.log("❌ crashed:", e instanceof Error ? e.stack : e);
