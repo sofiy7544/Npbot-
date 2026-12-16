@@ -326,16 +326,31 @@ async function duplicateAndRequisitesGuards() {
   ok(!!(await conv(c.id)).requisitesSentAt, "guard: requisitesSentAt set after send_requisites");
   ok((await reqCount(c.id)) === 1, "guard: requisites sent exactly once");
 
-  // Хід 2: інше замовлення (інше відділення) — другого замовлення НЕ створюємо
+  // Хід 2: той самий товар, інше відділення — замовлення ОНОВЛЮЄТЬСЯ на місці, без дубля
   const t2 = scripted([
     () => msg([toolUse("create_order", { ...base, warehouse_number: "7", warehouse_ref: "WH-7" })], "tool_use"),
-    () => msg([text("Передаю менеджеру для зміни.")], "end_turn"),
+    () => msg([text("Оновив відділення на 7.")], "end_turn"),
   ]);
   const r2 = await buildReq(t2.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Ой, краще на відділення 7." });
   if (r2.status === "ai") await r2.done;
   const res2 = toolResults(t2.calls[1]!).at(-1)!;
-  ok(res2.content.includes("вже є активне замовлення") && !res2.content.includes("Замовлення створено"), "guard: second order blocked (no duplicate)", res2.content.slice(0, 120));
-  ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "guard: still exactly one order after change request");
+  ok(res2.content.includes("оновлено") && !res2.content.includes("Замовлення створено"), "revise: same items + new warehouse → order updated in place", res2.content.slice(0, 120));
+  ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "revise: still exactly one order after warehouse change");
+  const upd = await prisma.order.findFirstOrThrow({ where: { conversationId: c.id } });
+  ok(upd.warehouseNumber === "7", "revise: warehouse actually updated on the order", upd.warehouseNumber);
+
+  // Хід 2b: змінився товар (кількість) — автоматично НЕ оновлюємо, передаємо менеджеру
+  const t2b = scripted([
+    () => msg([toolUse("create_order", { ...base, warehouse_number: "7", warehouse_ref: "WH-7", items: [{ sku: "Q40-ROSE", qty: 2 }] })], "tool_use"),
+    () => msg([text("Передаю менеджеру — зміна товару.")], "end_turn"),
+  ]);
+  const r2b = await buildReq(t2b.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Давайте дві штуки." });
+  if (r2b.status === "ai") await r2b.done;
+  const res2b = toolResults(t2b.calls[1]!).at(-1)!;
+  ok(res2b.content.includes("Автоматично змінити не можна") && !res2b.content.includes("Замовлення створено"), "revise: item change → handoff, no duplicate", res2b.content.slice(0, 140));
+  ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "revise: still one order after item-change attempt");
+  const stillOne = await prisma.order.findFirstOrThrow({ where: { conversationId: c.id }, include: { items: true } });
+  ok(stillOne.items.length === 1 && stillOne.items[0]!.qty === 1, "revise: items untouched when change needs a manager", stillOne.items.map((i) => i.qty));
 
   // Хід 3: повторне send_requisites — не спамимо
   const before = await reqCount(c.id);

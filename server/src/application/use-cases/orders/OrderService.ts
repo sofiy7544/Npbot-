@@ -250,6 +250,74 @@ export class OrderService {
     }
   }
 
+  /**
+   * Оновлення активного замовлення на місці (бот: клієнт змінив відділення / доставку / оплату / контакти).
+   * Безпечно лише коли замовлення ще редаговане (NEW|CONFIRMED, не оплачене, без ТТН, не відправлене) І набір
+   * товарів НЕ змінюється (склад на льоту не чіпаємо). Інакше revised=false з reason — рішення за менеджером.
+   */
+  async revise(
+    orderId: bigint,
+    input: OrderInput,
+    actor: string,
+  ): Promise<Result<{ order: OrderWithItems; revised: boolean; reason?: "not_editable" | "items_changed" }>> {
+    const current = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true, shipments: { select: { ttn: true } } } });
+    if (!current) return err(new AppError("db.not_found", "Замовлення не знайдено", { orderId: String(orderId) }));
+
+    const editable =
+      (current.status === "NEW" || current.status === "CONFIRMED") && !current.isPaid && current.stockState !== "SHIPPED" && !current.shipments.some((s) => s.ttn);
+    if (!editable) return ok({ order: { ...current, shipments: undefined } as unknown as OrderWithItems, revised: false, reason: "not_editable" });
+
+    // Товар/кількість лишаємо менеджеру — зміна складу (резерв) на льоту небезпечна.
+    const multiset = (items: Array<{ sku: string | null; qty: number }>) =>
+      [...items.reduce((m, it) => m.set(it.sku ?? "", (m.get(it.sku ?? "") ?? 0) + it.qty), new Map<string, number>())].sort(([a], [b]) => a.localeCompare(b)).map(([s, q]) => `${s}:${q}`).join(",");
+    if (multiset(input.items) !== multiset(current.items)) return ok({ order: { ...current, shipments: undefined } as unknown as OrderWithItems, revised: false, reason: "items_changed" });
+
+    const phone = Phone.tryParse(input.phone);
+    const subtotal = current.items.reduce((s, it) => s + it.unitPrice * it.qty, 0); // ті самі товари — ціни не чіпаємо
+    const discount = Math.max(0, Math.round(current.discount ?? 0));
+    const shippingCost = Math.max(0, Math.round(input.shippingCost ?? 0));
+    const codFee = Math.max(0, Math.round(input.codFee ?? 0));
+    const total = Math.max(0, subtotal - discount + shippingCost + codFee);
+    const prepay = Math.max(0, Math.round(input.prepayRequired ?? prepayRequired(input.paymentType, total)));
+
+    const changes: string[] = [];
+    if (current.deliveryType !== input.deliveryType) changes.push(`доставка: ${current.deliveryType}→${input.deliveryType}`);
+    if ((current.warehouseNumber ?? "") !== (input.warehouseNumber ?? "")) changes.push(`відділення: ${current.warehouseNumber ?? "—"}→${input.warehouseNumber ?? "—"}`);
+    if (current.paymentType !== input.paymentType) changes.push(`оплата: ${current.paymentType}→${input.paymentType}`);
+    if ((current.courierAddress ?? "") !== (input.courierAddress ?? "")) changes.push("адреса кур'єра");
+    if (current.phone !== (phone?.value ?? input.phone.trim())) changes.push("телефон");
+    if (`${current.lastName} ${current.firstName}`.trim() !== `${input.lastName} ${input.firstName}`.trim()) changes.push("ПІБ");
+    if (current.total !== total) changes.push(`сума: ${current.total}→${total} грн`);
+
+    const order = await this.prisma.order.update({
+      where: { id: orderId },
+      data: {
+        externalId: input.externalId ?? current.externalId,
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        phone: phone?.value ?? input.phone.trim(),
+        deliveryType: input.deliveryType,
+        cityName: input.cityName.trim(),
+        cityRef: input.cityRef ?? null,
+        warehouseNumber: input.warehouseNumber ?? null,
+        warehouseRef: input.warehouseRef ?? null,
+        warehouseText: input.warehouseText ?? null,
+        courierAddress: input.courierAddress ?? null,
+        paymentType: input.paymentType,
+        shippingCost,
+        codFee,
+        total,
+        prepayRequired: prepay,
+        ...(input.comment != null ? { comment: input.comment } : {}),
+        events: { create: { type: "revised", actor, payload: { changes } } },
+      },
+      include: { items: true },
+    });
+    log.info({ orderId: order.id, number: order.number, changes }, "order.revised");
+    if (changes.length) void this.notifier.orderUpdate(order, `✏️ Замовлення ${order.number} змінено клієнтом: ${changes.join("; ")}.`).catch((e) => log.warn({ err: String(e) }, "order.revise_notify_failed"));
+    return ok({ order, revised: true });
+  }
+
   async list(opts: { status?: OrderStatus; source?: OrderSource; callback?: boolean; receipt?: boolean; q?: string; page?: number; pageSize?: number; assigneeId?: bigint | null }) {
     const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
     const page = Math.max(opts.page ?? 1, 1);

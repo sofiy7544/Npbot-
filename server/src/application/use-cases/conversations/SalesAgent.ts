@@ -583,43 +583,56 @@ export class SalesAgent {
       .digest("hex")
       .slice(0, 16);
     const externalId = `conv-${ctx.conv.id}-${fingerprint}`;
+    const orderInput = {
+      externalId,
+      source: SOURCE_BY_CHANNEL[ctx.conv.channel],
+      conversationId: ctx.conv.id,
+      firstName: String(input.first_name ?? ""),
+      lastName: String(input.last_name ?? ""),
+      phone,
+      deliveryType: delivery,
+      cityName: String(input.city_name ?? ""),
+      cityRef: nz(input.city_ref),
+      warehouseNumber: delivery === "NP_COURIER" ? null : nz(input.warehouse_number),
+      warehouseRef: delivery === "NP_COURIER" ? null : nz(input.warehouse_ref),
+      warehouseText: delivery === "NP_COURIER" ? null : nz(input.warehouse_text),
+      courierAddress: delivery === "NP_COURIER" ? nz(input.courier_address) : null,
+      paymentType: payment,
+      items,
+      shippingCost: shippingCost(delivery, goods),
+      codFee: codFee(payment),
+      comment: nz(input.comment),
+      lang: "uk",
+      raw: { via: "ai-agent", conversationId: String(ctx.conv.id) },
+    };
+    const actorTag = `ai:${ctx.conv.channel.toLowerCase()}`;
 
-    // Захист від дублів: у діалозі вже є активне (неоплачене) замовлення, а це — інше (клієнт щось змінив).
-    // НЕ створюємо друге — просимо ІІ передати менеджеру для редагування того самого замовлення.
+    // У діалозі вже є активне (неоплачене) замовлення, а це — інше (клієнт змінив деталі).
+    // Той самий товар → оновлюємо на місці (відділення / доставка / оплата / контакти); інакше — до менеджера.
     const existingOpen = await this.d.conversations.openOrderInfo(ctx.conv.id).catch(() => null);
     if (existingOpen && existingOpen.externalId !== externalId) {
+      const rev = await this.d.orders.revise(existingOpen.id, orderInput, actorTag).catch(() => null);
+      if (rev?.ok && rev.value.revised) {
+        const order = rev.value.order;
+        ctx.orderNumbers.push(order.number);
+        if (order.total !== existingOpen.total) ctx.orderCreatedNow = true; // сума змінилась — дозволяємо один раз надіслати оплату
+        await this.d.conversations.setFunnel(ctx.conv.id, "ordered", this.now());
+        const t = orderTerms({ ...order, prepayRequired: (order as { prepayRequired?: number }).prepayRequired ?? 0 });
+        return [
+          `Замовлення ${customerOrderNo(order.number)} оновлено (нове НЕ створюй).`,
+          `До сплати: ${Number(order.total)} гривень (доставка — за тарифами НП, оплачує покупець).`,
+          payment === "COD"
+            ? `Накладений платіж: передоплата ${t.prepay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.prepay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`
+            : `Повна оплата на рахунок ФОП: ${t.toPay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.toPay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`,
+        ].join("\n");
+      }
       return [
-        `У цьому діалозі вже є активне замовлення ${customerOrderNo(existingOpen.number)} на суму ${existingOpen.total} грн — друге замовлення НЕ створюй.`,
-        `Якщо клієнт хоче змінити товар, кількість, відділення чи оплату — виклич handoff_to_manager з коротким описом змін, менеджер відредагує це саме замовлення.`,
-        `Якщо клієнт лише підтверджує наявне замовлення — переходь до оплати (send_requisites), не створюючи нове.`,
+        `У цьому діалозі вже є активне замовлення ${customerOrderNo(existingOpen.number)} на суму ${existingOpen.total} грн — друге НЕ створюй.`,
+        `Автоматично змінити не можна (інший товар/кількість або замовлення вже готується до відправки). Виклич handoff_to_manager з коротким описом змін — менеджер відредагує його.`,
       ].join("\n");
     }
 
-    const r = await this.d.orders.create(
-      {
-        externalId,
-        source: SOURCE_BY_CHANNEL[ctx.conv.channel],
-        conversationId: ctx.conv.id,
-        firstName: String(input.first_name ?? ""),
-        lastName: String(input.last_name ?? ""),
-        phone,
-        deliveryType: delivery,
-        cityName: String(input.city_name ?? ""),
-        cityRef: nz(input.city_ref),
-        warehouseNumber: delivery === "NP_COURIER" ? null : nz(input.warehouse_number),
-        warehouseRef: delivery === "NP_COURIER" ? null : nz(input.warehouse_ref),
-        warehouseText: delivery === "NP_COURIER" ? null : nz(input.warehouse_text),
-        courierAddress: delivery === "NP_COURIER" ? nz(input.courier_address) : null,
-        paymentType: payment,
-        items,
-        shippingCost: shippingCost(delivery, goods),
-        codFee: codFee(payment),
-        comment: nz(input.comment),
-        lang: "uk",
-        raw: { via: "ai-agent", conversationId: String(ctx.conv.id) },
-      },
-      `ai:${ctx.conv.channel.toLowerCase()}`,
-    );
+    const r = await this.d.orders.create(orderInput, actorTag);
     if (!r.ok) throw new Error(r.error.message);
     const { order, created } = r.value;
     ctx.orderNumbers.push(order.number);
