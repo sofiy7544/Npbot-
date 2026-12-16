@@ -466,11 +466,20 @@ async function testMeta(d: IntegrationDeps, id: "facebook" | "instagram" | "ads"
   try {
     const graph = d.graph;
     if (id === "facebook") {
-      // Читаємо сторінку як "me" (токен — сторінковий): так не потрібен дозвіл pages_read_engagement,
-      // якого ми не запитуємо. Перевіряємо головне — токен дійсний і вебхук підписано.
-      const p = await graph.get<{ id: string; name: string }>("me", token, { fields: "id,name" });
-      const subs = await graph.get<{ data: unknown[] }>(`${p.id}/subscribed_apps`, token).catch(() => ({ data: [] }));
-      return { ok: true, message: `Сторінка «${p.name}» доступна${subs.data.length ? ", вебхук підписано" : " — але вебхук НЕ підписано (натисніть «Перепідключити»)"}` };
+      // Перевіряємо підписку вебхука через /{page}/subscribed_apps — для цього досить pages_manage_metadata
+      // (її ми запитуємо). Читати назву сторінки токеном сторінки нового типу не можна без pages_read_engagement,
+      // тож не читаємо назву: сам успішний виклик підтверджує, що токен дійсний.
+      const pageId = d.runtime.get("META_PAGE_ID");
+      if (!pageId) return { ok: false, message: "Сторінку не підключено" };
+      const appId = d.runtime.get("META_APP_ID");
+      const subs = await graph.get<{ data: { id?: string }[] }>(`${pageId}/subscribed_apps`, token);
+      const subscribed = subs.data.length > 0 && (!appId || subs.data.some((a) => a.id === appId));
+      return {
+        ok: subscribed,
+        message: subscribed
+          ? "Сторінка підключена, вебхук підписано"
+          : "Сторінка підключена, але вебхук НЕ підписано — натисніть «Перепідключити»",
+      };
     }
     if (id === "instagram") {
       let ig = d.runtime.get("META_IG_USER_ID");
