@@ -2591,6 +2591,7 @@
     syncPrefSegs();
   }
   $("#tab-settings").addEventListener("click", function (e) {
+    if (e.target.closest("#monoTestBtn")) { e.preventDefault(); monoTest(); return; }
     var o = e.target.closest("[data-set-open]");
     if (o) { setv.section = o.dataset.setOpen; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
     if (e.target.closest("[data-set-back]")) { setv.section = ""; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
@@ -2618,6 +2619,16 @@
       $("#monoState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати токен (змінився ключ шифрування) — введіть його знову."
         : d.set ? "✓ Підключено, змінено " + dt(d.updatedAt) + ". Бот надсилає посилання на оплату з сумою." : "Не підключено — бот надсилає лише реквізити ФОП.";
     }).catch(function () {});
+  }
+  function monoTest() {
+    var el = $("#monoTest"), btn = $("#monoTestBtn");
+    if (el) el.textContent = "Перевіряю…";
+    if (btn) btn.disabled = true;
+    api("/settings/mono-acquiring/test", { method: "POST" }).then(function (d) {
+      if (!el) return;
+      if (d.ok && d.pageUrl) el.innerHTML = "✓ Працює. Тестове посилання: <a href=\"" + esc(d.pageUrl) + "\" target=\"_blank\" rel=\"noopener\">" + esc(d.pageUrl) + "</a> (пробний рахунок на 1 грн — оплачувати не обов'язково).";
+      else el.textContent = "✗ " + (d.error || "не вдалося створити рахунок");
+    }).catch(function (e) { if (el) el.textContent = "✗ " + e.message; }).then(function () { if (btn) btn.disabled = false; });
   }
   function renderSettings(s, tg, staff) {
     var st = s.settings;
@@ -2679,7 +2690,9 @@
           '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. Реквізити вище лишаться запасним способом. Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
           '<input class="inp" name="token" id="monoToken" type="password" autocomplete="off" maxlength="200" placeholder="Токен еквайрингу Monobank">' +
           '<p class="sub" id="monoState"></p>' +
-          '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button></div></form></section>' +
+          '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button> ' +
+          '<button class="btn btn--sm" type="button" id="monoTestBtn">Перевірити</button></div>' +
+          '<p class="sub" id="monoTest"></p></form></section>' +
 
       '<section data-set-sec="groups" hidden id="tgGroups"><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +

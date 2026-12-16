@@ -78,6 +78,8 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
       await mono.setToken(b.data.token, actor(req));
       return { ok: true, ...(await mono.describe()) };
     });
+    // Перевірка підключення: пробний інвойс на 1 грн → посилання або текст помилки.
+    crm.post("/settings/mono-acquiring/test", async () => mono.test());
   }
 
   // ── Клієнти ───────────────────────────────────────────────

@@ -118,6 +118,35 @@ export class MonoAcquiringService {
     }
   }
 
+  /** Перевірка підключення: створює пробний інвойс на 1 грн і повертає посилання або текст помилки. */
+  async test(): Promise<{ ok: boolean; pageUrl?: string; error?: string }> {
+    const token = (await this.token()).trim();
+    if (!token) return { ok: false, error: "Токен не задано" };
+    const body = {
+      amount: 100,
+      ccy: MONO_CCY_UAH,
+      paymentType: "debit",
+      merchantPaymInfo: { reference: "test", destination: "Тест підключення StanSmay" },
+      validity: 3600,
+    };
+    try {
+      const res = await this.http(`${this.base}/invoice/create`, {
+        method: "POST",
+        headers: { "X-Token": token, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const txt = (await res.text().catch(() => "")).slice(0, 300);
+        return { ok: false, error: `Mono ${res.status}: ${txt || "помилка"}` };
+      }
+      const j = (await res.json()) as Partial<MonoInvoice>;
+      if (!j.pageUrl) return { ok: false, error: "Mono не повернув посилання на оплату" };
+      return { ok: true, pageUrl: j.pageUrl };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+
   async getStatus(invoiceId: string): Promise<MonoWebhook | null> {
     const token = (await this.token()).trim();
     if (!token) return null;
