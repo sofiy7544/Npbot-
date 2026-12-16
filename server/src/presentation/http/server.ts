@@ -41,6 +41,7 @@ import type { SyncOrderStatusesUseCase } from "../../application/use-cases/order
 import { isCallbackOrder, OrderBodySchema, siteOrderToInput } from "./site-order.js";
 import { registerCrmRoutes } from "./crm-routes.js";
 import { registerMetaWebhook } from "./meta-routes.js";
+import { registerMonoWebhook, type MonoWebhookDeps } from "./mono-routes.js";
 import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import type { ProductService } from "../../application/use-cases/admin/ProductService.js";
@@ -110,6 +111,8 @@ export type HttpDeps = {
   stage10?: Stage10DepsHttp;
   /** Етап 12: магазин усередині Telegram (Mini App /tg/). */
   miniapp?: MiniAppDepsHttp;
+  /** Еквайринг Mono: вебхук статусу оплати. */
+  mono?: MonoWebhookDeps;
 };
 
 /** server/public — works from src/ (tsx) and dist/ (node) alike. */
@@ -301,6 +304,9 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   // ── Meta (Facebook Messenger + Instagram Direct) ──────────
   await registerMetaWebhook(app, { cfg, incoming: deps.incoming });
+
+  // ── Еквайринг Mono (plata by mono) ────────────────────────
+  if (deps.mono) await registerMonoWebhook(app, deps.mono);
 
   const sendCrmFile = async (name: string, type: string, reply: import("fastify").FastifyReply) => {
     const body = await readFile(join(PUBLIC_DIR, "crm", name));

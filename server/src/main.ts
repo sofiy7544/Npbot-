@@ -108,11 +108,14 @@ async function main() {
         stage10: {
           prisma: container.prisma,
           requisites: container.requisites,
+          monoAcquiring: container.monoAcquiring,
           clients: container.clients,
           media: container.mediaLibrary,
           waitlist: container.waitlist,
           conversations: container.conversationService,
         },
+        // Еквайринг Mono: вебхук статусу оплати.
+        mono: container.monoWebhook,
         // Етап 12: магазин усередині Telegram (Mini App /tg/).
         miniapp: {
           service: container.miniApp,

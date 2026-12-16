@@ -27,6 +27,7 @@ import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { BULK_MAX, bulkSummary } from "../../domain/bulk-rules.js";
 import type { RequisitesService } from "../../application/use-cases/admin/RequisitesService.js";
+import type { MonoAcquiringService } from "../../application/use-cases/payments/MonoAcquiringService.js";
 import { CLIENT_SORTS, ClientError, ClientService } from "../../application/use-cases/clients/ClientService.js";
 import { MEDIA_MAX_BYTES, MediaError, type MediaLibrary } from "../../application/use-cases/media/MediaLibrary.js";
 import { WaitlistError, type WaitlistService } from "../../application/use-cases/waitlist/WaitlistService.js";
@@ -35,6 +36,7 @@ import type { ConversationService } from "../../application/use-cases/conversati
 export type Stage10DepsHttp = {
   prisma: PrismaClient;
   requisites: RequisitesService;
+  monoAcquiring?: MonoAcquiringService;
   clients: ClientService;
   media: MediaLibrary;
   waitlist: WaitlistService;
@@ -65,6 +67,18 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
     await d.requisites.set(b.data.text, actor(req));
     return { ok: true, ...(await d.requisites.describe()) };
   });
+
+  // ── Еквайринг Mono (plata by mono) — токен; сам токен назад не віддаємо ──
+  if (d.monoAcquiring) {
+    const mono = d.monoAcquiring;
+    crm.get("/settings/mono-acquiring", async () => ({ ok: true, ...(await mono.describe()) }));
+    crm.put("/settings/mono-acquiring", async (req, reply) => {
+      const b = z.object({ token: z.string().max(200) }).strict().safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ ok: false, error: "token: до 200 символів" });
+      await mono.setToken(b.data.token, actor(req));
+      return { ok: true, ...(await mono.describe()) };
+    });
+  }
 
   // ── Клієнти ───────────────────────────────────────────────
   crm.get("/clients", async (req, reply) => {

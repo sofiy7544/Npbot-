@@ -88,6 +88,7 @@ import { memoryPrompt } from "./application/use-cases/threads/memory.js";
 import { TelegramAdminNotifier } from "./infrastructure/telegram/TelegramAdminNotifier.js";
 import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
 import { RequisitesService } from "./application/use-cases/admin/RequisitesService.js";
+import { MonoAcquiringService } from "./application/use-cases/payments/MonoAcquiringService.js";
 import { WaitlistService } from "./application/use-cases/waitlist/WaitlistService.js";
 import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
@@ -260,6 +261,10 @@ export async function buildContainer() {
   const settings = new SettingsService(prisma);
   // Етап 10: «Реквізити ФОП» — лише з CRM (шифруються SecretBox), ніколи з коду чи промпту.
   const requisites = new RequisitesService(prisma, secretBox);
+  const monoAcquiring = new MonoAcquiringService(prisma, secretBox, {
+    webhookUrl: () => (config.PUBLIC_URL ? `${config.PUBLIC_URL.replace(/\/$/, "")}/webhooks/mono-acquiring` : ""),
+    redirectUrl: () => config.SITE_URL,
+  });
   const mediaLibrary = new MediaLibrary({ prisma, signKey: config.ADMIN_API_TOKEN || secretBox.keyId });
   const clients = new ClientService(prisma);
   staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
@@ -419,6 +424,7 @@ export async function buildContainer() {
     instructions: () => settings.get("ai.instructions"),
     // Етап 10
     requisites: () => requisites.get(),
+    paymentLink: async (o) => (await monoAcquiring.createInvoice(o))?.pageUrl ?? null,
     admins: adminNotifier,
     waitlist: { subscribe: (v) => waitlist.subscribeConversation(v) },
     photos: (skus) => productPhotos(skus),
@@ -730,6 +736,21 @@ export async function buildContainer() {
     publicUrl: () => config.PUBLIC_URL,
   });
 
+  // Еквайринг Mono: вебхук статусу оплати → «оплату отримано» + сповіщення менеджерам / у групу «Чеки».
+  const escTg = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const monoWebhook = {
+    mono: monoAcquiring,
+    orders: orderService,
+    onPaid: async (p: { orderId: bigint; invoiceId: string; amountUah: number }) => {
+      const o = await prisma.order.findUnique({ where: { id: p.orderId }, select: { number: true, firstName: true, lastName: true } }).catch(() => null);
+      const who = o ? `${o.lastName} ${o.firstName}`.trim() : "";
+      await adminNotifier
+        .send(`✅ <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. Перевірте й підтвердьте відправку.`)
+        .catch(() => undefined);
+      await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
+    },
+  };
+
   return {
     config,
     prisma,
@@ -803,6 +824,8 @@ export async function buildContainer() {
     socialBrowser,
     // етап 10
     requisites,
+    monoAcquiring,
+    monoWebhook,
     waitlist,
     mediaLibrary,
     clients,

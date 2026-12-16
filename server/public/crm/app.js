@@ -2602,6 +2602,7 @@
     return Promise.all([api("/settings"), api("/telegram-chats"), api("/staff")]).then(function (r) {
       renderSettings(r[0], r[1], r[2]);
       loadRequisites();
+      loadMono();
     }).catch(function (e) { toast(e.message, true); });
   }
   function loadRequisites() {
@@ -2609,6 +2610,13 @@
       if ($("#reqText")) $("#reqText").value = d.text || "";
       if ($("#reqState")) $("#reqState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати збережені реквізити (змінився ключ шифрування) — введіть їх знову."
         : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано — бот не надсилатиме реквізити сам.";
+    }).catch(function () {});
+  }
+  function loadMono() {
+    return api("/settings/mono-acquiring").then(function (d) {
+      if (!$("#monoState")) return;
+      $("#monoState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати токен (змінився ключ шифрування) — введіть його знову."
+        : d.set ? "✓ Підключено, змінено " + dt(d.updatedAt) + ". Бот надсилає посилання на оплату з сумою." : "Не підключено — бот надсилає лише реквізити ФОП.";
     }).catch(function () {});
   }
   function renderSettings(s, tg, staff) {
@@ -2664,7 +2672,14 @@
         '<p class="sub">Бот надсилає цей текст клієнту після суми «До сплати» (передоплата 200 грн або повна оплата). Порожньо — бот напише, що реквізити надішле менеджер, і передасть діалог Вам. Текст зберігається зашифровано й не потрапляє в код чи промпт ІІ.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
-        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form></section>' +
+        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
+        // Еквайринг Mono: швидка оплата в один дотик (Apple Pay / картка) на ФОП.
+        '<form class="box" id="monoForm" style="margin-top:12px">' +
+          '<h3 style="margin:0 0 6px">Швидка оплата (еквайринг Mono)</h3>' +
+          '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. Реквізити вище лишаться запасним способом. Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
+          '<input class="inp" name="token" id="monoToken" type="password" autocomplete="off" maxlength="200" placeholder="Токен еквайрингу Monobank">' +
+          '<p class="sub" id="monoState"></p>' +
+          '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button></div></form></section>' +
 
       '<section data-set-sec="groups" hidden id="tgGroups"><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +
@@ -2707,6 +2722,9 @@
     } else if (e.target.id === "reqForm") {
       req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })
         .then(function (d) { toast(d.set ? "Реквізити збережено" : "Реквізити видалено — бот передаватиме оплату менеджеру"); loadRequisites(); });
+    } else if (e.target.id === "monoForm") {
+      req = api("/settings/mono-acquiring", { method: "PUT", body: { token: String(f.get("token") || "").trim() } })
+        .then(function (d) { toast(d.set ? "Токен Mono збережено — швидка оплата увімкнена" : "Токен Mono видалено"); if ($("#monoToken")) $("#monoToken").value = ""; loadMono(); });
     } else if (e.target.id === "chatForm") {
       req = api("/telegram-chats", { method: "POST", body: { chatId: String(f.get("chatId") || "").trim(), title: String(f.get("title") || "").trim() || undefined } })
         .then(function () { toast("Групу додано"); });

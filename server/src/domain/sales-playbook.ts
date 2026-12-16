@@ -48,8 +48,16 @@ export const RECEIPT_REQUEST =
   "Після здійснення платежу, будь ласка, надішліть чек - це допоможе швидше підтвердити оплату та підготувати відправку🫶🏼";
 
 /** Повідомлення з реквізитами: текст ВЛАСНИКА з CRM без змін + прохання про чек. */
-export function requisitesMessage(requisites: string, amount?: number | null): string {
-  const head = amount && amount > 0 ? `Сума до сплати: ${Math.round(amount)} гривень\n\n` : "";
+export function requisitesMessage(requisites: string, amount?: number | null, payUrl?: string | null): string {
+  const sum = amount && amount > 0 ? Math.round(amount) : null;
+  // Еквайринг Mono: оплата в один дотик (Apple Pay / Google Pay / картка), реквізити ФОП — як запасний спосіб.
+  if (payUrl) {
+    const head = sum
+      ? `Оплатити ${sum} грн одним дотиком 👇\n${payUrl}\nApple Pay · Google Pay · картка\n\nАбо переказом на рахунок ФОП:\n`
+      : `Оплатити карткою онлайн 👇\n${payUrl}\nApple Pay · Google Pay · картка\n\nАбо переказом на рахунок ФОП:\n`;
+    return `${head}${requisites.trim()}\n\n${RECEIPT_REQUEST}`;
+  }
+  const head = sum ? `Сума до сплати: ${sum} гривень\n\n` : "";
   return `${head}${requisites.trim()}\n\n${RECEIPT_REQUEST}`;
 }
 

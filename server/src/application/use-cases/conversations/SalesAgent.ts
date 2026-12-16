@@ -56,6 +56,8 @@ export type AgentDeps = {
   instructions?: () => Promise<string>;
   /** Етап 10: «Реквізити ФОП» з налаштувань CRM (зашифровані). "" — не задано → менеджер. */
   requisites?: () => Promise<string>;
+  /** Еквайринг Mono: посилання на оплату з проставленою сумою (Apple Pay/картка). null — не налаштовано. */
+  paymentLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
   /** Етап 10: адміни в особистих Telegram (ADMIN_TG_IDS) — «потрібен менеджер». */
   admins?: { send(text: string): Promise<number> } | null;
   /** Етап 10: «Повідомити, коли з'явиться». */
@@ -542,8 +544,16 @@ export class SalesAgent {
     }
     if (ctx.requisitesSent) return "Реквізити вже надіслано в цій відповіді — не повторюй.";
     const sum = amount && amount > 0 && amount <= 1_000_000 ? Math.round(amount) : null;
+    // Еквайринг Mono: посилання на оплату з проставленою сумою (reference = id замовлення для вебхука).
+    let payUrl: string | null = null;
+    if (sum && this.d.paymentLink) {
+      const orderId = await this.d.conversations.openOrderId(ctx.conv.id).catch(() => null);
+      payUrl = await this.d
+        .paymentLink({ amountUah: sum, reference: orderId ? String(orderId) : `conv-${ctx.conv.id}`, destination: "Оплата замовлення StanSmay" })
+        .catch(() => null);
+    }
     const latest = (await this.d.conversations.getConversation(ctx.conv.id)) ?? ctx.conv;
-    const r = await this.d.conversations.sendToCustomer(latest, "ai", requisitesMessage(req, sum), { requisites: true });
+    const r = await this.d.conversations.sendToCustomer(latest, "ai", requisitesMessage(req, sum, payUrl), { requisites: true });
     if (!r.ok) throw new Error(`Не вдалося надіслати реквізити: ${r.error.message}`);
     ctx.requisitesSent = true;
     await this.d.conversations.markRequisitesSent(ctx.conv.id);
