@@ -14,17 +14,16 @@ import type { Redis } from "ioredis";
 import type { MetaGraphClient } from "../../../infrastructure/meta/MetaGraphClient.js";
 import type { IntegrationKey, RuntimeConfig } from "../../../infrastructure/config/RuntimeConfig.js";
 
+// Лише дозволи, доступні застосунку зараз (вхідні повідомлення Messenger + Instagram Direct).
+// Дозволи для публікації постів і реклами (pages_manage_posts, pages_read_engagement,
+// instagram_content_publish, ads_read, ads_management) Meta відхиляє як Invalid Scopes, доки
+// відповідні сценарії/перевірку не налаштовано в застосунку — тоді їх можна повернути сюди.
 export const META_SCOPES = [
   "pages_show_list",
   "pages_messaging",
   "pages_manage_metadata",
-  "pages_manage_posts",
-  "pages_read_engagement",
   "instagram_basic",
   "instagram_manage_messages",
-  "instagram_content_publish",
-  "ads_read",
-  "ads_management",
   "business_management",
 ] as const;
 
