@@ -24,6 +24,8 @@ export type MiniAppDeps = {
   conversations: Pick<ConversationService, "ensure" | "sendToCustomer" | "markRequisitesSent" | "linkCustomer" | "getConversation">;
   /** Текст реквізитів ФОП із CRM або "" (не задано). */
   requisites: () => Promise<string>;
+  /** Еквайринг Mono: посилання на оплату з проставленою сумою (Apple Pay/картка). null — не налаштовано. */
+  paymentLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
   /** Адміни в особистих (HTML). Ніколи не групи. */
   admins: () => { send(text: string): Promise<number> } | null;
   catalog: () => readonly CatalogItem[];
@@ -80,7 +82,11 @@ export class MiniAppService {
 
       const req = await this.d.requisites().catch(() => "");
       if (req) {
-        const r = await this.d.conversations.sendToCustomer(latest, "bot", requisitesMessage(req, amountDueNow(order)), { requisites: true, orderId: String(order.id) });
+        const due = amountDueNow(order);
+        const payUrl = this.d.paymentLink
+          ? await this.d.paymentLink({ amountUah: due, reference: String(order.id), destination: `Оплата замовлення ${order.number}` }).catch(() => null)
+          : null;
+        const r = await this.d.conversations.sendToCustomer(latest, "bot", requisitesMessage(req, due, payUrl), { requisites: true, orderId: String(order.id) });
         if (r.ok) {
           await this.d.conversations.markRequisitesSent(conv.id);
           res.requisites = "sent";

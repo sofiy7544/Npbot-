@@ -975,6 +975,7 @@ function placeOrder() {
     order.number = res && res.number ? res.number : null;
     // Етап 13: склад замовлення для сторінки «Замовлення прийнято» (на сервер не надсилається).
     const shown = Object.assign({}, order, {
+      payUrl: res && res.payUrl ? res.payUrl : null,
       lines: Cart.items.map(i => { const p = byId(i.id); return { name: p ? p.short : i.id, color: colorLabel(i.color), qty: i.qty, sum: Cart.linePrice(i) * i.qty }; }),
     });
     try { localStorage.setItem("dua_last_order", JSON.stringify(shown)); } catch (e) {}
@@ -1022,6 +1023,9 @@ function viewConfirmation() {
   return '<div class="wrap"><section class="conf"><div class="conf__ok">' + ICON.check + "</div>" +
     "<h1>Дякуємо, " + esc(sh.firstName || "") + "!</h1>" +
     "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + ", решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
+    (o.payUrl ? '<div class="box" style="text-align:center">' +
+      '<a class="btn btn--primary" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" style="display:block;font-size:1.05rem">Оплатити карткою онлайн' + (o.payment === "cod" ? " — передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "") + "</a>" +
+      '<p class="note" style="margin:10px 0 0">Apple Pay · Google Pay · картка. Миттєво, на ФОП. Або переказом за реквізитами нижче.</p></div>' : "") +
     (o.lines && o.lines.length ? '<div class="box"><h2 style="font-size:1.1rem">Ваше замовлення</h2><ul class="minis" style="margin:0">' +
       o.lines.map(l => "<li><span><b>" + esc(l.name) + "</b><br>" + esc(l.color || "") + " × " + l.qty + "</span><b>" + fmt(l.sum) + "</b></li>").join("") + "</ul></div>" : "") +
     '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +

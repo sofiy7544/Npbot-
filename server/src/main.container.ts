@@ -265,6 +265,9 @@ export async function buildContainer() {
     webhookUrl: () => (config.PUBLIC_URL ? `${config.PUBLIC_URL.replace(/\/$/, "")}/webhooks/mono-acquiring` : ""),
     redirectUrl: () => config.SITE_URL,
   });
+  // Посилання на оплату Mono (Apple Pay/картка) з проставленою сумою — для бота, Mini App і сайту. null — не налаштовано.
+  const monoPaymentLink = async (o: { amountUah: number; reference: string; destination: string }): Promise<string | null> =>
+    (await monoAcquiring.createInvoice(o))?.pageUrl ?? null;
   const mediaLibrary = new MediaLibrary({ prisma, signKey: config.ADMIN_API_TOKEN || secretBox.keyId });
   const clients = new ClientService(prisma);
   staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
@@ -424,7 +427,7 @@ export async function buildContainer() {
     instructions: () => settings.get("ai.instructions"),
     // Етап 10
     requisites: () => requisites.get(),
-    paymentLink: async (o) => (await monoAcquiring.createInvoice(o))?.pageUrl ?? null,
+    paymentLink: monoPaymentLink,
     admins: adminNotifier,
     waitlist: { subscribe: (v) => waitlist.subscribeConversation(v) },
     photos: (skus) => productPhotos(skus),
@@ -730,6 +733,7 @@ export async function buildContainer() {
     prisma,
     conversations: conversationService,
     requisites: () => requisites.get(),
+    paymentLink: monoPaymentLink,
     admins: () => (adminNotifier.targets().length ? adminNotifier : null),
     catalog: () => catalog.all,
     siteBase: () => siteBase(config) || `${config.SITE_URL.replace(/\/$/, "")}/`,
@@ -826,6 +830,7 @@ export async function buildContainer() {
     requisites,
     monoAcquiring,
     monoWebhook,
+    monoPaymentLink,
     waitlist,
     mediaLibrary,
     clients,

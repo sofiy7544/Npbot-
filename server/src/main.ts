@@ -63,6 +63,7 @@ async function main() {
         redis: container.redis,
         np: container.np,
         orders: container.orderService,
+        payLink: container.monoPaymentLink,
         createTtn: container.createTtnForOrder,
         ttnApproval: container.ttnApproval,
         sync: container.syncOrderStatuses,

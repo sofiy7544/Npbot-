@@ -1,6 +1,6 @@
 /* Stanley Hub ↔ сайт: відправка замовлення на сервер + вибір міста/відділення НП зі списку.
  *
- *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate }>
+ *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate, payUrl }>
  *     Надсилає POST {STANLEY_API_BASE}/api/orders з тілом { order, np?, website? };
  *     order.utm / order.source / order.landing — джерело візиту (див. captureAttr).
  *     (формат — server/src/presentation/http/site-order.ts). Помилка → reject(Error)
@@ -118,7 +118,7 @@
     }).then(function (r) {
       done();
       return r.json().catch(function () { return {}; }).then(function (data) {
-        if (r.ok && data && data.ok !== false) return { number: data.number || null, duplicate: !!data.duplicate };
+        if (r.ok && data && data.ok !== false) return { number: data.number || null, duplicate: !!data.duplicate, payUrl: data.payUrl || null };
         var msg;
         if (r.status === 429) msg = "Забагато спроб за хвилину. Зачекайте трохи й спробуйте ще раз.";
         else if (r.status >= 500) msg = "Сервер магазину тимчасово не відповідає.";

@@ -63,6 +63,7 @@ import { registerMiniAppRoutes, type MiniAppDepsHttp } from "./miniapp-routes.js
 import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 import { shownOldPrice } from "../../domain/product-specs.js";
+import { amountDueNow } from "../../domain/miniapp.js";
 
 const log = makeLogger("http");
 
@@ -72,6 +73,8 @@ export type HttpDeps = {
   redis: Redis;
   np: NovaPoshtaClient;
   orders: OrderService;
+  /** Еквайринг Mono: посилання на оплату з проставленою сумою для замовлень із сайту. null — не налаштовано. */
+  payLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
   createTtn: CreateTtnForOrderUseCase;
   /** ТТН через підтвердження в групі Posta (коли ввімкнено й Posta ACTIVE). */
   ttnApproval?: import("../../application/use-cases/orders/TtnApprovalService.js").TtnApprovalService;
@@ -236,9 +239,20 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     input.items = input.items.map((i) => (priceOf.has(i.sku) ? { ...i, unitPrice: priceOf.get(i.sku)! } : i));
     const r = await deps.orders.create(input, actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
+    // Еквайринг Mono: для нового замовлення (не «Передзвонити») — посилання на оплату з сумою до сплати.
+    let payUrl: string | null = null;
+    if (deps.payLink && r.value.created && !isCallback) {
+      const o = r.value.order;
+      const due = amountDueNow(o);
+      if (due > 0) {
+        payUrl = await deps
+          .payLink({ amountUah: due, reference: String(o.id), destination: `Оплата замовлення ${o.number}` })
+          .catch(() => null);
+      }
+    }
     return {
       code: r.value.created ? 201 : 200,
-      body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}) },
+      body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}), ...(payUrl ? { payUrl } : {}) },
       orderId: r.value.order.id,
       created: r.value.created,
     };
