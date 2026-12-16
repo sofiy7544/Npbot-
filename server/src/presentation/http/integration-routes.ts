@@ -466,7 +466,9 @@ async function testMeta(d: IntegrationDeps, id: "facebook" | "instagram" | "ads"
   try {
     const graph = d.graph;
     if (id === "facebook") {
-      const p = await graph.get<{ id: string; name: string }>(d.runtime.get("META_PAGE_ID") || "me", token, { fields: "id,name" });
+      // Читаємо сторінку як "me" (токен — сторінковий): так не потрібен дозвіл pages_read_engagement,
+      // якого ми не запитуємо. Перевіряємо головне — токен дійсний і вебхук підписано.
+      const p = await graph.get<{ id: string; name: string }>("me", token, { fields: "id,name" });
       const subs = await graph.get<{ data: unknown[] }>(`${p.id}/subscribed_apps`, token).catch(() => ({ data: [] }));
       return { ok: true, message: `Сторінка «${p.name}» доступна${subs.data.length ? ", вебхук підписано" : " — але вебхук НЕ підписано (натисніть «Перепідключити»)"}` };
     }
