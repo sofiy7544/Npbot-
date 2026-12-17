@@ -25,6 +25,7 @@ import { type Result, ok, err, AppError, isRetryable } from "../../shared/result
 import { makeLogger } from "../../shared/logger.js";
 import { loadConfig, type AppConfig } from "../../shared/config.js";
 import { isMockMode, mockFindCity, mockFindWarehouse, mockCreateTtn, mockTestApiKey, mockSearchCities, mockListWarehouses } from "./np-mock.js";
+import { npDate, npDescription, npRecipientName } from "../../domain/np-document.js";
 
 const log = makeLogger("np-client");
 
@@ -256,21 +257,20 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       }
     }
 
-    // Split UA convention "Прізвище Ім'я По-батькові"
-    const parts = input.recipientName.trim().split(/\s+/);
-    const lastName = parts[0] ?? "Клієнт";
-    const firstName = parts.length > 1 ? parts.slice(1).join(" ") : "Клієнт";
+    // 18.12.2026: ПІБ одним рядком (див. domain/np-document.ts) — інакше НП: «RecipientName incorrect».
+    const recipient = npRecipientName(input.recipientName);
+    if (!recipient.ok) return err(new AppError("validation.missing_field", recipient.error));
 
     const props: Record<string, unknown> = {
       PayerType: input.payerType,
       PaymentMethod: input.paymentMethod,
-      DateTime: new Date().toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric" }),
+      DateTime: npDate(), // за Києвом, не за UTC сервера
       CargoType: "Cargo",
       Weight: String(input.weightKg),
       VolumeGeneral: String(input.volumeM3 ?? this.cfg.NP_DEFAULT_VOLUME_M3),
       ServiceType: input.serviceType,
       SeatsAmount: "1",
-      Description: input.description.slice(0, 100),
+      Description: npDescription(input.description, this.cfg.NP_DEFAULT_DESCRIPTION),
       Cost: String(input.cost),
       CitySender: this.cfg.NP_SENDER_CITY_REF,
       Sender: this.cfg.NP_SENDER_REF,
@@ -281,8 +281,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       RecipientAddress: input.warehouseRecipientRef ?? "",
       RecipientsPhone: input.recipientPhone.replace(/\D/g, ""),
       NewAddress: "1",
-      RecipientName: firstName,
-      LastName: lastName,
+      RecipientName: recipient.value,
       RecipientType: "PrivatePerson",
     };
 
