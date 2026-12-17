@@ -9,6 +9,7 @@
 import type { FastifyInstance } from "fastify";
 import type { MonoAcquiringService, MonoWebhook } from "../../application/use-cases/payments/MonoAcquiringService.js";
 import { makeLogger } from "../../shared/logger.js";
+import { clientIp } from "../../shared/client-ip.js";
 
 const log = makeLogger("mono-webhook");
 
@@ -35,10 +36,11 @@ export async function registerMonoWebhook(app: FastifyInstance, deps: MonoWebhoo
       }
     });
 
-    scope.post("/webhooks/mono-acquiring", async (req, reply) => {
+    // Аудит 18.12.2026: ліміт запитів (Mono шле кілька вебхуків на інвойс — 120/хв із запасом).
+    scope.post("/webhooks/mono-acquiring", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (req, reply) => {
       const body = req.body as RawJson | undefined;
       if (!body?.raw || !(await deps.mono.verifyWebhook(body.raw, req.headers["x-sign"] as string | undefined))) {
-        log.warn({ ip: req.ip }, "mono.webhook.bad_signature");
+        log.warn({ ip: clientIp(req) }, "mono.webhook.bad_signature");
         return reply.code(401).send({ ok: false, error: "Invalid signature" });
       }
       reply.code(200).send({ ok: true });

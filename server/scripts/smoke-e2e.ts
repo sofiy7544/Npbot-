@@ -159,6 +159,20 @@ async function main(): Promise<void> {
   assert(!!createData, "preview offers the «Створити ТТН» button", "no create:<id> in the inline keyboard");
   if (!createData) return;
 
+  // ── Audit 2026-12-18: a forged button press from a foreign chat is refused ──
+  console.log("--- signal 1b: forged «Створити ТТН» from another chat ---");
+  calls.length = 0;
+  const beforeForged = await container.draftRepo.findById(BigInt(createData.split(":")[1]));
+  await telegramBot.bot.handleUpdate(callbackUpdate(createData, 1001, -100999000111, 777000111));
+  const refused = calls.find((c) => c.method === "answerCallbackQuery");
+  assert(
+    !calls.some((c) => c.method === "editMessageText") && String(refused?.payload.text ?? "").includes("Немає доступу"),
+    "a press from a foreign chat is refused (no TTN, no edit)",
+    calls.map((c) => c.method),
+  );
+  const stillPending = await container.draftRepo.findById(BigInt(createData.split(":")[1]));
+  assert(stillPending?.status === beforeForged?.status, "the draft is untouched after the forged press", `before: ${beforeForged?.status}, after: ${stillPending?.status}`);
+
   // ── Signal 2: pressing «Створити ТТН» ────────────────────────────
   console.log(`--- signal 2: pressing the button (${createData}) ---`);
   calls.length = 0;

@@ -54,10 +54,20 @@ export class StockService {
   // ── Замовлення ─────────────────────────────────────────────
 
   /** Нове замовлення: резерв (якщо відкрите). Ніколи не кидає — склад не повинен ламати прийом замовлень. */
-  async orderCreated(orderId: bigint, actor: string): Promise<void> {
+  async orderCreated(orderId: bigint, actor: string, opts: { defer?: boolean } = {}): Promise<void> {
     try {
       const o = await this.d.prisma.order.findUnique({ where: { id: orderId }, select: { status: true, stockState: true } });
       if (!o || o.stockState) return;
+      if (opts.defer && initialStockState(o.status)) {
+        // Аудит 18.12.2026: велике публічне замовлення — без резерву. RELEASED: підтвердження → reserve,
+        // відправка → ship_free (залишок списується), скасування → нічого (див. TABLE у stock-rules.ts).
+        const claimed = await this.d.prisma.order.updateMany({ where: { id: orderId, stockState: null }, data: { stockState: "RELEASED" } });
+        if (claimed.count) {
+          await this.d.prisma.orderEvent.create({ data: { orderId, type: "warning", actor: "system", payload: { kind: "stock_deferred" } } });
+          log.info({ orderId: String(orderId) }, "stock.reserve_deferred");
+        }
+        return;
+      }
       const next = initialStockState(o.status);
       if (next) await this.apply(orderId, null, "reserve", next, actor);
     } catch (e) {

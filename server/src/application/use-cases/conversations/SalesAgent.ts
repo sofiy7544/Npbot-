@@ -547,13 +547,18 @@ export class SalesAgent {
     if (!ctx.orderCreatedNow && ctx.conv.requisitesSentAt) {
       return "Реквізити ФОП уже надсилалися в цьому діалозі раніше — повторно НЕ надсилай. Якщо клієнт питає про оплату, нагадай коротко, що реквізити вже надіслані вище, і попроси надіслати чек після оплати.";
     }
-    const sum = amount && amount > 0 && amount <= 1_000_000 ? Math.round(amount) : null;
-    // Еквайринг Mono: посилання на оплату з проставленою сумою (reference = id замовлення для вебхука).
+    // Аудит 18.12.2026: суму рахує СЕРВЕР за відкритим замовленням діалогу (передоплата / повна сума).
+    // Число від ІІ (amount) лише для журналу: клієнт міг попросити «посилання на 1 грн» — і ІІ підставляв це.
+    const open = await this.d.conversations.openOrderDue(ctx.conv.id).catch(() => null);
+    const sum = open && open.due > 0 ? Math.round(open.due) : null;
+    if (amount != null && sum != null && Math.round(amount) !== sum) {
+      log.warn({ convId: String(ctx.conv.id), aiAmount: amount, serverAmount: sum }, "agent.requisites_amount_overridden");
+    }
+    // Еквайринг Mono: посилання на оплату з сумою замовлення (reference = id замовлення для вебхука).
     let payUrl: string | null = null;
-    if (sum && this.d.paymentLink) {
-      const orderId = await this.d.conversations.openOrderId(ctx.conv.id).catch(() => null);
+    if (sum && open && this.d.paymentLink) {
       payUrl = await this.d
-        .paymentLink({ amountUah: sum, reference: orderId ? String(orderId) : `conv-${ctx.conv.id}`, destination: "Оплата замовлення StanSmay" })
+        .paymentLink({ amountUah: sum, reference: String(open.id), destination: "Оплата замовлення StanSmay" })
         .catch(() => null);
     }
     const latest = (await this.d.conversations.getConversation(ctx.conv.id)) ?? ctx.conv;

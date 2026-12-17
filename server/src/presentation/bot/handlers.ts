@@ -115,6 +115,17 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     const ids = [ctx.from?.id, ctx.chat?.id].filter((x): x is number => typeof x === "number");
     return ids.some((id) => (deps.allowedChatIds ?? []).includes(id) || deps.orderChats.includes(id));
   };
+  /**
+   * Аудит 18.12.2026: де бот розбирає текст на ТТН — особистий чат оператора або чат замовлень.
+   * Одне правило для нових і для ВІДРЕДАГОВАНИХ повідомлень (раніше правки розбиралися від будь-кого).
+   */
+  const canParseOrders = async (ctx: Context): Promise<boolean> => {
+    const chat = ctx.chat;
+    if (!chat) return false;
+    if (chat.type === "private") return isStaff(ctx);
+    return deps.orderChats.includes(chat.id) || (deps.allowedChatIds ?? []).includes(chat.id) ||
+      ((await deps.chats?.isOrderChat(chat.id).catch(() => false)) ?? false);
+  };
   /** Клієнт магазину: особистий чат і не оператор. */
   const isShopper = (ctx: Context): boolean => ctx.chat?.type === "private" && !isStaff(ctx);
   /** Клієнт, чиї повідомлення обробляє ІІ-асистент (TG_CUSTOMER_CHAT=true). */
@@ -553,6 +564,8 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
   // ── Edited messages — re-parse and update preview ─────────
   bot.on("edited_message:text", async (ctx) => {
     if (!ctx.editedMessage) return;
+    // Аудит 18.12.2026: ті самі правила, що й для нових повідомлень — клієнт чи сторонній чат не створює чернетку ТТН.
+    if (!(await canParseOrders(ctx))) return;
     const result = await deps.ingest.execute({
       telegramId: BigInt(ctx.from!.id),
       username: ctx.from!.username ?? null,
@@ -576,9 +589,23 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     const action = m[1] as "create" | "cancel";
     const draftId = BigInt(m[2]);
 
+    // Аудит 18.12.2026: кнопки чернетки — лише адмін або оператор у тому ж чаті, де чернетку створено
+    // (раніше натиснути міг будь-хто, а підроблений callback — і для чужої чернетки).
+    if (!(await canParseOrders(ctx))) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу до створення ТТН", show_alert: true });
+      return;
+    }
     const draft = await deps.draftRepo.findById(draftId);
     if (!draft) {
       await ctx.answerCallbackQuery({ text: "Чернетка прострочена. Надішли ще раз.", show_alert: true });
+      return;
+    }
+    if (!isAdmin(ctx) && String(draft.sourceChatId) !== String(ctx.chat?.id)) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу до створення ТТН", show_alert: true });
+      return;
+    }
+    if (action === "create" && draft.status === "CANCELLED") {
+      await ctx.answerCallbackQuery({ text: "Чернетку скасовано. Надішли замовлення ще раз.", show_alert: true });
       return;
     }
 

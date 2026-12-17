@@ -5,7 +5,7 @@
  *  - Співробітники: логін + пароль (scrypt), ролі OWNER / MANAGER / VIEWER.
  *
  * Токени:
- *  - власник — «s1.owner.<exp>.-.<sig>» (HMAC-SHA256 ключем, похідним від ADMIN_API_TOKEN), як і раніше;
+ *  - власник — «s1.owner.<exp>.<випадкова позначка>.<sig>» (HMAC-SHA256 ключем, похідним від ADMIN_API_TOKEN), як і раніше;
  *  - етап 9: співробітник — «s2.<id сесії>.<exp>.<відбиток пароля>.<sig>»; сесія — рядок CrmSession,
  *    її можна завершити (власник у «Команді», або «Вийти»). Старі токени співробітників «s1.<id>…»
  *    діють до кінця терміну, якщо власник не натиснув «Завершити всі сесії».
@@ -23,6 +23,8 @@ import { promisify } from "node:util";
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: { N: number }) => Promise<Buffer>;
 
 export const SESSION_TTL_MS = 30 * 86_400_000; // 30 днів
+/** Setting: відкликані токени власника [{h: sha256(token), exp: мс}] (див. logout). */
+export const OWNER_REVOKED_KEY = "auth.owner.revoked";
 const SCRYPT_N = 16384;
 /** Як часто оновлювати «востаннє активний» у сесії (щоб не писати в базу на кожен запит). */
 const SEEN_EVERY_MS = 5 * 60_000;
@@ -85,6 +87,12 @@ export class StaffService {
   /** Невдалі спроби для логінів, яких немає в базі (щоб блокування не видавало, чи логін існує). */
   private readonly ghosts = new Map<string, { n: number; until: number }>();
   private namesCache: { at: number; map: Map<string, string> } | null = null;
+  /**
+   * Аудит 18.12.2026: відкликані токени власника (sha256 → термін дії, мс). Токен власника без стану,
+   * тож «Вийти» раніше нічого не робило на сервері. Список — у Setting OWNER_REVOKED_KEY, у пам'яті — копія
+   * (сервер завжди один екземпляр).
+   */
+  private ownerRevoked: Map<string, number> | null = null;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -120,7 +128,9 @@ export class StaffService {
   issue(p: Principal, passwordHash: string | null, now = Date.now()): string {
     const exp = Math.floor((now + SESSION_TTL_MS) / 1000);
     const sub = p.kind === "owner" ? "owner" : String(p.staffId);
-    const body = `s1.${sub}.${exp}.${passwordHash ? pwPrint(passwordHash) : "-"}`;
+    // Власнику — випадкова позначка замість «-»: кожен вхід дає окремий токен, і «Вийти» відкликає лише його.
+    const mark = passwordHash ? pwPrint(passwordHash) : p.kind === "owner" ? randomBytes(6).toString("base64url") : "-";
+    const body = `s1.${sub}.${exp}.${mark}`;
     return `${body}.${this.sign(body)}`;
   }
 
@@ -168,7 +178,7 @@ export class StaffService {
       return { ...toPrincipal(u), sessionId: s.id };
     }
 
-    if (sub === "owner") return StaffService.owner();
+    if (sub === "owner") return (await this.isOwnerRevoked(raw, now)) ? null : StaffService.owner();
     if (!/^\d{1,18}$/.test(sub)) return null;
     const u = await this.prisma.staffUser.findUnique({ where: { id: BigInt(sub) } });
     if (!u || !u.isActive || pwPrint(u.passwordHash) !== print) return null;
@@ -231,11 +241,53 @@ export class StaffService {
     else this.ghosts.set(login, { n, until: 0 });
   }
 
-  /** «Вийти»: завершує поточну сесію (токен власника — без стану, його просто забуває браузер). */
-  async logout(p: Principal): Promise<boolean> {
+  /**
+   * «Вийти»: завершує поточну сесію. Токен власника (s1.owner…) потрапляє до списку відкликаних до кінця
+   * свого терміну — вкрадений токен після «Вийти» більше не діє. Сирий ADMIN_API_TOKEN не відкликається
+   * (це сам пароль власника — його міняють у Railway).
+   */
+  async logout(p: Principal, rawToken?: string, now = Date.now()): Promise<boolean> {
+    if (p.kind === "owner") return rawToken ? this.revokeOwnerToken(rawToken, now) : false;
     if (!p.sessionId) return false;
     const r = await this.prisma.crmSession.updateMany({ where: { id: p.sessionId, revokedAt: null }, data: { revokedAt: new Date(), revokedBy: "self" } });
     return r.count > 0;
+  }
+
+  private async loadOwnerRevoked(): Promise<Map<string, number>> {
+    if (this.ownerRevoked) return this.ownerRevoked;
+    const row = await this.prisma.setting.findUnique({ where: { key: OWNER_REVOKED_KEY } }).catch(() => null);
+    const map = new Map<string, number>();
+    const list = Array.isArray(row?.value) ? (row!.value as unknown[]) : [];
+    for (const it of list) {
+      const o = it as { h?: unknown; exp?: unknown };
+      if (typeof o?.h === "string" && typeof o?.exp === "number") map.set(o.h, o.exp);
+    }
+    this.ownerRevoked = map;
+    return map;
+  }
+
+  private async isOwnerRevoked(raw: string, now: number): Promise<boolean> {
+    const map = await this.loadOwnerRevoked();
+    if (!map.size) return false;
+    const exp = map.get(createHash("sha256").update(raw).digest("base64url"));
+    return exp !== undefined && exp > now;
+  }
+
+  private async revokeOwnerToken(raw: string, now: number): Promise<boolean> {
+    const parts = raw.split(".");
+    if (parts.length !== 5 || parts[0] !== "s1" || parts[1] !== "owner" || !/^\d+$/.test(parts[2]!)) return false;
+    const exp = Number(parts[2]) * 1000;
+    if (exp <= now) return false;
+    const map = await this.loadOwnerRevoked();
+    for (const [h, e] of map) if (e <= now) map.delete(h); // прострочені більше не потрібні
+    map.set(createHash("sha256").update(raw).digest("base64url"), exp);
+    const value = [...map].slice(-500).map(([h, e]) => ({ h, exp: e }));
+    await this.prisma.setting.upsert({
+      where: { key: OWNER_REVOKED_KEY },
+      create: { key: OWNER_REVOKED_KEY, value, updatedBy: "owner" },
+      update: { value, updatedBy: "owner" },
+    });
+    return true;
   }
 
   /** Активні сесії співробітника (для «Команди»). */

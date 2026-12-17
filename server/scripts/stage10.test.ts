@@ -504,6 +504,29 @@ async function main() {
     const r4 = await call("POST", "/api/orders", null, legacyBody);
     assert(r4.status === 201, "старе тіло лендингу (shippingCost 80, codFee 20) — приймається", r4.json);
 
+    // Аудит 18.12.2026: підставлена знижка, велике замовлення, кількість понад кошик сайту.
+    const evil = withItems(site.checkoutOrder() as never, PH(14), { discount: 4399, total: 1 });
+    delete (evil as Record<string, unknown>).np;
+    const r5 = await call("POST", "/api/orders", null, evil);
+    const o5 = r5.json?.number ? await prisma.order.findFirst({ where: { number: r5.json.number }, include: { events: true } }) : null;
+    assert(r5.status === 201 && !!o5 && Number(o5.total) === 4400 && Number(o5.discount) === 0, "знижка з запиту не застосовується — сума за цінами CRM", { status: r5.status, total: o5?.total, discount: o5?.discount });
+    assert(!!o5 && o5.events.some((e) => e.type === "warning" && (e.payload as { kind?: string })?.kind === "total_mismatch"), "підроблене «Разом» видно як розбіжність суми");
+    const reservedBefore = (await prisma.product.findUniqueOrThrow({ where: { sku: "s10-q40-rose" } })).reservedQty;
+    const big = withItems(site.checkoutOrder() as never, PH(15));
+    (big as { order: { items: unknown[] } }).order.items = [{ ...item, qty: 20 }];
+    delete (big as Record<string, unknown>).np;
+    const r6 = await call("POST", "/api/orders", null, big);
+    const o6 = r6.json?.number ? await prisma.order.findFirst({ where: { number: r6.json.number }, include: { events: true } }) : null;
+    const reservedAfter = (await prisma.product.findUniqueOrThrow({ where: { sku: "s10-q40-rose" } })).reservedQty;
+    assert(r6.status === 201 && o6?.stockState === "RELEASED" && reservedAfter === reservedBefore, "велике замовлення без входу — приймається, але склад не резервує", { status: r6.status, state: o6?.stockState, reservedBefore, reservedAfter });
+    assert(!!o6 && o6.events.some((e) => (e.payload as { kind?: string })?.kind === "stock_deferred"), "у картці замовлення — позначка «зарезервується після підтвердження»");
+    if (o6) await c.stock.orderStatus(o6.id, "CONFIRMED", "test");
+    const reservedConfirmed = (await prisma.product.findUniqueOrThrow({ where: { sku: "s10-q40-rose" } })).reservedQty;
+    assert(reservedConfirmed === reservedBefore + 20, "менеджер підтвердив → товар зарезервовано", { reservedBefore, reservedConfirmed });
+    const tooMany = withItems(site.checkoutOrder() as never, PH(16));
+    (tooMany as { order: { items: unknown[] } }).order.items = [{ ...item, qty: 51 }];
+    assert((await call("POST", "/api/orders", null, tooMany)).status === 400, "понад 50 шт. на позицію (більше, ніж дає кошик сайту) — відхиляється");
+
     // Стара ціна — лише підтверджена
     const pub1 = await call("GET", "/api/catalog", null);
     const row1 = (pub1.json?.items ?? []).find((x: { id?: string; sku?: string }) => (x.id ?? x.sku) === "s10-q40-rose");

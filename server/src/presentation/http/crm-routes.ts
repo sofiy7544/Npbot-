@@ -37,6 +37,7 @@ import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../..
 /** Ручні замовлення CRM створюються по одному (перевірка складу + резерв атомарні в межах процесу). */
 const manualOrderQueue = serial();
 import type { PrismaClient } from "@prisma/client";
+import { clientIp } from "../../shared/client-ip.js";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
 const DeliveryEnum = z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]);
@@ -194,6 +195,19 @@ const STAGE10_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
   { method: "PATCH", path: /^\/api\/crm\/media\// },
   { method: "DELETE", path: /^\/api\/crm\/media\// },
 ];
+/**
+ * Шлях для перевірки прав: без query, розкодований (як його бачить маршрутизатор). Повертає null, якщо
+ * кодування зламане (такий запит маршрутизатор теж не обробив би коректно — відхиляємо).
+ */
+export function crmGuardPath(url: string): string | null {
+  const raw = url.split("?")[0] ?? "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 /** Етап 9: що менеджер може змінити в товарі (лише склад). Ціни, назви, приховування — власник. */
 const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "inStock", "lowStockThreshold", "stockReason"]);
 
@@ -249,7 +263,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       .strict()
       .safeParse(req.body);
     if (!body.success) return reply.code(400).send({ ok: false, error: "Введіть пароль" });
-    const r = await staff.login(body.data.login, body.data.password, { ip: req.ip, userAgent: String(req.headers["user-agent"] ?? "").slice(0, 300) });
+    const r = await staff.login(body.data.login, body.data.password, { ip: clientIp(req), userAgent: String(req.headers["user-agent"] ?? "").slice(0, 300) });
     if (!r.ok && r.locked) {
       const min = Math.max(1, Math.ceil(r.retryAfterSec / 60));
       return reply.code(429).header("retry-after", String(r.retryAfterSec)).send({ ok: false, locked: true, retryAfterSec: r.retryAfterSec, error: `Забагато невдалих спроб. Спробуйте через ${min} хв.` });
@@ -271,15 +285,19 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       if (p.role === "VIEWER" && req.method !== "GET") {
         return reply.code(403).send({ ok: false, error: "Ваша роль — лише перегляд" });
       }
-      const path = req.url.split("?")[0]!;
+      // Аудит 18.12.2026: правила «лише власник» перевіряємо на РОЗКОДОВАНОМУ шляху — маршрутизатор Fastify
+      // сам розкодовує %XX, тож «/api/crm/%73ettings» інакше обходив перевірку. HEAD = GET.
+      const path = crmGuardPath(req.url);
+      if (path == null) return reply.code(400).send({ ok: false, error: "Невірна адреса" });
+      const method = req.method === "HEAD" ? "GET" : req.method;
       const ownerOnly =
         OWNER_ONLY.some((r) => r.test(path)) ||
-        STAGE9_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        WAREHOUSE_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        MARKETING_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        THREADS_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        STAGE10_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path)) ||
-        SOCIAL_BROWSER_OWNER_ONLY.some((r) => r.method === req.method && r.path.test(path));
+        STAGE9_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+        WAREHOUSE_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+        MARKETING_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+        THREADS_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+        STAGE10_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+        SOCIAL_BROWSER_OWNER_ONLY.some((r) => r.method === method && r.path.test(path));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }
@@ -291,7 +309,10 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return (a: string | null | undefined) => describeActor(a, names);
     };
 
-    crm.post("/logout", async (req) => ({ ok: true, revoked: await staff.logout(req.principal!) }));
+    crm.post("/logout", async (req) => {
+      const raw = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1]?.trim();
+      return { ok: true, revoked: await staff.logout(req.principal!, raw) };
+    });
 
     // ── Маркетинг (етап 4) ──────────────────────────────────
     if (deps.marketing) await registerMarketingRoutes(crm, deps.marketing, actor, (req) => req.principal!.name);

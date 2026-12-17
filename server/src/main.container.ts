@@ -97,7 +97,7 @@ import { FollowUpService } from "./application/use-cases/conversations/FollowUpS
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.js";
 import { CustomerOrderUpdates } from "./application/use-cases/orders/CustomerOrderUpdates.js";
-import { miniAppUrl } from "./domain/miniapp.js";
+import { amountDueNow, miniAppUrl } from "./domain/miniapp.js";
 import { THANK_YOU } from "./domain/sales-playbook.js";
 
 const log = makeLogger("container");
@@ -221,7 +221,7 @@ export async function buildContainer() {
   // eslint-disable-next-line prefer-const
   let customerUpdates: CustomerOrderUpdates | null = null;
   const orderHooks: OrderStockHooks = {
-    orderCreated: (id, actor) => stock.orderCreated(id, actor),
+    orderCreated: (id, actor, opts) => stock.orderCreated(id, actor, opts),
     orderStatus: async (id, status, actor) => {
       await stock.orderStatus(id, status, actor);
       if (customerUpdates) void customerUpdates.onStatus(id, status).catch(() => undefined);
@@ -746,10 +746,19 @@ export async function buildContainer() {
     mono: monoAcquiring,
     orders: orderService,
     onPaid: async (p: { orderId: bigint; invoiceId: string; amountUah: number }) => {
-      const o = await prisma.order.findUnique({ where: { id: p.orderId }, select: { number: true, firstName: true, lastName: true } }).catch(() => null);
+      const o = await prisma.order.findUnique({ where: { id: p.orderId } }).catch(() => null);
       const who = o ? `${o.lastName} ${o.firstName}`.trim() : "";
+      // Аудит 18.12.2026: звіряємо суму з тим, що клієнт мав сплатити зараз (передоплата / повна сума).
+      const due = o ? amountDueNow(o) : null;
+      const short = due != null && p.amountUah < due;
+      if (o && short) {
+        await prisma.orderEvent
+          .create({ data: { orderId: o.id, type: "warning", actor: "mono:acquiring", payload: { kind: "mono_amount_short", paid: p.amountUah, due, invoiceId: p.invoiceId } } })
+          .catch(() => undefined);
+      }
+      const warn = short ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.` : "";
       await adminNotifier
-        .send(`✅ <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. Перевірте й підтвердьте відправку.`)
+        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. Перевірте й підтвердьте відправку.${warn}`)
         .catch(() => undefined);
       await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
     },

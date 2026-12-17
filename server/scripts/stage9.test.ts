@@ -241,6 +241,13 @@ async function main() {
     ["POST", "/api/crm/products", { sku: "s9-mgr", name: "x", price: 1 }],
     ["POST", "/api/crm/products/import-site"],
     ["PATCH", "/api/crm/warehouse/settings", { suppliesGroup: true }],
+    // Аудит 18.12.2026: закодований шлях (%73 = «s», %69 = «i») не обходить перевірку «лише власник».
+    ["GET", "/api/crm/%73ettings"],
+    ["GET", "/api/crm/%61nalytics"],
+    ["POST", "/api/crm/%73taff", { login: "s9-hacker", name: "x", role: "OWNER", password: "1234567890ab" }],
+    ["GET", "/api/crm/%69ntegrations"],
+    ["GET", "/api/crm/telegram-%63hats"],
+    ["HEAD", "/api/crm/marketing/ads"],
   ];
   for (const [m, u, b] of denied) {
     const r = await call(m, u, M, b);
@@ -282,6 +289,12 @@ async function main() {
   assert(rAll.status === 200 && (await call("GET", "/api/crm/me", M3)).status === 401, "«Завершити всі сесії»");
   const M4 = (await call("POST", "/api/crm/login", null, { login: "s9olena", password: "olena-pass-9999" })).json.token as string;
   assert((await call("GET", "/api/crm/me", M4)).status === 200, "після «завершити всі» можна увійти знову");
+  // Аудит 18.12.2026: «Вийти» власника відкликає саме цей токен (інші входи власника діють далі).
+  const T2 = (await call("POST", "/api/crm/login", null, { login: "", password: OWNER })).json.token as string;
+  assert(T2 !== T && (await call("GET", "/api/crm/me", T2)).status === 200, "кожен вхід власника — окремий токен");
+  const outO = await call("POST", "/api/crm/logout", T2);
+  assert(outO.status === 200 && outO.json.revoked === true && (await call("GET", "/api/crm/me", T2)).status === 401, "«Вийти» власника — токен більше не діє");
+  assert((await call("GET", "/api/crm/me", T)).status === 200 && (await call("GET", "/api/crm/me", OWNER)).status === 200, "інший вхід власника й ADMIN_API_TOKEN діють далі");
   await call("PATCH", `/api/crm/staff/${stored!.id}`, T, { isActive: false });
   assert((await call("GET", "/api/crm/me", M4)).status === 401 && (await call("POST", "/api/crm/login", null, { login: "s9olena", password: "olena-pass-9999" })).status === 401, "вимкнений менеджер — сесії недійсні, вхід заборонено");
   await call("PATCH", `/api/crm/staff/${stored!.id}`, T, { isActive: true });

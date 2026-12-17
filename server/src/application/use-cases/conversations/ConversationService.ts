@@ -9,6 +9,7 @@ import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { advanceStage, type FunnelStage } from "../../../domain/sales-playbook.js";
 import { isManualThread } from "../../../domain/social.js";
+import { amountDueNow } from "../../../domain/miniapp.js";
 
 const log = makeLogger("conversations");
 
@@ -220,6 +221,18 @@ export class ConversationService {
       select: { id: true },
     });
     return o?.id ?? null;
+  }
+
+  /**
+   * Аудит 18.12.2026: відкрите замовлення діалогу і сума «сплатити зараз», порахована СЕРВЕРОМ
+   * (наложка — передоплата, повна оплата — уся сума). Суму від ІІ для оплати більше не беремо.
+   */
+  async openOrderDue(id: bigint): Promise<{ id: bigint; due: number } | null> {
+    const o = await this.prisma.order.findFirst({
+      where: { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
+      orderBy: { createdAt: "desc" },
+    });
+    return o ? { id: o.id, due: amountDueNow(o) } : null;
   }
 
   async orderNumber(orderId: bigint): Promise<string | null> {

@@ -51,6 +51,19 @@ export function stockTransition(state: string | null, status: OrderStatus): { ac
   return hit ? { action: hit[0], next: hit[1] } : null;
 }
 
+/**
+ * Аудит 18.12.2026: замовлення з сайту / Mini App приходять без входу, тож одне підроблене замовлення
+ * «на 50 штук кожного» резервувало весь склад — і сайт, бот, Mini App показували «немає в наявності».
+ * Велике публічне замовлення (будь-яка позиція > PUBLIC_RESERVE_LINE або разом > PUBLIC_RESERVE_TOTAL шт.)
+ * приймаємо як звичайно, але резерв робимо лише після підтвердження менеджером.
+ */
+export const PUBLIC_RESERVE_LINE = 5;
+export const PUBLIC_RESERVE_TOTAL = 10;
+export function deferPublicReserve(items: ReadonlyArray<{ qty: number }>): boolean {
+  const total = items.reduce((s, it) => s + it.qty, 0);
+  return total > PUBLIC_RESERVE_TOTAL || items.some((it) => it.qty > PUBLIC_RESERVE_LINE);
+}
+
 /** Нове замовлення: резерв, якщо воно ще відкрите. */
 export function initialStockState(status: OrderStatus): StockState | null {
   return GROUP[status] === "open" ? "RESERVED" : null;

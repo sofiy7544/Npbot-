@@ -64,6 +64,8 @@ import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 import { shownOldPrice } from "../../domain/product-specs.js";
 import { amountDueNow } from "../../domain/miniapp.js";
+import { clientIp } from "../../shared/client-ip.js";
+import { deferPublicReserve } from "../../application/use-cases/warehouse/stock-rules.js";
 
 const log = makeLogger("http");
 
@@ -181,6 +183,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   await app.register(rateLimit, {
     global: false,
+    keyGenerator: (req) => clientIp(req), // не підроблюваний X-Forwarded-For (див. shared/client-ip.ts)
     // Відповідь українською (типово плагін пише англійською «Rate limit exceeded…», а CRM і сайт показують її як є).
     errorResponseBuilder: (_req, ctx) => {
       const sec = Math.max(1, Math.ceil(ctx.ttl / 1000));
@@ -190,7 +193,7 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
 
   app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
     const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    if (status >= 500) log.error({ err: error.stack, url: req.url }, "http.error");
+    if (status >= 500) log.error({ err: error.stack, url: req.url.split("?")[0] }, "http.error"); // без query: там бувають ?k= / ?code=
     reply.code(status).send({ ok: false, error: status >= 500 ? "Внутрішня помилка сервера" : error.message });
   });
 
@@ -233,10 +236,13 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     // Етап 10 (рішення власника): ціни — ЛИШЕ з каталогу CRM («Товари»). Ціна з тіла сайту — лише для
     // артикулів, яких у CRM немає (позначка unknown_product); розбіжність із «Разом» сайту → total_mismatch.
     const crm = await deps.prisma.product
-      .findMany({ where: { sku: { in: [...new Set(input.items.map((i) => i.sku))] }, isActive: true }, select: { sku: true, price: true } })
+      // Аудит 18.12.2026: і прихований (неактивний) товар — за ціною CRM, а не за ціною з запиту.
+      .findMany({ where: { sku: { in: [...new Set(input.items.map((i) => i.sku))] } }, select: { sku: true, price: true } })
       .catch(() => [] as Array<{ sku: string; price: number }>);
     const priceOf = new Map(crm.filter((p) => p.price > 0).map((p) => [p.sku, p.price]));
     input.items = input.items.map((i) => (priceOf.has(i.sku) ? { ...i, unitPrice: priceOf.get(i.sku)! } : i));
+    // Аудит 18.12.2026: велике замовлення без входу не резервує склад до підтвердження менеджером.
+    input.deferStock = deferPublicReserve(input.items);
     const r = await deps.orders.create(input, actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
     // Еквайринг Mono: для нового замовлення (не «Передзвонити») — посилання на оплату з сумою до сплати.

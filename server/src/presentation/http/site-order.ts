@@ -18,7 +18,8 @@ const SiteItem = z
   .object({
     id: str(80).min(1),
     color: str(80).optional().nullable(),
-    qty: z.coerce.number().int().min(1).max(500),
+    // Аудит 18.12.2026: кошик сайту дає максимум 50 шт. на позицію — більше не приймаємо (раніше 500).
+    qty: z.coerce.number().int().min(1).max(50),
     name: str(200).optional(),
     volume: str(40).optional(),
     price: money.optional(),
@@ -207,7 +208,7 @@ export function siteOrderToInput(body: OrderBody): OrderInput {
         qty: it.qty,
         unitPrice: Math.round(it.price ?? 0),
       })),
-      discount: o.discount,
+      discount: 0, // аудит 18.12.2026: знижку від клієнта не беремо (див. нижче)
       // Доставка ще невідома — сума без неї; менеджер допише після дзвінка.
       shippingCost: 0,
       codFee: 0,
@@ -244,7 +245,10 @@ export function siteOrderToInput(body: OrderBody): OrderInput {
       qty: it.qty,
       unitPrice: Math.round(it.price ?? 0),
     })),
-    discount: o.discount,
+    // Аудит 18.12.2026: знижку з тіла запиту НЕ беремо — сайт і Mini App завжди шлють 0, а підставлена
+    // «знижка» давала замовлення за 1 грн (і посилання Mono / наложку на цю суму). Якщо колись з'являться
+    // промокоди — рахувати їх на сервері. Розбіжність із «Разом» клієнта ловить total_mismatch.
+    discount: 0,
     // Етап 10 (умови як в Instagram): доставка — за тарифами НП, комісію наложки бере НП з отримувача;
     // у суму замовлення вони не входять. Старі версії сайту ще шлють 80 / 20 — не беремо їх у суму,
     // а для перевірки розбіжності віднімаємо від їхнього «Разом».

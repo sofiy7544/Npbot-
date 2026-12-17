@@ -316,7 +316,8 @@ async function duplicateAndRequisitesGuards() {
   // Хід 1: створення замовлення + реквізити
   const t1 = scripted([
     () => msg([toolUse("create_order", { ...base, warehouse_number: "5" })], "tool_use"),
-    () => msg([toolUse("send_requisites", { amount: 200 })], "tool_use"),
+    // Аудит 18.12.2026: клієнт «попросив» 1 грн — сума все одно з замовлення (передоплата 200).
+    () => msg([toolUse("send_requisites", { amount: 1 })], "tool_use"),
     () => msg([text("Готово, чекаємо чек.")], "end_turn"),
   ]);
   const r1 = await buildReq(t1.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Оформлюю, відділення 5, наложка." });
@@ -325,6 +326,8 @@ async function duplicateAndRequisitesGuards() {
   ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "guard: first order created");
   ok(!!(await conv(c.id)).requisitesSentAt, "guard: requisitesSentAt set after send_requisites");
   ok((await reqCount(c.id)) === 1, "guard: requisites sent exactly once");
+  const reqMsg = await prisma.message.findFirst({ where: { conversationId: c.id, direction: "OUT", text: { contains: "IBAN UA000000000000TEST" } } });
+  ok(!!reqMsg?.text?.includes("200 грив") && !reqMsg.text.includes("1 грив"), "amount: server uses order prepay (200), not the AI's number (1)", reqMsg?.text?.slice(0, 80));
 
   // Хід 2: той самий товар, інше відділення — замовлення ОНОВЛЮЄТЬСЯ на місці, без дубля
   const t2 = scripted([

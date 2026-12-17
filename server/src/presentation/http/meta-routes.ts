@@ -12,6 +12,7 @@ import type { AppConfig } from "../../shared/config.js";
 import type { HandleIncomingMessageUseCase } from "../../application/use-cases/conversations/HandleIncomingMessageUseCase.js";
 import { parseMetaWebhook, verifySignature, type IncomingChannelMessage } from "../../infrastructure/meta/webhook.js";
 import { makeLogger } from "../../shared/logger.js";
+import { clientIp } from "../../shared/client-ip.js";
 
 const log = makeLogger("http.meta");
 
@@ -58,7 +59,7 @@ export async function registerMetaWebhook(
       if (!cfg.META_APP_SECRET) return reply.code(503).send({ ok: false, error: "Meta webhook is not configured" });
       const body = req.body as RawJson | undefined;
       if (!body?.raw || !verifySignature(body.raw, req.headers["x-hub-signature-256"] as string | undefined, cfg.META_APP_SECRET)) {
-        log.warn({ ip: req.ip }, "meta.webhook.bad_signature");
+        log.warn({ ip: clientIp(req) }, "meta.webhook.bad_signature");
         return reply.code(401).send({ ok: false, error: "Invalid signature" });
       }
 

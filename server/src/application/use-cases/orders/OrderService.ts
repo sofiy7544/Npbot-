@@ -67,6 +67,11 @@ export type OrderInput = {
    * 0 — без передоплати (напр. домовленість менеджера).
    */
   prepayRequired?: number;
+  /**
+   * Аудит 18.12.2026: велике замовлення з сайту / Mini App — не резервувати товар одразу (стан складу RELEASED),
+   * резерв з'явиться, коли менеджер підтвердить замовлення. Див. stock-rules.ts deferPublicReserve.
+   */
+  deferStock?: boolean;
 };
 
 export type OrderUpdate = Partial<{
@@ -101,7 +106,7 @@ export function withPayment<T extends Order>(o: T): T & { payment: { code: strin
 
 /** Етап 9: що OrderService повідомляє складу (StockService). Обидва методи ніколи не кидають. */
 export interface OrderStockHooks {
-  orderCreated(orderId: bigint, actor: string): Promise<void>;
+  orderCreated(orderId: bigint, actor: string, opts?: { defer?: boolean }): Promise<void>;
   orderStatus(orderId: bigint, status: OrderStatus, actor: string): Promise<void>;
 }
 
@@ -236,7 +241,7 @@ export class OrderService {
       });
 
       log.info({ orderId: order.id, number: order.number, source: order.source, total: order.total }, "order.created");
-      if (this.stock) await this.stock.orderCreated(order.id, actor);
+      if (this.stock) await this.stock.orderCreated(order.id, actor, { defer: input.deferStock === true });
       void this.notifier.orderCreated(order).catch((e) => log.warn({ err: String(e) }, "order.notify_failed"));
       return ok({ order, created: true });
     } catch (e) {

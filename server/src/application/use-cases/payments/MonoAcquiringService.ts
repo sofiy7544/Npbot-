@@ -28,6 +28,8 @@ type FetchLike = typeof fetch;
 export class MonoAcquiringService {
   private cache: { at: number; value: string } | null = null;
   private pubKey: string | null = null;
+  /** Аудит 18.12.2026: свіжий ключ при невдалому підписі — не частіше ніж раз на 5 хв (інакше сміттєві запити = запити до Mono). */
+  private forcedAt = 0;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -179,6 +181,10 @@ export class MonoAcquiringService {
   async verifyWebhook(rawBody: Buffer, xSign: string | undefined): Promise<boolean> {
     if (!xSign) return false;
     for (const force of [false, true]) {
+      if (force) {
+        if (Date.now() - this.forcedAt < 5 * 60_000) break;
+        this.forcedAt = Date.now();
+      }
       const keyB64 = await this.fetchPubKey(force);
       if (!keyB64) return false;
       try {
