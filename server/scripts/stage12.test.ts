@@ -308,7 +308,9 @@ async function main() {
   assert((await updates.onStatus(site.id, "CONFIRMED")) === "skipped", "замовлення не з Telegram — не пишемо");
   await prisma.order.delete({ where: { id: site.id } });
   // Через сервіс замовлень контейнера (зміна статусу в CRM): подія один раз, навіть якщо статус ставлять двічі.
-  await c.orderService.update(o1!.id, { status: "CANCELLED" }, "test");
+  await c.orderService.update(o1!.id, { status: "CANCELLED", cancelReason: "  Купив в іншому місці " }, "test");
+  const cx = await prisma.orderEvent.findFirst({ where: { orderId: o1!.id, type: "status_changed" }, orderBy: { id: "desc" } });
+  assert((cx?.payload as { to?: string; reason?: string } | null)?.reason === "Купив в іншому місці" && (cx?.payload as { to?: string }).to === "CANCELLED", "скасування з причиною — причина в історії замовлення", cx?.payload);
   const fresh = await call("POST", "/api/tg/miniapp/order", orderBody("TG-A2", PH(1), { initData: initData(u1) }));
   const o3 = await prisma.order.findFirstOrThrow({ where: { number: fresh.json.number } });
   await c.orderService.update(o3.id, { status: "CONFIRMED" }, "test");

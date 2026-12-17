@@ -76,6 +76,8 @@ export type OrderInput = {
 
 export type OrderUpdate = Partial<{
   status: OrderStatus;
+  /** Причина скасування (лише разом зі status CANCELLED): у подію status_changed і в повідомлення групі. */
+  cancelReason: string;
   managerNote: string | null;
   isPaid: boolean;
   prepaidAmount: number;
@@ -406,7 +408,8 @@ export class OrderService {
       data.status = patch.status;
       if (patch.status === "CONFIRMED") data.confirmedAt = new Date();
       if (["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].includes(patch.status)) data.closedAt = new Date();
-      events.push({ type: "status_changed", actor, payload: { from: before.status, to: patch.status } });
+      const reason = patch.status === "CANCELLED" ? patch.cancelReason?.trim().slice(0, 200) : undefined;
+      events.push({ type: "status_changed", actor, payload: { from: before.status, to: patch.status, ...(reason ? { reason } : {}) } });
     }
     if (patch.phone !== undefined) {
       const p = Phone.tryParse(patch.phone);
@@ -453,7 +456,8 @@ export class OrderService {
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";
-      void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}`).catch(() => {});
+      const why = patch.status === "CANCELLED" && patch.cancelReason?.trim() ? ` · причина: ${patch.cancelReason.trim().slice(0, 200).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}` : ""; // текст іде в Telegram як HTML
+      void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}${why}`).catch(() => {});
     }
     return ok(order);
   }

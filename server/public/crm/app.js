@@ -700,14 +700,80 @@
     if (d.pending) return d.already ? t("Запит на ТТН уже чекає підтвердження в Posta") : t("Запит на ТТН надіслано в Posta — підтвердіть там");
     return "ТТН " + d.ttn + " " + t("створено");
   }
+
+  // ── Вікно «Скасувати замовлення» з причиною (18.12.2026: замість системного confirm) ──
+  var CANCEL_REASONS = ["Передумав", "Купив в іншому місці", "Не відповідає", "Дубль замовлення", "Немає в наявності"];
+  /** Питає причину скасування. Promise → рядок-причина, або null — менеджер передумав скасовувати. */
+  function askCancel(o) {
+    return new Promise(function (resolve) {
+      var prev = document.activeElement;
+      var wrap = document.createElement("div");
+      wrap.className = "cx";
+      var who = [o.lastName, o.firstName].filter(Boolean).join(" ");
+      var reserved = o.stockState === "RESERVED";
+      wrap.innerHTML =
+        '<div class="cx__card" role="dialog" aria-modal="true" aria-labelledby="cxTitle">' +
+          '<div class="cx__head"><span class="cx__ico" aria-hidden="true">' + icon("close") + "</span>" +
+            '<div><div class="cx__title" id="cxTitle">Скасувати замовлення ' + esc(o.number) + "?</div>" +
+            '<div class="cx__sub"><span translate="no">' + esc(who) + "</span>" + (o.total != null ? " · " + uah(o.total) : "") + "</div></div></div>" +
+          '<div class="cx__label">Причина</div>' +
+          '<div class="cx__chips" role="radiogroup">' +
+            CANCEL_REASONS.concat(["Інше"]).map(function (r) {
+              return '<button type="button" class="cx__chip" role="radio" aria-checked="false" data-cx-reason="' + esc(r) + '">' + esc(r) + "</button>";
+            }).join("") +
+          "</div>" +
+          '<input class="cx__other" type="text" maxlength="200" placeholder="Своя причина" hidden>' +
+          (reserved ? '<div class="cx__note">Резерв повернеться на склад.</div>' : "") +
+          '<div class="cx__foot"><button type="button" class="btn btn--ghost" data-cx-no>Не скасовувати</button>' +
+            '<button type="button" class="btn btn--primary btn--danger" data-cx-yes disabled>Скасувати замовлення</button></div>' +
+        "</div>";
+      document.body.appendChild(wrap);
+      var other = wrap.querySelector(".cx__other"), yes = wrap.querySelector("[data-cx-yes]"), picked = "";
+      function value() { return picked === "Інше" ? other.value.trim() : picked; }
+      function sync() { yes.disabled = !value(); }
+      function close(v) {
+        document.removeEventListener("keydown", onKey, true);
+        wrap.classList.add("is-out");
+        setTimeout(function () { wrap.remove(); }, 160);
+        if (prev && prev.focus) try { prev.focus(); } catch (e) { /* елемент зник */ }
+        resolve(v);
+      }
+      function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); }
+        else if (e.key === "Enter" && !yes.disabled && (e.target === other || e.target.classList.contains("cx__chip"))) { e.preventDefault(); close(value()); }
+      }
+      document.addEventListener("keydown", onKey, true);
+      wrap.addEventListener("click", function (e) {
+        if (e.target === wrap || e.target.closest("[data-cx-no]")) return close(null);
+        if (e.target.closest("[data-cx-yes]")) return yes.disabled ? null : close(value());
+        var chip = e.target.closest("[data-cx-reason]");
+        if (!chip) return;
+        picked = chip.getAttribute("data-cx-reason");
+        wrap.querySelectorAll(".cx__chip").forEach(function (c) { var on = c === chip; c.classList.toggle("is-on", on); c.setAttribute("aria-checked", on ? "true" : "false"); });
+        other.hidden = picked !== "Інше";
+        if (!other.hidden) other.focus();
+        sync();
+      });
+      other.addEventListener("input", sync);
+      requestAnimationFrame(function () { wrap.classList.add("is-in"); var f = wrap.querySelector(".cx__chip"); if (f) f.focus(); });
+    });
+  }
   /** Швидка дія з рядка (жест або кнопка на комп'ютері). */
   function quickAction(id, act, btn) {
     var o = (state.lastOrders || []).find(function (x) { return String(x.id) === String(id); });
     if (!o) return;
-    if (act === "cancel" && !confirm("Скасувати замовлення " + o.number + "?")) { closeSwipes(); return; }
+    if (act === "cancel") {
+      askCancel(o).then(function (reason) { if (reason) runQuick(o, id, act, btn, reason); else closeSwipes(); });
+      return;
+    }
+    runQuick(o, id, act, btn, null);
+  }
+  function runQuick(o, id, act, btn, reason) {
     if (btn) btn.disabled = true;
+    var body = { status: act === "confirm" ? "CONFIRMED" : act === "shipped" ? "SHIPPED" : "CANCELLED" };
+    if (reason) body.cancelReason = reason;
     var req = act === "ttn" ? api("/orders/" + id + "/ttn", { method: "POST" })
-      : api("/orders/" + id, { method: "PATCH", body: { status: act === "confirm" ? "CONFIRMED" : act === "shipped" ? "SHIPPED" : "CANCELLED" } });
+      : api("/orders/" + id, { method: "PATCH", body: body });
     req.then(function (d) {
       toast(act === "ttn" ? ttnToast(d) : act === "confirm" ? t("Підтверджено") : act === "shipped" ? t("Позначено відправленим") : t("Скасовано"));
       refreshLists();
@@ -988,7 +1054,7 @@
   function eventText(e) {
     var p = e.payload || {};
     switch (e.type) {
-      case "status_changed": return esc((STATUS_ONE[p.from] || p.from) + " → " + (STATUS_ONE[p.to] || p.to));
+      case "status_changed": return esc((STATUS_ONE[p.from] || p.from) + " → " + (STATUS_ONE[p.to] || p.to)) + (p.reason ? ' · <span translate="no">' + esc(p.reason) + "</span>" : "");
       case "note": return "— " + esc(p.text);
       case "paid": return p.isPaid ? "позначено оплаченим" : "оплату знято";
       case "receipt": return "🧾 чек отримано — перевірити";
@@ -1020,7 +1086,7 @@
     if (act === "close") return closeDrawer();
     if (act === "confirm") return patch({ status: "CONFIRMED" }, "Підтверджено");
     if (act === "shipped") return patch({ status: "SHIPPED" }, "Позначено відправленим");
-    if (act === "cancel") { if (confirm("Скасувати замовлення " + o.number + "?")) patch({ status: "CANCELLED" }, "Скасовано"); return; }
+    if (act === "cancel") { askCancel(o).then(function (reason) { if (reason) patch({ status: "CANCELLED", cancelReason: reason }, "Скасовано"); }); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");
     if (act === "receipt") return patch({ receiptChecked: true }, "Чек перевірено");

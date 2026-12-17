@@ -49,6 +49,8 @@ const money = z.number().int().min(0).max(10_000_000);
 const PatchSchema = z
   .object({
     status: OrderStatusEnum,
+    /** Причина скасування — з вікна «Скасувати замовлення» (лише разом зі status CANCELLED). */
+    cancelReason: z.string().trim().min(1).max(200),
     managerNote: nullableStr(2000),
     isPaid: z.boolean(),
     prepaidAmount: money,

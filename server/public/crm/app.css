@@ -1276,3 +1276,48 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
 .login.swarm-init .login__card, .login.swarm-init .l-in, .login.swarm-init .login__glow { transition: none !important; }
 .login .login__lang { background: rgba(255, 255, 255, .06); }
 .login .login__lang > button.is-active, .login .login__lang > button[aria-pressed="true"] { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none; }
+
+/* ── Вікно «Скасувати замовлення» (18.12.2026) ─────────────── */
+.cx {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(10, 11, 13, .42); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity .16s ease;
+}
+.cx.is-in { opacity: 1; }
+.cx.is-out { opacity: 0; }
+.cx__card {
+  width: 100%; max-width: 440px; padding: 22px; border-radius: 20px; background: var(--elev); color: var(--ink);
+  box-shadow: var(--shadow-lg), 0 24px 60px rgba(0, 0, 0, .22); transform: translateY(8px) scale(.98); transition: transform .18s ease;
+}
+.cx.is-in .cx__card { transform: none; }
+.cx__head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 18px; }
+.cx__ico {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+  background: var(--danger-tint); color: var(--danger);
+}
+.cx__ico svg { width: 20px; height: 20px; }
+.cx__title { font-size: 18px; font-weight: 700; line-height: 1.3; }
+.cx__sub { margin-top: 3px; color: var(--muted); font-size: 14px; }
+.cx__label { margin-bottom: 8px; color: var(--muted); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.cx__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cx__chip {
+  min-height: 38px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer;
+  transition: background-color .12s, border-color .12s, color .12s;
+}
+.cx__chip:hover { background: var(--fill); }
+.cx__chip.is-on { border-color: var(--danger); background: var(--danger-tint); color: var(--danger); font-weight: 600; }
+.cx__other {
+  display: block; width: 100%; margin-top: 12px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px;
+}
+.cx__other[hidden] { display: none; }
+.cx__note { margin-top: 14px; color: var(--muted); font-size: 14px; }
+.cx__foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+.cx__foot .btn { flex: 1 1 0; }
+@media (max-width: 767px) {
+  .cx { align-items: flex-end; padding: 0; }
+  .cx__card { max-width: none; border-radius: 22px 22px 0 0; padding: 22px 18px calc(18px + env(safe-area-inset-bottom)); transform: translateY(40px); }
+  .cx__foot { flex-direction: column-reverse; }
+}
+@media (prefers-reduced-motion: reduce) { .cx, .cx__card { transition: none; } }
