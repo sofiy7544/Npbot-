@@ -223,7 +223,7 @@
     input.addEventListener("input", function (e) {
       if (!e.isTrusted) return; // наше власне setValue
       clearTimeout(timer);
-      timer = setTimeout(load, 250);
+      timer = setTimeout(load, 150);
     });
     input.addEventListener("focus", function () { load(); });
     input.addEventListener("blur", function () { setTimeout(function () { list.hidden = true; }, 150); });

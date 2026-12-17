@@ -11,6 +11,7 @@
  *   - Mock mode (no NP_API_KEY) returns realistic fake data
  */
 import { rankWarehouses } from "../../domain/np-warehouses.js";
+import { rankCities, type CityEntry } from "../../domain/np-cities.js";
 import { createHash } from "node:crypto";
 import type {
   NovaPoshtaClient,
@@ -31,6 +32,18 @@ const log = makeLogger("np-client");
 
 const POSTOMAT_TYPE_REF = "f9316480-5f2d-425d-bc2c-ac7cd29decf0";
 const BRANCH_TYPE_REF = "841339c7-591a-42e2-8233-7a0a00f0ed6f";
+
+/**
+ * 18.12.2026: повні довідники НП (усі міста, усі відділення міста) — у пам'яті сервера й копією в NpCacheEntry.
+ * Раніше: поштомати — лише перші 1000 (у Києві їх ≈7500), відділення — лише тип «Поштове» (без вантажних,
+ * напр. №1 у Києві), міста — у порядку НП (за алфавітом). Довідник свіжий 12 год, далі оновлюється у фоні,
+ * а клієнт тим часом отримує попередню копію (без очікування).
+ */
+const DIR_FRESH_MS = 12 * 3600_000;
+const DIR_KEEP_S = 7 * 86_400;
+const DIR_MEMORY_MAX = 300;
+type NpRawWarehouse = { Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string };
+type NpRawCity = { Ref: string; Description: string; DescriptionRu: string; Area: string; AreaDescription: string; SettlementTypeDescription?: string };
 
 type NpResponse<T> = {
   success: boolean;
@@ -71,6 +84,10 @@ class RateLimiter {
 export class NovaPoshtaHttpClient implements NovaPoshtaClient {
   private readonly cfg: AppConfig;
   private readonly limiter: RateLimiter;
+  /** Довідники в пам'яті: ключ → { коли завантажено, дані }. */
+  private readonly dir = new Map<string, { at: number; value: unknown }>();
+  /** Довідники, що зараз завантажуються (щоб 20 одночасних запитів не качали те саме 20 разів). */
+  private readonly loading = new Map<string, Promise<Result<unknown>>>();
 
   constructor(
     cfg: AppConfig,
@@ -135,6 +152,12 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     if (q.length < 2) return ok([]);
     if (this.lookupsMock()) return ok(mockSearchCities(q, limit).map((c) => this.mapMockCity(c)));
 
+    // 18.12.2026: увесь довідник у пам'яті + правильний порядок (domain/np-cities.ts); НП — лише якщо довідник недоступний.
+    const all = await this.cityDirectory();
+    if (all.ok && all.value.length) {
+      return ok(rankCities(all.value, q, limit).map((c) => ({ ref: c.ref, description: c.description, descriptionRu: c.descriptionRu, area: c.area, areaRef: c.areaRef })));
+    }
+
     const args = { q: q.toLowerCase(), limit };
     const cacheKey = this.hash("searchCities", args);
     const cached = await this.cache.get(cacheKey).catch(() => null);
@@ -162,25 +185,10 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
         .map((m) => this.mapMockWarehouse(m, { cityRef: opts.cityRef, isPostomat })));
     }
 
-    // Весь список міста кешуємо, фільтр — у пам'яті (НП не шукає за довільним текстом надійно).
-    const args = { cityRef: opts.cityRef, kind: opts.kind };
-    const cacheKey = this.hash("listWarehouses", args);
-    let all = (await this.cache.get(cacheKey).catch(() => null)) as NpWarehouse[] | null;
-    if (!all) {
-      const r = await this.call<{ Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string }>(
-        "Address",
-        "getWarehouses",
-        { CityRef: opts.cityRef, TypeOfWarehouseRef: isPostomat ? POSTOMAT_TYPE_REF : BRANCH_TYPE_REF, Limit: "1000" },
-        this.lookupKey(),
-      );
-      if (!r.ok) return err(r.error);
-      all = r.value.data.map((w) => ({
-        ref: w.Ref, number: w.Number, description: w.Description, shortAddress: w.ShortAddress,
-        cityRef: w.CityRef, typeOfWarehouseRef: w.TypeOfWarehouse, isPostomat,
-      }));
-      all.sort((a, b) => Number(a.number) - Number(b.number));
-      await this.cache.set(cacheKey, "listWarehouses", args, all, this.lookupTtl()).catch(() => {});
-    }
+    // Увесь список міста (усі типи, усі сторінки) — у пам'яті; фільтр і порядок — у нас (НП не шукає за текстом надійно).
+    const r = await this.cityWarehouses(opts.cityRef);
+    if (!r.ok) return err(r.error);
+    const all = r.value.filter((w) => w.isPostomat === isPostomat);
     return ok(rankWarehouses(all, opts.query, limit));
   }
 
@@ -190,34 +198,125 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       return ok(m ? this.mapMockWarehouse(m, opts) : null);
     }
 
-    const cacheKey = this.hash("findWarehouse", opts);
-    const cached = await this.cache.get(cacheKey).catch(() => null);
-    if (cached) return ok(cached as NpWarehouse | null);
-
-    const typeRef = opts.isPostomat ? POSTOMAT_TYPE_REF : BRANCH_TYPE_REF;
-    const r = await this.call<{ Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string }>(
-      "Address",
-      "getWarehouses",
-      { CityRef: opts.cityRef, TypeOfWarehouseRef: typeRef, Limit: "500" },
-      this.lookupKey(),
-    );
+    // 18.12.2026: з повного списку міста (раніше — перші 500 одного типу, тож багато поштоматів «не знайдено»).
+    const r = await this.cityWarehouses(opts.cityRef);
     if (!r.ok) return err(r.error);
+    return ok(r.value.find((w) => w.isPostomat === opts.isPostomat && w.number === opts.number) ?? null);
+  }
 
-    const found = r.value.data.find((w) => w.Number === opts.number);
-    const result: NpWarehouse | null = found
-      ? {
-          ref: found.Ref,
-          number: found.Number,
-          description: found.Description,
-          shortAddress: found.ShortAddress,
-          cityRef: found.CityRef,
-          typeOfWarehouseRef: found.TypeOfWarehouse,
-          isPostomat: opts.isPostomat,
-        }
-      : null;
+  /**
+   * Заздалегідь завантажити довідник міст і відділення найбільших міст — щоб перший клієнт після
+   * перезапуску сервера не чекав. Ніколи не кидає.
+   */
+  async warmup(cities = 6): Promise<void> {
+    if (this.lookupsMock()) return;
+    try {
+      const all = await this.cityDirectory();
+      if (!all.ok) return;
+      const big = ["Київ", "Харків", "Одеса", "Дніпро", "Львів", "Запоріжжя", "Вінниця", "Полтава"].slice(0, cities);
+      for (const name of big) {
+        const c = rankCities(all.value, name, 1)[0];
+        if (c) await this.cityWarehouses(c.ref);
+      }
+      log.info({ cities: all.value.length, warmed: big.length }, "np.directory_warm");
+    } catch (e) {
+      log.warn({ err: String(e) }, "np.directory_warm_failed");
+    }
+  }
 
-    await this.cache.set(cacheKey, "findWarehouse", opts, result, this.lookupTtl()).catch(() => {});
-    return ok(result);
+  /** Усі міста НП (≈11 тис.). */
+  private cityDirectory(): Promise<Result<CityEntry[]>> {
+    return this.directory("cities", {}, async () => {
+      const r = await this.allPages<NpRawCity>("getCities", {}, 5000);
+      if (!r.ok) return r;
+      return ok(r.value.map((c) => ({
+        ref: c.Ref, description: c.Description, descriptionRu: c.DescriptionRu ?? "", area: c.AreaDescription ?? "", areaRef: c.Area,
+        type: c.SettlementTypeDescription ?? "",
+      })));
+    });
+  }
+
+  /** Усі відділення й поштомати міста (усі типи), за номером. */
+  private cityWarehouses(cityRef: string): Promise<Result<NpWarehouse[]>> {
+    return this.directory("warehouses", { cityRef }, async () => {
+      const r = await this.allPages<NpRawWarehouse>("getWarehouses", { CityRef: cityRef }, 1000);
+      if (!r.ok) return r;
+      const list: NpWarehouse[] = r.value.map((w) => ({
+        ref: w.Ref, number: w.Number, description: w.Description, shortAddress: w.ShortAddress,
+        cityRef: w.CityRef, typeOfWarehouseRef: w.TypeOfWarehouse, isPostomat: w.TypeOfWarehouse === POSTOMAT_TYPE_REF,
+      }));
+      list.sort((a, b) => Number(a.number) - Number(b.number));
+      return ok(list);
+    });
+  }
+
+  /** Address.<method> з усіма сторінками: перша — щоб дізнатися totalCount, решта паралельно (до 20 сторінок). */
+  private async allPages<T>(method: string, props: Record<string, unknown>, pageSize: number): Promise<Result<T[]>> {
+    const first = await this.call<T>("Address", method, { ...props, Limit: String(pageSize), Page: "1" }, this.lookupKey());
+    if (!first.ok) return err(first.error);
+    const total = Number((first.value.info as { totalCount?: unknown } | undefined)?.totalCount ?? 0);
+    const pages = Math.min(20, Math.max(1, Math.ceil(total / pageSize)));
+    const rest = await Promise.all(
+      Array.from({ length: pages - 1 }, (_, i) =>
+        this.call<T>("Address", method, { ...props, Limit: String(pageSize), Page: String(i + 2) }, this.lookupKey()),
+      ),
+    );
+    const out = [...first.value.data];
+    for (const r of rest) {
+      if (!r.ok) return err(r.error); // неповний довідник не зберігаємо — спробуємо наступного разу
+      out.push(...r.value.data);
+    }
+    return ok(out);
+  }
+
+  /** Довідник: пам'ять → копія в базі → НП. Застарілий віддаємо одразу й оновлюємо у фоні. */
+  private async directory<T>(name: string, args: Record<string, unknown>, fetcher: () => Promise<Result<T>>): Promise<Result<T>> {
+    const key = this.hash(`dir:${name}:v2`, args);
+    const mem = this.dir.get(key);
+    if (mem) {
+      if (Date.now() - mem.at > DIR_FRESH_MS) this.refreshDirectory(key, name, args, fetcher);
+      return ok(mem.value as T);
+    }
+    const stored = (await this.cache.get(key).catch(() => null)) as { at?: unknown; value?: unknown } | null;
+    if (stored && typeof stored.at === "number" && stored.value !== undefined) {
+      this.remember(key, stored.at, stored.value);
+      if (Date.now() - stored.at > DIR_FRESH_MS) this.refreshDirectory(key, name, args, fetcher);
+      return ok(stored.value as T);
+    }
+    return this.loadDirectory(key, name, args, fetcher);
+  }
+
+  private loadDirectory<T>(key: string, name: string, args: Record<string, unknown>, fetcher: () => Promise<Result<T>>): Promise<Result<T>> {
+    const inflight = this.loading.get(key);
+    if (inflight) return inflight as Promise<Result<T>>;
+    const p = (async (): Promise<Result<T>> => {
+      const t0 = Date.now();
+      const r = await fetcher();
+      if (r.ok) {
+        const at = Date.now();
+        this.remember(key, at, r.value);
+        await this.cache.set(key, `dir:${name}`, args, { at, value: r.value }, DIR_KEEP_S).catch(() => {});
+        log.info({ name, args, ms: at - t0, size: Array.isArray(r.value) ? r.value.length : null }, "np.directory_loaded");
+      }
+      return r;
+    })().finally(() => this.loading.delete(key));
+    this.loading.set(key, p as Promise<Result<unknown>>);
+    return p;
+  }
+
+  private refreshDirectory<T>(key: string, name: string, args: Record<string, unknown>, fetcher: () => Promise<Result<T>>): void {
+    if (this.loading.has(key)) return;
+    void this.loadDirectory(key, name, args, fetcher).catch(() => undefined);
+  }
+
+  private remember(key: string, at: number, value: unknown): void {
+    this.dir.delete(key);
+    this.dir.set(key, { at, value });
+    while (this.dir.size > DIR_MEMORY_MAX) {
+      const oldest = this.dir.keys().next().value;
+      if (oldest === undefined) break;
+      this.dir.delete(oldest);
+    }
   }
 
   async createTtn(input: CreateTtnInput): Promise<Result<CreateTtnOutput>> {

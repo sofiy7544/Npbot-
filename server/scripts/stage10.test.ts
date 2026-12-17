@@ -710,7 +710,11 @@ async function main() {
       await npHttp.inject({ method: "GET", url: "/api/np/cities?q=%D0%9A%D0%B8%D1%97%D0%B2" });
       assert(bodies.length === n0, "довідники кешуються");
       npUp = false;
-      const down = await npHttp.inject({ method: "GET", url: "/api/np/cities?q=%D0%9B%D1%8C%D0%B2%D1%96%D0%B2" });
+      // 18.12.2026: довідник міст уже в пам'яті — пошук міста працює й коли НП лежить.
+      const kyivAgain = await npHttp.inject({ method: "GET", url: "/api/np/cities?q=%D0%9A%D0%B8" });
+      assert(kyivAgain.statusCode === 200 && /Київ/.test(kyivAgain.body) && bodies.length === n0, "НП недоступна: міста — з довідника в пам'яті", kyivAgain.body.slice(0, 200));
+      // Відділення міста, яке ще не завантажували, — справді недоступні.
+      const down = await npHttp.inject({ method: "GET", url: "/api/np/warehouses?cityRef=db5c88f0-391c-11dd-90d9-001a92567626&type=branch" });
       const dj = down.json() as { ok: boolean; items: unknown[] };
       assert(down.statusCode === 503 && dj.ok === false && Array.isArray(dj.items) && dj.items.length === 0 && !/Тестова/.test(down.body), "НП недоступна → 503 і порожній список (сайт — звичайні поля)", down.body);
       const ttn = await prodNp.createTtn({} as never);

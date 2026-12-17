@@ -443,7 +443,7 @@
           });
         });
       }).catch(function () { box.hidden = true; });
-    }, 250);
+    }, 150);
   }
   function whSearch(q) {
     clearTimeout(whTimer);

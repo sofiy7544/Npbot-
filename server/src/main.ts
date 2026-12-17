@@ -54,6 +54,8 @@ async function main() {
   // Каталог для ІІ-асистента: з бази (CRM → «Товари»); перший запуск — імпорт із сайту.
   // Не блокуємо старт, якщо сайт недоступний.
   void container.bootstrapCatalog();
+  // Довідник НП у пам'ять через 5 с після старту — щоб перший клієнт не чекав на пошук міста/відділення.
+  setTimeout(() => void container.npWarmup(), 5_000).unref();
 
   // ── HTTP (orders, NP lookups, CRM) ─────────────────────────
   const http = cfg.ADMIN_API_ENABLED

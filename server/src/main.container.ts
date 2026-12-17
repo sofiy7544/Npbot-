@@ -768,6 +768,8 @@ export async function buildContainer() {
     config,
     prisma,
     redis,
+    /** Заздалегідь завантажити довідник міст і відділення великих міст НП (лише вебсервер). */
+    npWarmup: () => npRaw.warmup(),
     rateLimiter,
     userRepo,
     draftRepo,
