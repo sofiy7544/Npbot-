@@ -31,7 +31,23 @@ export const META_SCOPES = [
   "business_management",
 ] as const;
 
-export const WEBHOOK_FIELDS = ["messages", "messaging_postbacks"];
+/**
+ * 18.12.2026: коментарі під постами (Instagram + Facebook): читати й відповідати з CRM. Запитуються лише за
+ * явною згодою («Підключити з коментарями»): якщо дозволів немає у застосунку Meta, Meta відхилить увесь вхід.
+ */
+export const META_COMMENT_SCOPES = ["instagram_manage_comments", "pages_manage_engagement", "pages_read_user_content"] as const;
+
+/**
+ * Події сторінки: повідомлення, кнопки, ехо (відповіді менеджера в Instagram / Business Suite — щоб ІІ не писав
+ * поверх людини), прихід з реклами «Написати». feed (коментарі Facebook) — окремо, лише з дозволами коментарів.
+ */
+export const WEBHOOK_FIELDS = ["messages", "messaging_postbacks", "message_echoes", "messaging_referrals"];
+export const WEBHOOK_FEED_FIELD = "feed";
+/** Підписки застосунку (не сторінки): Instagram шле ехо в messages, коментарі — у comments. */
+export const APP_WEBHOOK_FIELDS = {
+  page: ["messages", "messaging_postbacks", "message_echoes", "messaging_referrals", "feed"],
+  instagram: ["messages", "messaging_postbacks", "messaging_referral", "comments"],
+} as const;
 
 export class MetaConnectError extends Error {
   constructor(
@@ -77,7 +93,7 @@ export class MetaConnect {
   }
 
   /** Посилання на вхід через Facebook. */
-  async start(actor: string): Promise<{ url: string; redirectUri: string }> {
+  async start(actor: string, opts: { comments?: boolean } = {}): Promise<{ url: string; redirectUri: string }> {
     const appId = this.d.runtime.get("META_APP_ID");
     if (!appId) throw new MetaConnectError("Спершу вкажіть App ID застосунку Meta");
     if (!this.d.runtime.get("META_APP_SECRET")) throw new MetaConnectError("Спершу вкажіть App Secret застосунку Meta");
@@ -89,7 +105,7 @@ export class MetaConnect {
       redirect_uri: this.redirectUri(),
       state,
       response_type: "code",
-      scope: META_SCOPES.join(","),
+      scope: [...META_SCOPES, ...(opts.comments ? META_COMMENT_SCOPES : [])].join(","),
     });
     return { url: `https://www.facebook.com/${this.d.graphVersion()}/dialog/oauth?${q}`, redirectUri: this.redirectUri() };
   }
@@ -198,12 +214,55 @@ export class MetaConnect {
       () => true,
       () => false,
     );
+    await this.subscribeApp().catch(() => undefined);
     return { page: page.name, instagram: page.instagram_business_account?.username ?? ig, adAccount: pick.adAccountId ?? null, subscribed, verifyTokenCreated };
   }
 
   /** POST /{page_id}/subscribed_apps — без цього Meta не шле повідомлення на вебхук. */
-  async subscribe(pageId: string, pageToken: string): Promise<void> {
-    await this.d.graph.post(`${pageId}/subscribed_apps`, pageToken, { subscribed_fields: WEBHOOK_FIELDS.join(",") });
+  async subscribe(pageId: string, pageToken: string): Promise<{ comments: boolean }> {
+    // Спершу з коментарями Facebook (feed); немає дозволу — без них, щоб не втратити повідомлення.
+    try {
+      await this.d.graph.post(`${pageId}/subscribed_apps`, pageToken, { subscribed_fields: [...WEBHOOK_FIELDS, WEBHOOK_FEED_FIELD].join(",") });
+      return { comments: true };
+    } catch {
+      await this.d.graph.post(`${pageId}/subscribed_apps`, pageToken, { subscribed_fields: WEBHOOK_FIELDS.join(",") });
+      return { comments: false };
+    }
+  }
+
+  /**
+   * 18.12.2026: підписки застосунку на вебхук (об'єкти page та instagram) — POST /{app-id}/subscriptions з токеном
+   * застосунку. Поле, на яке застосунку бракує дозволу, Meta відхиляє — тож пробуємо по одному, без нього.
+   */
+  async subscribeApp(): Promise<{ page: string[]; instagram: string[]; failed: string[] }> {
+    const appId = this.d.runtime.get("META_APP_ID"), secret = this.d.runtime.get("META_APP_SECRET");
+    const verify = this.d.runtime.get("META_VERIFY_TOKEN");
+    if (!appId || !secret || !verify) throw new MetaConnectError("Потрібні App ID, App Secret і Verify token");
+    if (!/^https:\/\//.test(this.d.publicUrl())) throw new MetaConnectError("PUBLIC_URL сервера має бути з https://");
+    const appToken = `${appId}|${secret}`;
+    const done = { page: [] as string[], instagram: [] as string[], failed: [] as string[] };
+    for (const object of ["page", "instagram"] as const) {
+      const ok: string[] = [];
+      for (const f of APP_WEBHOOK_FIELDS[object]) {
+        try {
+          await this.d.graph.post(`${appId}/subscriptions`, appToken, { object, callback_url: this.webhookUrl(), verify_token: verify, fields: [...ok, f].join(",") });
+          ok.push(f);
+        } catch {
+          done.failed.push(`${object}.${f}`);
+        }
+      }
+      done[object] = ok;
+    }
+    return done;
+  }
+
+  /** Оновити всі підписки (сторінка + застосунок) без повторного входу — кнопка в CRM. */
+  async resubscribe(): Promise<{ pageComments: boolean; app: { page: string[]; instagram: string[]; failed: string[] } }> {
+    const pageId = this.d.runtime.get("META_PAGE_ID"), token = this.d.runtime.get("META_PAGE_ACCESS_TOKEN");
+    if (!pageId || !token) throw new MetaConnectError("Спершу підключіть сторінку Facebook");
+    const page = await this.subscribe(pageId, token);
+    const app = await this.subscribeApp();
+    return { pageComments: page.comments, app };
   }
 
   private async pages(token: string): Promise<PageRow[]> {

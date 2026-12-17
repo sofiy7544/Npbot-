@@ -8,6 +8,7 @@ import type { Channel } from "@prisma/client";
 import type { ChannelSender, ChannelTarget } from "../../application/ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../shared/result.js";
 import { makeLogger } from "../../shared/logger.js";
+import { commentRoot, isCommentThread } from "../../domain/meta-threads.js";
 
 const log = makeLogger("meta.send");
 
@@ -41,7 +42,17 @@ export class MetaGraphSender implements ChannelSender {
   }
 
   async send(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    // 18.12.2026: гілка коментарів — публічна відповідь на коментар (або особисте у відповідь на нього).
+    if (isCommentThread(target.externalThreadId) && !target.privateReply) return this.replyToComment(target, text);
     return this.post(target, { text });
+  }
+
+  /** Публічна відповідь: Instagram — POST /{comment}/replies, Facebook — POST /{comment}/comments. */
+  private async replyToComment(target: ChannelTarget, text: string): Promise<Result<{ externalId: string | null }>> {
+    const commentId = target.replyTo || commentRoot(target.externalThreadId);
+    if (!commentId) return err(new AppError("channel.send_failed", "Немає коментаря, на який відповідати"));
+    const edge = target.channel === "INSTAGRAM" ? "replies" : "comments";
+    return this.graphPost(`${encodeURIComponent(commentId)}/${edge}`, { message: text }, target.channel, (j) => j.id ?? null);
   }
 
   /** Етап 10: фото з медіатеки (публічне https-посилання PUBLIC_URL/media/lib/…). */
@@ -52,28 +63,42 @@ export class MetaGraphSender implements ChannelSender {
 
   private async post(target: ChannelTarget, message: Record<string, unknown>): Promise<Result<{ externalId: string | null }>> {
     const node = this.cfg.pageId || "me";
+    const privateTo = target.privateReply ? target.replyTo || commentRoot(target.externalThreadId) : null;
     const body = {
-      recipient: { id: target.externalThreadId },
-      messaging_type: "RESPONSE",
+      recipient: privateTo ? { comment_id: privateTo } : { id: target.externalThreadId },
+      ...(target.humanAgent ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : { messaging_type: "RESPONSE" }),
       message,
     };
+    const r = await this.graphPost(`${node}/messages`, body, target.channel, (j) => j.message_id ?? null);
+    if (!r.ok && target.humanAgent && /permission|tag|human/i.test(r.error.message)) {
+      return err(new AppError("channel.send_failed", "Meta не дозволила відповідь після 24 годин: у застосунку Meta потрібен дозвіл «Human Agent» (App Review).", { code: r.error.context?.code }));
+    }
+    return r;
+  }
+
+  private async graphPost(
+    path: string,
+    body: Record<string, unknown>,
+    channel: Channel,
+    idOf: (j: { id?: string; message_id?: string }) => string | null,
+  ): Promise<Result<{ externalId: string | null }>> {
     try {
-      const res = await this.fetchImpl(this.url(`${node}/messages`), {
+      const res = await this.fetchImpl(this.url(path), {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.cfg.pageAccessToken}` },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(15_000),
       });
-      const json = (await res.json().catch(() => ({}))) as { message_id?: string; error?: { message?: string; code?: number; error_subcode?: number } };
+      const json = (await res.json().catch(() => ({}))) as { id?: string; message_id?: string; error?: { message?: string; code?: number; error_subcode?: number } };
       if (!res.ok || json.error) {
         const msg = json.error?.message ?? `HTTP ${res.status}`;
-        log.warn({ channel: target.channel, status: res.status, code: json.error?.code, sub: json.error?.error_subcode, msg }, "meta.send_failed");
+        log.warn({ channel, status: res.status, code: json.error?.code, sub: json.error?.error_subcode, msg }, "meta.send_failed");
         // 10 / 2018278 — поза 24-годинним вікном; 551 — користувач недоступний
         return err(new AppError("channel.send_failed", `Meta не прийняла повідомлення: ${msg}`, { code: json.error?.code }));
       }
-      return ok({ externalId: json.message_id ?? null });
+      return ok({ externalId: idOf(json) });
     } catch (e) {
-      log.warn({ channel: target.channel, err: String(e) }, "meta.send_network");
+      log.warn({ channel, err: String(e) }, "meta.send_network");
       return err(new AppError("channel.send_failed", `Meta недоступна: ${String(e)}`));
     }
   }

@@ -1383,7 +1383,9 @@
     return d.toLocaleDateString(loc(), { day: "2-digit", month: "2-digit" });
   }
   function author(m, c) {
-    if (m.direction === "IN") return esc(c.title || "Клієнт");
+    if (m.direction === "IN") return esc((m.meta && m.meta.fromName) || c.title || "Клієнт");
+    if (m.author === "manager:instagram") return "👤 Менеджер · в Instagram";
+    if (m.author === "manager:facebook") return "👤 Менеджер · у Facebook";
     if (m.author === "ai") return "🤖 ІІ-асистент";
     if (m.author === "ai:auto") return "🤖 ШІ (авто)";
     if (m.author === "bot") return "🛍 Бот магазину";
@@ -1507,8 +1509,10 @@
       return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
     }).join(" ");
     var isThreads = c.channel === "THREADS" && !c.manual;
+    var isComment = !!c.comment;
     var warn = "";
-    if (!c.windowOpen) warn = '<p class="notice">Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
+    if (!c.windowOpen) warn = '<p class="notice">Минуло понад 7 днів від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
+    else if (c.humanAgent) warn = '<p class="notice">Минуло понад 24 години — ІІ вже не може відповісти. Ваша відповідь піде з позначкою «живий менеджер» (Meta дозволяє до 7 днів).</p>';
     else if (!c.live) warn = '<p class="notice">Відправка в ' + esc(CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel) + " не налаштована на сервері — відповідь збережеться лише в CRM.</p>";
 
     $("#dialogView").innerHTML =
@@ -1516,7 +1520,8 @@
         '<button type="button" class="btn btn--ghost dv__back" data-act="back" aria-label="Назад до діалогів">' + icon("back") + "<span>Діалоги</span></button>" +
         '<h2 class="dv__title">' + ava(c, "ava--sm") + "<span>" + esc(who(c)) + "</span></h2>" +
         '<div class="dv__tools">' +
-        (isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
+        (isComment ? '<span class="tag" title="Відповідь на коментар — публічна, під постом. ІІ сюди не пише.">Коментар під постом</span>' :
+         isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
           '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
           '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
         '<button type="button" class="btn btn--sm" data-act="order" data-write>' + icon("receipt") + " Оформити замовлення</button>" +
@@ -1526,23 +1531,36 @@
         "</div>" +
       "</div>" +
       (orders ? '<div class="dv__orders"><span class="sub">Замовлення:</span> ' + orders + "</div>" : "") +
+      relatedBox(c) +
       flagsBox(c) +
       '<div class="dv__msgs" id="dvMsgs">' + renderMessages(c) + "</div>" +
       '<div class="dv__composeWrap">' +
       (isThreads ? '<div id="dvDrafts"></div>' : '<div id="dvHandoff"></div>') +
       warn +
       '<form class="dv__compose" id="dvCompose">' +
-      '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="' + (c.manual ? "Що Ви відповіли на платформі" : "Повідомлення") + '" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
+      '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="' + (c.manual ? "Що Ви відповіли на платформі" : isComment ? "Відповідь під коментарем" : "Повідомлення") + '" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
       '<button class="btn btn--primary send" type="submit" aria-label="Надіслати" title="Надіслати"' + (c.windowOpen ? "" : " disabled") + ">" + icon("send") + "</button>" +
       "</form>" +
+      (isComment ? '<label class="switch dv__private"><input type="checkbox" id="dvPrivate"> Відповісти в особисті (Direct / Messenger), а не під постом</label>' : "") +
       (c.manual ? '<p class="sub">Діалог додано вручну: CRM нічого не надсилає сама. Надішліть відповідь на платформі, а тут збережіть її текст — це історія для команди.</p>' : "") +
-      (isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
+      (isComment ? '<p class="sub">Відповідь видно всім під постом. Ціни й домовленості краще писати в особисті — позначте галочку вище (Meta дозволяє одне особисте повідомлення на коментар протягом 7 днів).</p>' :
+       isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
         : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>') +
       "</div>";
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
     if (isThreads) loadDrafts(c.id);
     else if (c.handoffReason) loadHandoff(c.id);
+  }
+  // 18.12.2026: інші діалоги тієї самої людини (прив'язані до одного клієнта: Instagram, Facebook, Telegram).
+  function relatedBox(c) {
+    var rel = c.related || [];
+    if (!rel.length) return "";
+    return '<div class="dv__orders"><span class="sub">Ця людина також пише:</span> ' + rel.map(function (r) {
+      var ch = CHANNEL[r.channel] ? CHANNEL[r.channel][1] : r.channel;
+      var what = /^comment:/.test(r.externalThreadId || "") ? "коментар" : "особисті";
+      return '<a href="#dialog-' + esc(r.id) + '" class="ordlink" data-open-dialog="' + esc(r.id) + '">' + esc(ch) + " · " + esc(what) + "</a>";
+    }).join(" ") + "</div>";
   }
   // Етап 10: «потрібен менеджер» (причина + чернетка ІІ) і «чек отримано — перевірити».
   function flagsBox(c) {
@@ -1594,7 +1612,10 @@
     if (!dlg.current || !text) return Promise.resolve();
     if (btn) btn.disabled = true;
     var id = dlg.current.id;
-    return api("/conversations/" + id + "/messages", { method: "POST", body: { text: text } }).then(function () {
+    var priv = $("#dvPrivate");
+    var body = { text: text };
+    if (priv && priv.checked) body.privateReply = true;
+    return api("/conversations/" + id + "/messages", { method: "POST", body: body }).then(function () {
       return openDialog(id).then(loadDialogs).then(function () { return true; });
     }).catch(function (ex) { toast(ex.message, true); return false; }).then(function (ok) { if (btn) btn.disabled = false; return ok; });
   }
@@ -1602,6 +1623,8 @@
   $("#dialogView").addEventListener("click", function (e) {
     var a = e.target.closest("[data-order]");
     if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
+    var od = e.target.closest("[data-open-dialog]");
+    if (od) { e.preventDefault(); openDialog(od.dataset.openDialog); return; }
     var hu = e.target.closest("[data-hdraft-use]");
     if (hu) { var tx = $("#dvText"); tx.value = hu.closest("[data-hdraft]").querySelector(".suggest__text").textContent; autoGrow(tx); tx.focus(); return; }
     var hs = e.target.closest("[data-hdraft-send]");
@@ -3019,7 +3042,10 @@
           '<div><button class="btn btn--sm" type="submit">' + esc(t("ig.save")) + "</button></div></form>" +
         '<p class="sub">' + esc(t("ig.meta.redirect")) + ' <code class="mono sel">' + esc(x.redirectUri || "") + "</code></p>" +
         '<div class="ig__acts"><button class="btn btn--primary btn--sm" data-ig-oauth' + (x.oauthReady ? "" : " disabled") + ">" + esc(t("ig.meta.oauth")) + "</button>" +
-          (x.userToken ? '<button class="btn btn--sm" data-ig-pick>' + esc(t("ig.meta.pick")) + "</button>" : "") + "</div>" +
+          (x.userToken ? '<button class="btn btn--sm" data-ig-pick>' + esc(t("ig.meta.pick")) + "</button>" : "") +
+          '<button class="btn btn--sm" data-ig-resub title="' + esc(t("ig.meta.resubHint")) + '">' + esc(t("ig.meta.resub")) + "</button></div>" +
+        '<label class="sub"><input type="checkbox" id="igCommentScopes"> ' + esc(t("ig.meta.comments")) + "</label>" +
+        '<p class="sub" id="igResub"></p>' +
         (x.oauthReady ? "" : '<p class="sub">' + esc(t("ig.meta.needApp")) + "</p>") +
         '<details><summary class="sub">' + esc(t("ig.meta.manual")) + '</summary><form class="ig__form" data-ig-form="metaToken" style="border:0">' +
           '<label>' + esc(t("ig.meta.token")) + '<textarea class="inp" name="token" rows="3" spellcheck="false"></textarea></label>' +
@@ -3312,7 +3338,20 @@
       return true;
     }
     if (e.target.closest("[data-ig-oauth]")) {
-      api("/integrations/meta/start", { method: "POST" }).then(function (r) { location.href = r.url; }, igFail("facebook"));
+      var cs = $("#igCommentScopes");
+      api("/integrations/meta/start", { method: "POST", body: { comments: !!(cs && cs.checked) } }).then(function (r) { location.href = r.url; }, igFail("facebook"));
+      return true;
+    }
+    if ((b = e.target.closest("[data-ig-resub]"))) {
+      b.disabled = true;
+      var rb = b;
+      api("/integrations/meta/webhooks", { method: "POST" }).then(function (r) {
+        rb.disabled = false;
+        var el = $("#igResub");
+        var okF = (r.app.page || []).map(function (f) { return "Facebook: " + f; }).concat((r.app.instagram || []).map(function (f) { return "Instagram: " + f; }));
+        if (el) el.textContent = t("ig.meta.resubOk") + " " + okF.join(", ") + (r.app.failed && r.app.failed.length ? " · " + t("ig.meta.resubNo") + " " + r.app.failed.join(", ") : "");
+        toast(t("ig.meta.resubDone"));
+      }, function (ex) { rb.disabled = false; igFail("facebook")(ex); });
       return true;
     }
     if (e.target.closest("[data-th-oauth]")) {

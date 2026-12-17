@@ -8,7 +8,7 @@
  */
 import type { Channel, Conversation } from "@prisma/client";
 import type { OrderNotifier } from "../../ports/notifier.js";
-import { type ConversationService, type IncomingInput, outsideWindow } from "./ConversationService.js";
+import { type ConversationService, type EchoInput, type IncomingInput, outsideWindow } from "./ConversationService.js";
 import type { AgentOutcome, SalesAgent } from "./SalesAgent.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { OPT_OUT_REPLY, RECEIPT_THANKS, isOptOut, isReceiptAttachment } from "../../../domain/sales-playbook.js";
@@ -59,6 +59,9 @@ export class HandleIncomingMessageUseCase {
     const rec = await this.d.conversations.recordIncoming(input);
     if (rec.duplicate) return { status: "duplicate" };
     let conv = rec.conversation;
+    // 18.12.2026: номер телефону в повідомленні → прив'язуємо діалог до клієнта (Instagram + Facebook однієї людини).
+    const linked = await this.d.conversations.autoLinkCustomer(conv, input.text);
+    if (linked && !conv.customerId) conv = { ...conv, customerId: linked };
 
     if (!conv.title && this.d.profileLookup) {
       const name = await this.d.profileLookup(conv.channel, conv.externalThreadId).catch(() => null);
@@ -105,6 +108,26 @@ export class HandleIncomingMessageUseCase {
     }
 
     return { status: "ai", conversationId: conv.id, done: this.schedule(conv) };
+  }
+
+  /**
+   * 18.12.2026: наш акаунт написав клієнту НЕ з CRM (менеджер у застосунку Instagram / Meta Business Suite):
+   * записуємо в історію і вимикаємо ІІ в діалозі, щоб він не відповідав поверх людини.
+   */
+  async echo(input: EchoInput): Promise<"recorded" | "own" | "duplicate"> {
+    return this.d.conversations.recordEcho(input);
+  }
+
+  /**
+   * 18.12.2026: новий коментар під постом Instagram / Facebook → гілка в «Діалогах» (без ІІ: відповідь публічна,
+   * її пише менеджер) + сповіщення менеджерам.
+   */
+  async comment(input: IncomingInput): Promise<"recorded" | "duplicate"> {
+    const rec = await this.d.conversations.recordIncoming({ ...input, startAi: false });
+    if (rec.duplicate) return "duplicate";
+    const where = input.channel === "INSTAGRAM" ? "Instagram" : "Facebook";
+    await this.alert(rec.conversation, `💬 Новий коментар під постом (${where}):\n${preview(input.text)}`);
+    return "recorded";
   }
 
   private async holdAck(conv: Conversation): Promise<void> {

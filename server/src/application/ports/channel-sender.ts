@@ -13,6 +13,10 @@ export type ChannelTarget = {
   replyTo?: string | null;
   /** Етап 12 (Telegram): додати під повідомленням кнопку «🛍 Відкрити магазин» (Mini App). */
   shopButton?: boolean;
+  /** 18.12.2026 (Meta): відповідь менеджера після 24 год (до 7 днів) — з позначкою HUMAN_AGENT. */
+  humanAgent?: boolean;
+  /** 18.12.2026 (Meta): особисте повідомлення у відповідь на коментар replyTo (recipient.comment_id). */
+  privateReply?: boolean;
 };
 
 export interface ChannelSender {

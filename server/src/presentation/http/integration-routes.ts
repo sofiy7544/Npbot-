@@ -13,6 +13,7 @@
  *   GET    /integrations/meta/assets          сторінки, Instagram, рекламні акаунти (без токенів)
  *   POST   /integrations/meta/select          { pageId, instagram?, adAccountId? }
  *   POST   /integrations/meta/token           { token } — ручне підключення (токен сторінки або користувача)
+ *   POST   /integrations/meta/webhooks        оновити підписки вебхука (сторінка + застосунок)
  *   POST   /integrations/meta/verify-token    показати Verify token (для налаштування вебхука; пишеться в журнал)
  *   POST   /integrations/threads/app          { appId?, appSecret? }   (етап 7)
  *   POST   /integrations/threads/start        → посилання «Підключити Threads» ({review:true} — + дозволи для App Review)
@@ -182,7 +183,17 @@ export async function registerIntegrationRoutes(
 
   crm.post("/integrations/meta/start", async (req, reply) => {
     try {
-      return { ok: true, ...(await d.meta.start(actor(req))) };
+      const comments = (req.body as { comments?: unknown } | null)?.comments === true;
+      return { ok: true, ...(await d.meta.start(actor(req), { comments })) };
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  // 18.12.2026: оновити підписки вебхука (ехо, коментарі, прихід з реклами) без повторного входу.
+  crm.post("/integrations/meta/webhooks", async (req, reply) => {
+    try {
+      return { ok: true, ...(await d.meta.resubscribe()) };
     } catch (e) {
       return fail(reply, e);
     }

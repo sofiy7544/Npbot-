@@ -10,6 +10,7 @@ import { makeLogger } from "../../../shared/logger.js";
 import { advanceStage, type FunnelStage } from "../../../domain/sales-playbook.js";
 import { isManualThread } from "../../../domain/social.js";
 import { amountDueNow } from "../../../domain/miniapp.js";
+import { commentRoot, isCommentThread, metaSendMode, phonesInText, HUMAN_AGENT_MS } from "../../../domain/meta-threads.js";
 
 const log = makeLogger("conversations");
 
@@ -17,8 +18,9 @@ const log = makeLogger("conversations");
 export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
 const WINDOWED: readonly Channel[] = ["FACEBOOK", "INSTAGRAM"];
 
-export function outsideWindow(channel: Channel, lastIncomingAt: Date | null, now = new Date()): boolean {
+export function outsideWindow(channel: Channel, lastIncomingAt: Date | null, now = new Date(), externalThreadId = ""): boolean {
   if (!WINDOWED.includes(channel)) return false;
+  if (isCommentThread(externalThreadId)) return false; // 18.12.2026: публічна відповідь на коментар — без вікна
   if (!lastIncomingAt) return true;
   return now.getTime() - lastIncomingAt.getTime() > MESSAGING_WINDOW_MS;
 }
@@ -30,6 +32,20 @@ export type IncomingInput = {
   text: string;
   at?: Date;
   title?: string | null;
+  meta?: Record<string, unknown>;
+  /** 18.12.2026: новий діалог одразу без ІІ (гілки коментарів — відповідає лише менеджер). */
+  startAi?: boolean;
+};
+
+/** 18.12.2026: повідомлення, яке наш акаунт надіслав НЕ з CRM (менеджер у Instagram / Meta Business Suite). */
+export type EchoInput = {
+  channel: Channel;
+  externalThreadId: string;
+  externalId: string;
+  text: string;
+  at?: Date;
+  /** Хто: «manager:instagram» / «manager:facebook». */
+  author: string;
   meta?: Record<string, unknown>;
 };
 
@@ -61,7 +77,7 @@ export class ConversationService {
     const conversation =
       existing ??
       (await this.prisma.conversation
-        .create({ data: { channel: input.channel, externalThreadId: input.externalThreadId, title: input.title ?? null, lastMessageAt: at } })
+        .create({ data: { channel: input.channel, externalThreadId: input.externalThreadId, title: input.title ?? null, lastMessageAt: at, ...(input.startAi === false ? { aiEnabled: false } : {}) } })
         .catch(async (e) => {
           // два вебхуки одночасно створили той самий діалог
           if ((e as { code?: string }).code === "P2002") {
@@ -110,9 +126,72 @@ export class ConversationService {
     }
   }
 
+  /**
+   * 18.12.2026: ехо — наш акаунт написав клієнту поза CRM. Якщо це наша ж відправка з CRM (той самий mid або
+   * той самий текст за останні 3 хв, ще без mid) — нічого не робимо. Інакше записуємо як відповідь менеджера
+   * і вимикаємо ІІ в діалозі: людина вже веде розмову, ІІ не має писати поверх неї.
+   * Повертає "recorded" | "own" (наша відправка) | "duplicate".
+   */
+  async recordEcho(e: EchoInput): Promise<"recorded" | "own" | "duplicate"> {
+    const at = e.at ?? new Date();
+    const where = { channel_externalThreadId: { channel: e.channel, externalThreadId: e.externalThreadId } };
+    let conv = await this.prisma.conversation.findUnique({ where });
+    if (conv) {
+      const seen = await this.prisma.message.findUnique({ where: { conversationId_externalId: { conversationId: conv.id, externalId: e.externalId } }, select: { id: true } });
+      if (seen) return "duplicate";
+      const twin = await this.prisma.message.findFirst({
+        where: { conversationId: conv.id, direction: "OUT", text: e.text.slice(0, 8000), createdAt: { gte: new Date(at.getTime() - 3 * 60_000) }, author: { notIn: ["manager:instagram", "manager:facebook"] } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, externalId: true },
+      });
+      if (twin) {
+        if (!twin.externalId) await this.prisma.message.update({ where: { id: twin.id }, data: { externalId: e.externalId } }).catch(() => {});
+        return "own";
+      }
+    } else {
+      conv = await this.prisma.conversation
+        .create({ data: { channel: e.channel, externalThreadId: e.externalThreadId, lastMessageAt: at, aiEnabled: false, status: "WAITING" } })
+        .catch(() => this.prisma.conversation.findUniqueOrThrow({ where }));
+    }
+    try {
+      await this.prisma.message.create({
+        data: { conversationId: conv.id, direction: "OUT", author: e.author, text: e.text.slice(0, 8000), externalId: e.externalId, meta: { ...(e.meta ?? {}), source: "meta_inbox" } as Prisma.InputJsonValue, createdAt: at },
+      });
+    } catch (x) {
+      if ((x as { code?: string }).code === "P2002") return "duplicate";
+      throw x;
+    }
+    await this.prisma.conversation.update({ where: { id: conv.id }, data: { lastMessageAt: at, unreadCount: 0, status: "WAITING", aiEnabled: false } });
+    log.info({ conversationId: conv.id, channel: e.channel }, "conversation.echo_recorded");
+    return "recorded";
+  }
+
+  /**
+   * 18.12.2026: клієнт написав номер телефону, а діалог ще не прив'язаний до клієнта — шукаємо клієнта з таким
+   * номером і прив'язуємо. Так Instagram і Facebook однієї людини показуються разом. Не кидає.
+   */
+  async autoLinkCustomer(conv: Conversation, text: string): Promise<bigint | null> {
+    if (conv.customerId) return conv.customerId;
+    try {
+      for (const phone of phonesInText(text)) {
+        const c = await this.prisma.customer.findFirst({ where: { OR: [{ phone }, { phones: { has: phone } }] }, select: { id: true } });
+        if (c) {
+          await this.prisma.conversation.update({ where: { id: conv.id }, data: { customerId: c.id } });
+          return c.id;
+        }
+      }
+    } catch (e) {
+      log.warn({ conversationId: conv.id, err: String(e) }, "conversation.autolink_failed");
+    }
+    return null;
+  }
+
   async recordOutgoing(conversationId: bigint, author: string, text: string, externalId: string | null, meta: Record<string, unknown> = {}, at?: Date): Promise<Message> {
-    const message = await this.prisma.message.create({
-      data: { conversationId, direction: "OUT", author, text, externalId, meta: meta as Prisma.InputJsonValue, ...(at ? { createdAt: at } : {}) },
+    const data = { conversationId, direction: "OUT" as const, author, text, externalId, meta: meta as Prisma.InputJsonValue, ...(at ? { createdAt: at } : {}) };
+    // Повідомлення вже надіслане — зберегти треба за будь-яких умов (той самий id каналу двічі — без id).
+    const message = await this.prisma.message.create({ data }).catch((e) => {
+      if ((e as { code?: string }).code === "P2002" && externalId) return this.prisma.message.create({ data: { ...data, externalId: null } });
+      throw e;
     });
     await this.prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
     return message;
@@ -266,7 +345,7 @@ export class ConversationService {
   /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». */
   async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string): Promise<boolean> {
     if (!this.sender.sendImage || conv.channel === "THREADS" || isManualThread(conv.externalThreadId)) return false;
-    if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
+    if (isCommentThread(conv.externalThreadId) || outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
     const r = await this.sender.sendImage({ channel: conv.channel, externalThreadId: conv.externalThreadId }, imageUrl, caption);
     if (!r.ok) {
       log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.image_failed");
@@ -315,17 +394,40 @@ export class ConversationService {
         return err(new AppError("channel.approval_required", `Авто-відповідь не дозволена: ${verdict.reason}`, { retry: verdict.retry === true, reason: verdict.reason }));
       }
     }
-    let replyTo: string | null = null;
+    // 18.12.2026: гілка коментарів Instagram / Facebook — відповідь публічна, тож пише лише людина (як у Threads).
+    const root = commentRoot(conv.externalThreadId);
+    const privateReply = root !== null && meta.privateReply === true;
+    if (root !== null && !requiresNoApproval(author)) {
+      return err(new AppError("channel.approval_required", "Відповіді на коментарі публічні — їх надсилає менеджер"));
+    }
+    let replyTo: string | null = root;
+    if (privateReply) {
+      // «Відповісти в Direct»: Meta дозволяє ОДНЕ особисте повідомлення на коментар протягом 7 днів.
+      const target = typeof meta.commentId === "string" ? meta.commentId : await this.lastIncomingExternalId(conv.id);
+      const lastIn = await this.lastIncomingAt(conv.id);
+      if (!target || !lastIn || Date.now() - lastIn.getTime() > HUMAN_AGENT_MS) {
+        return err(new AppError("channel.window_closed", "Написати в особисті у відповідь на коментар можна лише протягом 7 днів"));
+      }
+      replyTo = target;
+      meta = { ...meta, privateReply: true, commentId: target };
+    }
+    let humanAgent = false;
     if (conv.channel === "THREADS") {
       replyTo = typeof meta.replyToId === "string" ? meta.replyToId : await this.lastIncomingExternalId(conv.id);
       if (!replyTo) return err(new AppError("channel.send_failed", "Немає коментаря, на який відповідати"));
       meta = { ...meta, replyToId: replyTo };
     }
-    if (outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) {
-      return err(
+    if (root === null && outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) {
+      // 18.12.2026: живий менеджер може відповісти до 7 днів (позначка HUMAN_AGENT); ІІ — ні.
+      if (metaSendMode(await this.lastIncomingAt(conv.id), requiresNoApproval(author)) === "human_agent") {
+        humanAgent = true;
+        meta = { ...meta, humanAgent: true };
+      } else return err(
         new AppError(
           "channel.window_closed",
-          "Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.",
+          requiresNoApproval(author)
+            ? "Минуло понад 7 днів від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише."
+            : "Минуло понад 24 години від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.",
         ),
       );
     }
@@ -336,7 +438,10 @@ export class ConversationService {
       (await this.prisma.message.count({ where: { conversationId: conv.id, direction: "OUT" } }).catch(() => 1)) === 0;
     const saved: Message[] = [];
     for (const part of splitMessage(body, MAX_MESSAGE_LEN[conv.channel])) {
-      const r = await this.sender.send({ channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo, ...(shopButton ? { shopButton: true } : {}) }, part);
+      const r = await this.sender.send({
+        channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo,
+        ...(shopButton ? { shopButton: true } : {}), ...(humanAgent ? { humanAgent: true } : {}), ...(privateReply ? { privateReply: true } : {}),
+      }, part);
       shopButton = false;
       if (!r.ok) {
         log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.send_failed");
@@ -351,10 +456,10 @@ export class ConversationService {
    * Відповідь менеджера з CRM: надсилає, обнуляє непрочитані, статус «чекаємо клієнта».
    * Менеджер перехоплює розмову — ІІ в цьому діалозі вимикається (увімкнути можна в CRM).
    */
-  async managerReply(id: bigint, text: string, manager = "manager"): Promise<Result<Message[]>> {
+  async managerReply(id: bigint, text: string, manager = "manager", opts: { privateReply?: boolean } = {}): Promise<Result<Message[]>> {
     const conv = await this.getConversation(id);
     if (!conv) return err(new AppError("db.not_found", "Діалог не знайдено"));
-    const r = await this.sendToCustomer(conv, manager, text);
+    const r = await this.sendToCustomer(conv, manager, text, opts.privateReply ? { privateReply: true } : {});
     if (r.ok) await this.prisma.conversation.update({ where: { id }, data: { unreadCount: 0, status: "WAITING", aiEnabled: false } });
     if (r.ok) await this.resolveFlags(id, manager, { handoff: true });
     return r;
@@ -416,8 +521,25 @@ export class ConversationService {
     const messages = await this.history(id, 300);
     const lastIn = await this.lastIncomingAt(id);
     const manual = isManualThread(conv.externalThreadId);
+    const comment = isCommentThread(conv.externalThreadId);
+    const mode = comment || !WINDOWED.includes(conv.channel) ? "standard" : metaSendMode(lastIn, true);
+    // 18.12.2026: інші діалоги тієї самої людини (Instagram + Facebook + Telegram) — за прив'язаним клієнтом.
+    const related = conv.customerId
+      ? await this.prisma.conversation.findMany({
+          where: { customerId: conv.customerId, id: { not: conv.id } },
+          orderBy: { lastMessageAt: "desc" },
+          take: 10,
+          select: { id: true, channel: true, title: true, externalThreadId: true, lastMessageAt: true },
+        })
+      : [];
     // Ручний діалог: CRM лише фіксує відповідь, надіслану менеджером на платформі, — 24-годинне вікно Meta тут ні до чого.
-    return { ...conv, messages, manual, windowOpen: manual || !outsideWindow(conv.channel, lastIn), live: manual ? false : this.sender.isLive(conv.channel) };
+    return {
+      ...conv, messages, manual, comment, related,
+      windowOpen: manual || mode !== "closed",
+      /** Відповідь менеджера піде з позначкою HUMAN_AGENT (минуло 24 год, але не 7 днів). */
+      humanAgent: !manual && mode === "human_agent",
+      live: manual ? false : this.sender.isLive(conv.channel),
+    };
   }
 
   async unreadTotal(): Promise<number> {

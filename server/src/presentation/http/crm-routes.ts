@@ -647,11 +647,11 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.post("/conversations/:id/messages", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
-      const body = z.object({ text: z.string().trim().min(1).max(4000) }).strict().safeParse(req.body);
+      const body = z.object({ text: z.string().trim().min(1).max(4000), privateReply: z.boolean().optional() }).strict().safeParse(req.body);
       if (!body.success) return reply.code(400).send({ ok: false, error: "Порожнє або задовге повідомлення" });
-      const r = await conversations.managerReply(id, body.data.text, `manager:${req.principal!.login}`);
+      const r = await conversations.managerReply(id, body.data.text, `manager:${req.principal!.login}`, { privateReply: body.data.privateReply === true });
       if (!r.ok) {
-        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" ? 409 : 502;
+        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" || r.error.code === "channel.approval_required" ? 409 : 502;
         return reply.code(code).send({ ok: false, error: r.error.message });
       }
       return { ok: true, messages: r.value };
