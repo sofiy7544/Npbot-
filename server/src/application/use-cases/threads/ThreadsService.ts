@@ -558,6 +558,12 @@ export class ThreadsService {
         });
         if (rec.duplicate) continue;
         fresh++;
+        // 18.12.2026 (варіант «А»): Threads вимкнено в «Діалогах» — коментар лише збережено: без чернетки ІІ,
+        // без авто-відповіді, без сповіщень. Увімкнуть канал — історія на місці.
+        if (!(await this.d.conversations.channelEnabled("THREADS"))) {
+          if (rec.conversation.aiEnabled) await this.d.conversations.update(rec.conversation.id, { aiEnabled: false });
+          continue;
+        }
         // Threads: SalesAgent тут не працює — відповідь іде через чернетку (менеджер або авто-відповідь з рейками).
         if (rec.conversation.aiEnabled) await this.d.conversations.update(rec.conversation.id, { aiEnabled: false });
         await this.draft(rec.conversation, r.id, r.text, post.text ?? "", { fresh: true, username: user, permalink: r.permalink ?? post.permalink ?? null }).catch((e) =>

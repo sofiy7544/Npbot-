@@ -28,7 +28,7 @@ const Commit = Intake.extend({
 const bad = (reply: FastifyReply, err: z.ZodError) =>
   reply.code(400).send({ ok: false, error: err.issues.map((i) => `${i.path.join(".") || "поле"}: ${i.message}`).join("; ") });
 function fail(reply: FastifyReply, e: unknown) {
-  if (e instanceof SocialError) return reply.code(e.code === "not_found" ? 404 : 400).send({ ok: false, error: e.message });
+  if (e instanceof SocialError) return reply.code(e.code === "not_found" ? 404 : e.code === "disabled" ? 409 : 400).send({ ok: false, error: e.message });
   throw e;
 }
 const toInput = <T extends z.infer<typeof Intake>>(d: T) => ({

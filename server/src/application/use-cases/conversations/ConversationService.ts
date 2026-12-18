@@ -11,6 +11,7 @@ import { advanceStage, type FunnelStage } from "../../../domain/sales-playbook.j
 import { isManualThread } from "../../../domain/social.js";
 import { amountDueNow } from "../../../domain/miniapp.js";
 import { commentRoot, isCommentThread, metaSendMode, phonesInText, HUMAN_AGENT_MS } from "../../../domain/meta-threads.js";
+import { channelOn, channelWhere, NO_CHANNEL_FILTER, type DialogChannelsSource } from "../../../domain/dialog-channels.js";
 
 const log = makeLogger("conversations");
 
@@ -66,7 +67,19 @@ export class ConversationService {
     private readonly prisma: PrismaClient,
     private readonly sender: ChannelSender,
     private readonly threadsGate: () => ThreadsAutoGate | null = () => null,
+    /** 18.12.2026: увімкнені канали «Діалогів» (налаштування dialogs.channels). Не задано — усі. */
+    private readonly dialogChannels: DialogChannelsSource = NO_CHANNEL_FILTER,
   ) {}
+
+  /** Увімкнені канали «Діалогів»; null — фільтра немає. Помилка читання налаштувань — без фільтра не лишаємось: лише Telegram. */
+  async enabledChannels(): Promise<readonly string[] | null> {
+    return this.dialogChannels().catch(() => ["TELEGRAM"]);
+  }
+
+  /** Чи працює канал у «Діалогах» (вимкнений — ІІ мовчить, нагадувань і сповіщень немає, у CRM не видно). */
+  async channelEnabled(channel: Channel): Promise<boolean> {
+    return channelOn(await this.enabledChannels(), channel);
+  }
 
   /** Зберігає вхідне повідомлення. duplicate=true — це повідомлення вже було (повтор вебхука). */
   async recordIncoming(input: IncomingInput): Promise<{ conversation: Conversation; message: Message | null; isNewConversation: boolean; duplicate: boolean }> {
@@ -377,6 +390,10 @@ export class ConversationService {
   ): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
+    // 18.12.2026: канал вимкнено в «Діалогах» — сервер не пише туди ні від ІІ, ні від менеджера, ні від системи.
+    if (!(await this.channelEnabled(conv.channel))) {
+      return err(new AppError("channel.disabled", "Канал вимкнено в налаштуваннях (CRM → Налаштування → Діалоги)"));
+    }
     // Social Engine: діалог, доданий вручну, сервер не надсилає НІКОЛИ (доступу до платформи немає).
     // Менеджер надсилає сам на платформі — тут лише фіксуємо «надіслано вручну». ІІ/бот/система — відмова.
     if (isManualThread(conv.externalThreadId)) {
@@ -469,9 +486,12 @@ export class ConversationService {
     const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 200);
     const page = Math.max(opts.page ?? 1, 1);
     const q = opts.q?.trim();
+    const enabled = await this.enabledChannels();
+    const onlyOn = channelWhere(enabled);
     const where: Prisma.ConversationWhereInput = {
       ...(opts.status ? { status: opts.status } : {}),
-      ...(opts.channel ? { channel: opts.channel } : {}),
+      // 18.12.2026: лише увімкнені канали; вимкнений у фільтрі — порожній список.
+      ...(opts.channel ? { channel: channelOn(enabled, opts.channel) ? opts.channel : { in: [] } } : onlyOn ? { channel: onlyOn } : {}),
       ...(q
         ? {
             OR: [
@@ -499,6 +519,7 @@ export class ConversationService {
       total,
       page,
       pageSize,
+      channels: enabled,
       items: rows.map(({ messages, _count, ...c }) => ({
         ...c,
         lastMessage: messages[0] ? { text: messages[0].text, direction: messages[0].direction, author: messages[0].author, createdAt: messages[0].createdAt } : null,
@@ -510,6 +531,11 @@ export class ConversationService {
   }
 
   async get(id: bigint) {
+    const enabled = await this.enabledChannels();
+    // 18.12.2026: діалог вимкненого каналу — лише позначка «канал вимкнено» (історія не віддається; у базі вона ціла).
+    const head = await this.prisma.conversation.findUnique({ where: { id }, select: { id: true, channel: true, customerId: true } });
+    if (!head) return null;
+    if (!channelOn(enabled, head.channel)) return { id: head.id, channel: head.channel, customerId: head.customerId, disabled: true as const, unreadCount: 0 };
     const conv = await this.prisma.conversation.findUnique({
       where: { id },
       include: {
@@ -526,7 +552,7 @@ export class ConversationService {
     // 18.12.2026: інші діалоги тієї самої людини (Instagram + Facebook + Telegram) — за прив'язаним клієнтом.
     const related = conv.customerId
       ? await this.prisma.conversation.findMany({
-          where: { customerId: conv.customerId, id: { not: conv.id } },
+          where: { customerId: conv.customerId, id: { not: conv.id }, ...(channelWhere(enabled) ? { channel: channelWhere(enabled) } : {}) },
           orderBy: { lastMessageAt: "desc" },
           take: 10,
           select: { id: true, channel: true, title: true, externalThreadId: true, lastMessageAt: true },
@@ -534,7 +560,7 @@ export class ConversationService {
       : [];
     // Ручний діалог: CRM лише фіксує відповідь, надіслану менеджером на платформі, — 24-годинне вікно Meta тут ні до чого.
     return {
-      ...conv, messages, manual, comment, related,
+      ...conv, disabled: false as const, messages, manual, comment, related,
       windowOpen: manual || mode !== "closed",
       /** Відповідь менеджера піде з позначкою HUMAN_AGENT (минуло 24 год, але не 7 днів). */
       humanAgent: !manual && mode === "human_agent",
@@ -543,7 +569,8 @@ export class ConversationService {
   }
 
   async unreadTotal(): Promise<number> {
-    const r = await this.prisma.conversation.aggregate({ _sum: { unreadCount: true } });
+    const onlyOn = channelWhere(await this.enabledChannels());
+    const r = await this.prisma.conversation.aggregate({ _sum: { unreadCount: true }, ...(onlyOn ? { where: { channel: onlyOn } } : {}) });
     return r._sum.unreadCount ?? 0;
   }
 }

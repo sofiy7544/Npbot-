@@ -19,6 +19,7 @@
 | **Закупки и поставщики** | NEEDS VERIFICATION | purchase-api 49/49, браузер (компьютер и телефон) |
 | **Ежедневный отчёт владельцу в Telegram (21:00)** | NEEDS VERIFICATION | daily-report 20/20, daily-report-db 11/11 |
 | **Обновление sharp (уязвимость в обработке картинок)** | NEEDS VERIFICATION | stage7 114/114, stage10 167/167, сборка |
+| **«Діалоги»: пока только Telegram-бот** (Instagram / Facebook / Threads скрыты и выключены, данные целы; вернуть — Налаштування → «Діалоги: канали») | NEEDS VERIFICATION | test:dialogs 37/37, test:all, браузер (компьютер и телефон) |
 | Уведомления о заказах в Telegram-группы | BLOCKED | нет активной группы — владелец добавляет бота в группу |
 | ТТН и статусы посылок «Новой почты» | BLOCKED | нужен ключ API «Новой почты» |
 | Instagram и Threads | BLOCKED | Meta: подтверждение разработчика |

@@ -5,6 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { DEFAULT_TOPICS } from "../threads/observer-rules.js";
+import { DEFAULT_DIALOG_CHANNELS, DIALOG_CHANNELS } from "../../../domain/dialog-channels.js";
 
 export const SETTINGS_SCHEMA = {
   /** Глобальний вимикач ІІ-асистента (усі діалоги переходять до менеджера). */
@@ -67,6 +68,13 @@ export const SETTINGS_SCHEMA = {
   "report.daily": z.boolean(),
   /** ТТН створюється лише після підтвердження в групі Posta (коли Posta в режимі ACTIVE). */
   "ttn.confirmInPosta": z.boolean(),
+
+  // ── 18.12.2026: «Діалоги» — які канали показувати й обслуговувати (domain/dialog-channels.ts) ──
+  /**
+   * Увімкнені канали. Вимкнений — нічого не видаляється: нові повідомлення тихо зберігаються, але не видні в CRM,
+   * ІІ не відповідає, нагадування й сповіщення не йдуть, автовідповіді Threads не надсилаються.
+   */
+  "dialogs.channels": z.array(z.enum(DIALOG_CHANNELS)).min(1).max(DIALOG_CHANNELS.length).transform((a) => DIALOG_CHANNELS.filter((c) => a.includes(c))),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_SCHEMA;
@@ -97,6 +105,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "followup.enabled": true,
   "report.daily": true,
   "ttn.confirmInPosta": true,
+  "dialogs.channels": [...DEFAULT_DIALOG_CHANNELS],
 };
 
 export const SettingsPatchSchema = z
@@ -135,6 +144,8 @@ export class SettingsService {
 
   async update(patch: Partial<Settings>, actor: string): Promise<Settings> {
     const entries = Object.entries(patch).filter(([k]) => k in SETTINGS_SCHEMA);
+    // 18.12.2026: зміна каналів «Діалогів» — у журнал (хто, було → стало).
+    const dialogsBefore = patch["dialogs.channels"] ? await this.get("dialogs.channels") : null;
     await this.prisma.$transaction(
       entries.map(([key, v]) =>
         this.prisma.setting.upsert({
@@ -145,6 +156,12 @@ export class SettingsService {
       ),
     );
     this.cache = null;
+    const after = patch["dialogs.channels"];
+    if (dialogsBefore && after && dialogsBefore.join() !== after.join()) {
+      await this.prisma.auditLog
+        .create({ data: { action: "settings.dialogs_channels", entityType: "Setting", before: { channels: dialogsBefore }, after: { channels: after, by: actor } } })
+        .catch(() => undefined);
+    }
     return this.all();
   }
 }

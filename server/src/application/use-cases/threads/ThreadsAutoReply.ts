@@ -63,6 +63,8 @@ export class ThreadsAutoReply implements ThreadsAutoGate {
     if (author !== AUTO_AUTHOR) return { ok: false, reason: "не авто-відповідь" };
     const s = await this.d.settings.all();
     if (!s["threadsReplies.auto"]) return { ok: false, reason: "авто-відповіді вимкнено" };
+    // 18.12.2026: Threads вимкнено в «Діалогах» — авто-відповіді не йдуть (сам threadsReplies.auto не змінюємо).
+    if (!s["dialogs.channels"].includes("THREADS")) return { ok: false, reason: "Threads вимкнено в «Діалогах»", retry: true };
     if (!this.d.threads.connected) return { ok: false, reason: "Threads не підключено" };
     const replyTo = typeof meta.replyToId === "string" ? meta.replyToId : "";
     if (!replyTo) return { ok: false, reason: "немає коментаря, на який відповідати" };
@@ -96,6 +98,7 @@ export class ThreadsAutoReply implements ThreadsAutoGate {
   async processDue(max = 1): Promise<number> {
     const s = await this.d.settings.all();
     if (!s["threadsReplies.auto"] || !this.d.threads.connected) return 0;
+    if (!s["dialogs.channels"].includes("THREADS")) return 0;
     const due = await this.d.prisma.replyDraft.findMany({
       where: { auto: true, status: "PENDING", handoff: null, conversation: { channel: "THREADS" } },
       orderBy: { createdAt: "asc" },
@@ -154,6 +157,8 @@ export class ThreadsAutoReply implements ThreadsAutoGate {
     ]);
     return {
       enabled: s["threadsReplies.auto"],
+      /** 18.12.2026: Threads у «Діалогах» вимкнено — авто-відповіді стоять, хоч enabled і true. */
+      dialogsOn: s["dialogs.channels"].includes("THREADS"),
       connected: this.d.threads.connected,
       today,
       cap: AUTO_DAILY_CAP,

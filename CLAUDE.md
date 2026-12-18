@@ -223,6 +223,13 @@ product photo (`requireProductPhoto`). Threads posts: `threadsFormat` — 4 usef
 or links) per 1 «sell» (`nextThreadsFormat`). «⛔ Зупинити все» also turns off `autopilot.threads` and removes Threads from the queue.
 Test: `npm run test:content`.
 
+**Dialog channels** (`domain/dialog-channels.ts`, setting `dialogs.channels`, default `["TELEGRAM"]`, CRM → Налаштування →
+«Діалоги: канали», change → `AuditLog settings.dialogs_channels`): a disabled channel deletes nothing — incoming messages/comments are
+saved silently (no AI, no hold-ack, no profile lookup, no alerts), hidden from `ConversationService.list/unreadTotal/get` (get → `{disabled:true}`),
+dashboard «Потрібна дія» and the daily report; `sendToCustomer` refuses any author (`channel.disabled`); follow-ups, Threads drafts and
+`ThreadsAutoReply` stop (`threadsReplies.auto` itself untouched); `SocialService.intake` refuses; «Соцмережі» menu hidden when only Telegram
+is on. Services without the source (old tests) see all channels. Test: `npm run test:dialogs`.
+
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
 

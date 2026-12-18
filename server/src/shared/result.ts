@@ -69,6 +69,8 @@ export type ErrorCode =
   | "channel.window_closed"
   | "channel.approval_required"
   | "channel.manual_only"
+  /** 18.12.2026: канал вимкнено в «Діалогах» (налаштування dialogs.channels). */
+  | "channel.disabled"
 
   // AI assistant
   | "ai.api_error"

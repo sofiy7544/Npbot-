@@ -46,6 +46,7 @@ import { OpenAIClient } from "./infrastructure/ai/OpenAIClient.js";
 import { aiState } from "./infrastructure/ai/provider.js";
 import type { LlmClient } from "./application/ports/llm.js";
 import { ProductService } from "./application/use-cases/admin/ProductService.js";
+import { channelOn } from "./domain/dialog-channels.js";
 import { SettingsService } from "./application/use-cases/admin/SettingsService.js";
 import { TelegramChatService } from "./application/use-cases/admin/TelegramChatService.js";
 import { installSendGuard, ObservedMessageStore } from "./infrastructure/telegram/ChatModeGuard.js";
@@ -194,6 +195,8 @@ export async function buildContainer() {
       await notifier.orderUpdate(order, text);
     },
     async conversationAlert(conv, text) {
+      // 18.12.2026: канал вимкнено в «Діалогах» — менеджерам про нього не пишемо.
+      if (!channelOn(await settings.get("dialogs.channels").catch(() => ["TELEGRAM"]), conv.channel)) return;
       bus.emitEvent({ node: "tggroups", kind: "dialog_alert", text: `Діалог #${conv.id} потребує менеджера`, path: ["api", "tggroups"] });
       await notifier.conversationAlert(conv, text);
     },
@@ -259,6 +262,8 @@ export async function buildContainer() {
   products = new ProductService(prisma, afterCatalogChange);
   catalogReload = afterCatalogChange;
   const settings = new SettingsService(prisma);
+  // 18.12.2026: які канали працюють у «Діалогах» (CRM → Налаштування → Діалоги). Одне джерело для всіх сервісів.
+  const dialogChannels = () => settings.get("dialogs.channels");
   // Етап 10: «Реквізити ФОП» — лише з CRM (шифруються SecretBox), ніколи з коду чи промпту.
   const requisites = new RequisitesService(prisma, secretBox);
   const monoAcquiring = new MonoAcquiringService(prisma, secretBox, {
@@ -271,7 +276,7 @@ export async function buildContainer() {
   const mediaLibrary = new MediaLibrary({ prisma, signKey: config.ADMIN_API_TOKEN || secretBox.keyId });
   const clients = new ClientService(prisma);
   staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
-  const dashboard = new DashboardService(prisma);
+  const dashboard = new DashboardService(prisma, dialogChannels);
   const inventory = new InventoryService({
     prisma,
     stock,
@@ -373,7 +378,7 @@ export async function buildContainer() {
   // Етап 8: авто-відповіді під нашими постами Threads — вузький виняток (ThreadsAutoReply.check).
   // eslint-disable-next-line prefer-const
   let threadsAuto: ThreadsAutoReply;
-  const conversationService = new ConversationService(prisma, channelSender, () => threadsAuto ?? null);
+  const conversationService = new ConversationService(prisma, channelSender, () => threadsAuto ?? null, dialogChannels);
   customerUpdates = new CustomerOrderUpdates({ prisma, conversations: conversationService, realTtn: () => !isMockMode() });
   // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
   // змінитися без перезапуску — клієнт створюється під поточні значення.
@@ -486,11 +491,13 @@ export async function buildContainer() {
     dm: () => (adminNotifier.targets().length ? adminNotifier : null),
     enabled: () => settings.get("report.daily"),
     publicUrl: () => config.PUBLIC_URL,
+    dialogChannels,
   });
   const followUp = new FollowUpService({
     prisma,
     send: async (conv, author, text, meta) => ({ ok: (await conversationService.sendToCustomer(conv, author, text, meta)).ok }),
     enabled: async () => (await settings.get("followup.enabled")) && (await settings.get("ai.enabled")),
+    channelEnabled: (ch) => conversationService.channelEnabled(ch),
   });
   // Подія «нове повідомлення» на вузлі каналу (Instagram / Facebook / Telegram) → сервер → база.
   const handleIncoming = Object.assign(Object.create(handleIncomingRaw) as HandleIncomingMessageUseCase, {
@@ -644,7 +651,7 @@ export async function buildContainer() {
     threads,
     threadsExpected: () => config.THREADS_EXPECTED_USERNAME,
   });
-  const social = new SocialService({ prisma, cards: async () => (await integrations.cards()).cards });
+  const social = new SocialService({ prisma, cards: async () => (await integrations.cards()).cards, channels: dialogChannels });
   const socialBrowser = new SocialBrowserService({ prisma });
 
   const shopQueries = new ShopBotQueries(prisma);
