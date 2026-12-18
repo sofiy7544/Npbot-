@@ -64,6 +64,26 @@ async function testWebhookSignature(): Promise<void> {
   console.log("✅ mono: перевірка підпису вебхука (ECDSA P-256)");
 }
 
+async function testConfirmPaid(): Promise<void> {
+  // Аудит 18.12.2026: підписаний вебхук ≠ наш інвойс — звіряємо статус нашим токеном.
+  const statusFetch = (status: Record<string, unknown> | null) =>
+    (async (url: string) => {
+      assert.match(String(url), /\/invoice\/status\?invoiceId=inv_7$/);
+      return status ? ({ ok: true, json: async () => status } as Response) : ({ ok: false, json: async () => ({}) } as Response);
+    }) as unknown as typeof fetch;
+  const svc = (s: Record<string, unknown> | null) => new MonoAcquiringService(prismaWith("tok"), box, { fetch: statusFetch(s) });
+  const hook = { invoiceId: "inv_7", status: "success", amount: 999_900, reference: "42" };
+  const ok = await svc({ invoiceId: "inv_7", status: "success", amount: 20_000, ccy: 980, reference: "42" }).confirmPaid(hook);
+  assert.deepEqual(ok, { ok: true, amountUah: 200 }, "сума — з відповіді Mono, не з тіла вебхука");
+  assert.equal((await svc(null).confirmPaid(hook)).ok, false, "чужий інвойс (Mono відмовив нашому токену) — не зараховуємо");
+  assert.equal((await svc({ status: "processing", amount: 20_000, reference: "42" }).confirmPaid(hook)).ok, false, "не success — ні");
+  assert.equal((await svc({ status: "success", amount: 20_000, reference: "43" }).confirmPaid(hook)).ok, false, "інший reference — ні");
+  assert.equal((await svc({ status: "success", amount: 20_000, ccy: 840, reference: "42" }).confirmPaid(hook)).ok, false, "не гривні — ні");
+  const noTok = new MonoAcquiringService(prismaWith(null), box, { fetch: statusFetch(null) });
+  assert.equal((await noTok.confirmPaid(hook)).ok, false, "без токена — ні");
+  console.log("✅ mono: оплата зараховується лише після звірки статусу нашим токеном");
+}
+
 function testMessage(): void {
   // 18.12.2026 (власник): клієнту — лише посилання на оплату карткою, реквізити ФОП не надсилаються.
   const msg = payLinkMessage(2999, "https://pay.mbnk.biz/inv_1");
@@ -79,6 +99,7 @@ async function main(): Promise<void> {
   await testCreateInvoice();
   await testDisabled();
   await testWebhookSignature();
+  await testConfirmPaid();
   testMessage();
   console.log("mono-acquiring: усі перевірки пройдено");
 }

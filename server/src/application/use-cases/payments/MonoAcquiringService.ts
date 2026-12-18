@@ -21,7 +21,7 @@ const API = "https://api.monobank.ua/api/merchant";
 export const MONO_CCY_UAH = 980;
 
 export type MonoInvoice = { invoiceId: string; pageUrl: string };
-export type MonoWebhook = { invoiceId: string; status: string; amount: number; reference?: string; modifiedDate?: string };
+export type MonoWebhook = { invoiceId: string; status: string; amount: number; ccy?: number; reference?: string; modifiedDate?: string };
 
 type FetchLike = typeof fetch;
 
@@ -159,6 +159,23 @@ export class MonoAcquiringService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Аудит 18.12.2026: підпис X-Sign доводить лише, що вебхук від Mono, а не що інвойс — НАШ.
+   * Перепитуємо статус нашим токеном (чужий інвойс → помилка): оплату зараховуємо лише якщо
+   * success, той самий reference, гривні; сума — з відповіді Mono, а не з тіла вебхука.
+   */
+  async confirmPaid(w: MonoWebhook): Promise<{ ok: true; amountUah: number } | { ok: false; reason: string }> {
+    if (!w.invoiceId) return { ok: false, reason: "no_invoice" };
+    const s = await this.getStatus(w.invoiceId);
+    if (!s) return { ok: false, reason: "status_unavailable" };
+    if (s.status !== "success") return { ok: false, reason: `status_${String(s.status).slice(0, 20)}` };
+    if ((s.reference ?? "") !== (w.reference ?? "")) return { ok: false, reason: "reference_mismatch" };
+    if (s.ccy != null && s.ccy !== MONO_CCY_UAH) return { ok: false, reason: "currency" };
+    const amount = Number(s.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return { ok: false, reason: "amount" };
+    return { ok: true, amountUah: Math.round(amount / 100) };
   }
 
   private async fetchPubKey(force: boolean): Promise<string | null> {

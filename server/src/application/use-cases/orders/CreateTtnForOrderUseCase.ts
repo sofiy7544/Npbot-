@@ -19,7 +19,9 @@ import { sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.
 
 const log = makeLogger("orders.ttn");
 
-const INFLIGHT = new Set<string>();
+/** Одна операція з ТТН замовлення за раз (створення / видалення) — в межах процесу (сервер один). */
+export const TTN_INFLIGHT = new Set<string>();
+const INFLIGHT = TTN_INFLIGHT;
 const DEAD_SHIPMENT: readonly ShipmentStatus[] = ["CANCELLED"];
 
 export type TtnResult = { ttn: string; costOnSite: number | null; estimatedDelivery: Date | null; shipmentId: bigint };

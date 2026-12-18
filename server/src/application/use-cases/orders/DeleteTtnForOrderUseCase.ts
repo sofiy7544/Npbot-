@@ -13,6 +13,7 @@ import type { OrderNotifier } from "../../ports/notifier.js";
 import type { OrderStockHooks } from "./OrderService.js";
 import { sitePaymentApplies, sitePaymentOk } from "../../../domain/site-payment.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { TTN_INFLIGHT } from "./CreateTtnForOrderUseCase.js";
 
 const log = makeLogger("orders.ttn_delete");
 
@@ -30,6 +31,18 @@ export class DeleteTtnForOrderUseCase {
   ) {}
 
   async execute(orderId: bigint, actor: string): Promise<Result<DeleteTtnResult>> {
+    // Рев'ю 18.12.2026: спільний із створенням ТТН замок — два видалення / видалення під час створення не перетнуться.
+    const key = String(orderId);
+    if (TTN_INFLIGHT.has(key)) return err(new AppError("np.duplicate_ttn", "З ТТН цього замовлення вже щось відбувається — спробуйте за хвилину"));
+    TTN_INFLIGHT.add(key);
+    try {
+      return await this.run(orderId, actor);
+    } finally {
+      TTN_INFLIGHT.delete(key);
+    }
+  }
+
+  private async run(orderId: bigint, actor: string): Promise<Result<DeleteTtnResult>> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { shipments: { where: { deletedAt: null, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" } } },
@@ -48,7 +61,8 @@ export class DeleteTtnForOrderUseCase {
 
     // Спершу статус у НП: передану посилку видаляти не можна (і НП не дасть).
     const tr = await this.np.trackTtn(s.ttn, order.phone);
-    const code = tr.ok ? String(tr.value.statusCode) : null;
+    // «3» = «номер не знайдено» (НП ще не бачить щойно створену) — як невідомий статус: вирішує сама НП при видаленні.
+    const code = tr.ok && String(tr.value.statusCode) !== "3" ? String(tr.value.statusCode) : null;
     if (code && !DELETABLE.has(code))
       return fail(new AppError("validation.invalid_input", `Посилку вже передано Новій Пошті («${tr.ok ? tr.value.status : ""}») — видалити ТТН можна лише до відправки`));
     const alreadyDeletedInNp = code === "2";
@@ -80,7 +94,7 @@ export class DeleteTtnForOrderUseCase {
     });
     log.info({ orderId: String(orderId), ttn: s.ttn, alreadyDeletedInNp }, "order.ttn_deleted");
     if (this.stock && backTo !== order.status) await this.stock.orderStatus(orderId, backTo, actor);
-    if (this.notifier) void this.notifier.orderUpdate(order, `🗑 ТТН <code>${s.ttn}</code> видалено`).catch(() => {});
+    if (this.notifier) void this.notifier.orderUpdate({ ...after, status: backTo }, `🗑 ТТН <code>${s.ttn}</code> видалено`).catch(() => {});
     return ok({ ttn: s.ttn, alreadyDeletedInNp, unpaidFixed });
   }
 }

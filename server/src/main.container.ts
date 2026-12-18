@@ -31,7 +31,7 @@ import { OrderService, type OrderStockHooks } from "./application/use-cases/orde
 import { DeleteTtnForOrderUseCase } from "./application/use-cases/orders/DeleteTtnForOrderUseCase.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { TtnApprovalService, type Button as TtnButton } from "./application/use-cases/orders/TtnApprovalService.js";
-import type { Order } from "@prisma/client";
+import { Prisma, type Order } from "@prisma/client";
 import { paymentReceivedText, receiptText, suppliesArrivalText, ttnDoneText } from "./domain/group-posts.js";
 import { isSiteCheckout } from "./domain/site-payment.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
@@ -313,9 +313,16 @@ export async function buildContainer() {
     const chatId = await telegramChats.purposeChat("shipping");
     const api = tgApi();
     if (chatId != null && api) {
-      const m = await api.sendMessage(chatId, html, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-      await prisma.orderEvent.create({ data: { orderId, type: "ttn_posted", actor: "system", payload: { chatId, messageId: m.message_id, ttn } } });
-      return;
+      try {
+        const m = await api.sendMessage(chatId, html, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+        await prisma.orderEvent.create({ data: { orderId, type: "ttn_posted", actor: "system", payload: { chatId, messageId: m.message_id, ttn } } });
+        return;
+      } catch (e) {
+        // Рев'ю 18.12.2026: Posta не прийняла (ліміт, права бота) — номер не губимо, шлемо адмінам.
+        log.warn({ orderId: String(orderId), err: String(e) }, "ttn.posta_send_failed");
+        await adminNotifier.send(`⚠️ Posta не прийняла повідомлення — ТТН надсилаю сюди.\n\n${html}`).catch(() => 0);
+        return;
+      }
     }
     await adminNotifier.send(`⚠️ Posta не в режимі «Активний» — ТТН надсилаю сюди.\n\n${html}`).catch(() => 0);
   };
@@ -806,6 +813,15 @@ export async function buildContainer() {
   const monoWebhook = {
     mono: monoAcquiring,
     orders: orderService,
+    claimOnce: async (invoiceId: string, orderId: bigint) => {
+      try {
+        await prisma.setting.create({ data: { key: `mono.paid:${invoiceId.slice(0, 80)}`, value: { orderId: String(orderId) }, updatedBy: "mono:acquiring" } });
+        return true;
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false;
+        throw e;
+      }
+    },
     onPaid: async (p: { orderId: bigint; invoiceId: string; amountUah: number }) => {
       const o = await prisma.order.findUnique({ where: { id: p.orderId } }).catch(() => null);
       const who = o ? `${o.lastName} ${o.firstName}`.trim() : "";
@@ -820,7 +836,10 @@ export async function buildContainer() {
       const warn = short ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.` : "";
       // 18.12.2026: замовлення з сайту — оплату записуємо самі, і воно підтверджується (лише сайт; інші канали — як раніше).
       const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch(() => null) : null;
-      const next = rec?.recorded
+      const cancelled = o?.status === "CANCELLED";
+      const next = cancelled
+        ? "⚠️ <b>Але замовлення СКАСОВАНЕ</b> — не відправляйте, поверніть клієнту гроші в кабінеті Mono."
+        : rec?.recorded
         ? rec.confirmed
           ? "Оплату записано, замовлення з сайту підтверджено автоматично — можна створювати ТТН."
           : "Оплату записано в замовлення."
@@ -829,7 +848,7 @@ export async function buildContainer() {
         .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
         .catch(() => undefined);
       // Оплату вже записано (сайт) — у «Чеки» пішло «Оплату отримано»; «чек на перевірку» не дублюємо.
-      if (!rec?.recorded) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
+      if (!rec?.recorded && !cancelled) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
     },
   };
 

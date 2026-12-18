@@ -301,8 +301,16 @@ async function main() {
   assert((await updates.onStatus(o1!.id, "DELIVERED")) === "sent" && (await updates.onStatus(o1!.id, "NEW")) === "skipped", "отримано → повідомлення; інші статуси — ні");
   const st = calls.filter((x) => x.method === "sendMessage").map((x) => String(x.payload.text));
   assert(st.length === 3 && /підтверджено/.test(st[0]!) && /20450000012345/.test(st[1]!) && /отримано/.test(st[2]!), "тексти: підтверджено / відправлено з ТТН / отримано", st);
+  // Рев'ю 18.12.2026: ТТН видалили й створили нову — клієнт отримує новий номер (раз на кожну ТТН).
+  assert((await updates.onStatus(o1!.id, "SHIPPED")) === "duplicate", "та сама ТТН — вдруге не пишемо");
+  const sh1 = await prisma.shipment.findFirstOrThrow({ where: { orderId: o1!.id } });
+  await prisma.shipment.update({ where: { id: sh1.id }, data: { status: "CANCELLED", deletedAt: new Date() } });
+  const { id: _sid, createdAt: _ca, updatedAt: _ua, ...shCopy } = sh1;
+  await prisma.shipment.create({ data: { ...shCopy, idempotencyKey: `s12b:${o1!.id}`, ttn: "20450000067890", status: "CREATED" } as never });
+  calls.length = 0;
+  assert((await updates.onStatus(o1!.id, "SHIPPED")) === "sent" && /20450000067890/.test(String(calls[0]?.payload.text)), "нова ТТН — клієнту новий номер", calls[0]?.payload.text);
   const mockTtn = new CustomerOrderUpdates({ prisma, conversations, realTtn: () => false });
-  await prisma.orderEvent.deleteMany({ where: { orderId: o1!.id, type: "customer_dm:shipped" } });
+  await prisma.orderEvent.deleteMany({ where: { orderId: o1!.id, type: { startsWith: "customer_dm:shipped" } } });
   calls.length = 0;
   await mockTtn.onStatus(o1!.id, "SHIPPED");
   assert(calls.length === 1 && !/2045/.test(String(calls[0]!.payload.text)), "Нова Пошта в тестовому режимі — номер ТТН клієнту не надсилаємо", calls[0]?.payload.text);

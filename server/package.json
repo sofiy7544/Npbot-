@@ -23,7 +23,7 @@
     "test:meta-dialogs": "TG_BOT_DISABLED=true LOG_LEVEL=fatal tsx scripts/meta-dialogs.test.ts",
     "test:stage2": "npm run test:meta && npm run test:meta-dialogs && npm run test:agent",
     "test:stage3": "tsx scripts/stage3.test.ts",
-    "test:all": "npm run test:migrations && npm run test:dashboard && npm run test:orders && npm run test:stage2 && npm run test:stage3 && npm run test:stage4 && npm run test:content && npm run test:stage5 && npm run test:stage6 && npm run test:stage7 && npm run test:threads-pause && npm run test:stage8 && npm run test:stage9 && npm run test:stage10 && npm run test:stage11 && npm run test:stage12 && npm run test:stage13 && npm run test:dialogs && npm run test:seasons",
+    "test:all": "npm run test:migrations && npm run test:dashboard && npm run test:orders && npm run test:payments && npm run test:stage2 && npm run test:stage3 && npm run test:stage4 && npm run test:content && npm run test:stage5 && npm run test:stage6 && npm run test:stage7 && npm run test:threads-pause && npm run test:stage8 && npm run test:stage9 && npm run test:stage10 && npm run test:stage11 && npm run test:stage12 && npm run test:stage13 && npm run test:dialogs && npm run test:seasons",
     "test:parser:legacy": "tsx src/parser.test.ts && tsx src/parser.stress.test.ts && tsx src/parser.mass.test.ts && tsx src/parser.real.test.ts",
     "lint": "tsc --noEmit && eslint .",
     "prisma:generate": "prisma generate",
@@ -58,7 +58,8 @@
     "test:social-browser": "tsx scripts/social-browser-db.ts",
     "helper": "tsx src/helper/main.ts",
     "test:purchase-api": "tsx scripts/purchase-api.ts",
-    "test:finance-api": "tsx scripts/finance-api.ts"
+    "test:finance-api": "tsx scripts/finance-api.ts",
+    "test:payments": "LOG_LEVEL=fatal tsx src/application/use-cases/payments/MonoAcquiringService.test.ts && LOG_LEVEL=fatal tsx src/presentation/http/mono-routes.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

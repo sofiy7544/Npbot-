@@ -47,7 +47,9 @@ export class CustomerOrderUpdates {
       if (!conv || conv.optOut || !/^\d+$/.test(conv.externalThreadId)) return "skipped";
 
       // Ідемпотентність: подія створюється ДО відправки — дві одночасні зміни статусу не надішлють двічі.
-      const type = `customer_dm:${kind}`;
+      // Рев'ю 18.12.2026: «відправлено» — окремо для кожної ТТН (видалили й створили нову → клієнт отримає новий номер).
+      const shippedTtn = kind === "shipped" ? order.shipments[0]?.ttn ?? null : null;
+      const type = shippedTtn ? `customer_dm:shipped:${shippedTtn}` : `customer_dm:${kind}`;
       if (await this.d.prisma.orderEvent.findFirst({ where: { orderId, type }, select: { id: true } })) return "duplicate";
       await this.d.prisma.orderEvent.create({ data: { orderId, type, actor: "system", payload: { conversationId: String(conv.id) } } });
 
