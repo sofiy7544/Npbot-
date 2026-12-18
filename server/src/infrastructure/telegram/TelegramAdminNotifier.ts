@@ -13,10 +13,10 @@ import { InlineKeyboard } from "grammy";
 import type { HandoffInfo, ThreadsHandoffNotifier } from "../../application/use-cases/threads/ThreadsService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { type AdminReach, errorText, isChatUnreachable } from "./AdminReach.js";
+import { esc } from "../../shared/html.js";
 
 const log = makeLogger("tg.admin");
 
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function handoffText(i: HandoffInfo): string {
   const comment = i.comment.length > 400 ? `${i.comment.slice(0, 397)}…` : i.comment;

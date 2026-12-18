@@ -10,11 +10,10 @@ import type { ConversationRef, OrderNotifier, OrderWithItems } from "../../appli
 import type { ChatTargets } from "../../application/use-cases/admin/TelegramChatService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { orderTerms, paymentState } from "../../domain/shop-rules.js";
+import { esc } from "../../shared/html.js";
 
 const log = makeLogger("tg.notify");
 
-const esc = (s: unknown) =>
-  String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const uah = (n: number) => `${n.toLocaleString("uk-UA")} ₴`;
 
 const DELIVERY_LABEL: Record<string, string> = {

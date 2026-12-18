@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { EXPENSE_KEYS, MAX_MONEY } from "../../domain/finance-rules.js";
 import { FinanceError, type FinanceService } from "../../application/use-cases/finance/FinanceService.js";
+import { badInput as bad, idOf } from "./route-helpers.js";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "дата YYYY-MM-DD");
 const RangeQuery = z.object({ from: day.optional(), to: day.optional() }).strict();
@@ -17,12 +18,6 @@ function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof FinanceError) return reply.code(e.status).send({ ok: false, error: e.message });
   throw e;
 }
-const bad = (reply: FastifyReply, err: z.ZodError) =>
-  reply.code(400).send({ ok: false, error: err.issues.map((i) => `${i.path.join(".") || "поле"}: ${i.message}`).join("; ") });
-const idOf = (req: FastifyRequest) => {
-  const raw = (req.params as { id: string }).id;
-  return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
-};
 
 export async function registerFinanceRoutes(crm: FastifyInstance, finance: FinanceService, actor: (req: FastifyRequest) => string) {
   crm.get("/finance", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {

@@ -4,10 +4,8 @@
  */
 import { isMockMode } from "../../infrastructure/nova-poshta/np-mock.js";
 import type { OrderDraft } from "../../infrastructure/parser/parser.js";
+import { esc as escape } from "../../shared/html.js";
 
-function escape(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 const ICON: Record<string, string> = { ok: "✅", missing: "❌", guessed: "⚠️" };
 

@@ -6,14 +6,12 @@
  * Тут лише чисті функції (без бази й мережі) — їх перевіряють golden-діалоги в scripts/stage10.test.ts.
  */
 import { PREPAY_MIN, TERMS_BLOCK } from "./shop-rules.js";
+import { kyivHour } from "../shared/kyiv-time.js";
+
+export { kyivHour }; // старий шлях імпорту; реалізація — shared/kyiv-time.ts
 
 /** Фірмові емодзі магазину — помірно, 0–2 на повідомлення. */
 export const BRAND_EMOJI = ["🤍", "🫶🏼", "🧋", "💖", "💌", "✨", "🇺🇦📦"] as const;
-
-/** Година за Києвом (0–23). */
-export function kyivHour(now: Date): number {
-  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).format(now));
-}
 
 /** Привітання за часом доби (Київ), як пише магазин. */
 export function greeting(now: Date): string {

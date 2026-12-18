@@ -3,6 +3,7 @@
  * Чисті правила: коли надсилати і що в тексті. Дедуплікація — у DailyReportService (ключ у базі).
  */
 import { kyivDate, kyivHour } from "../shared/kyiv-time.js";
+import { esc } from "../shared/html.js";
 
 /** Звіт іде з 21:00 до 23:59 за Києвом (вікно — щоб повторити спробу, якщо Telegram був недоступний). */
 export const DAILY_REPORT_HOUR = 21;
@@ -25,7 +26,6 @@ export type DailyReportData = {
   content?: { published: number; failed: number; awaiting: number; checkIssues: number };
 };
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const money = (n: number) => `${Math.round(n).toLocaleString("uk-UA").replace(/[\u00a0\u202f]/g, " ")} ₴`;
 
 export function dailyReportText(d: DailyReportData, crmUrl?: string | null): string {

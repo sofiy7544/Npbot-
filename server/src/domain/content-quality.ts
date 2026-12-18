@@ -5,7 +5,7 @@
  * «Вибачте, я не можу»), не українська мова (для текстів ІІ), ціна в тексті ≠ ціні товару, задовгий
  * текст Threads, майже повтор недавнього поста Threads. Повертає список проблем — порожній = можна публікувати.
  */
-import { detectLang, nearDuplicate } from "../application/use-cases/threads/observer-rules.js";
+import { detectLang, nearDuplicate } from "./text-similarity.js";
 
 export const THREADS_LIMIT = 500;
 

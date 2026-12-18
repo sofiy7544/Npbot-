@@ -13,6 +13,7 @@ import type { ShopItem, ShopOrder } from "../../application/use-cases/bot/ShopBo
 import { errorText, isChatUnreachable } from "../../infrastructure/telegram/AdminReach.js";
 import { MENU_BUTTON, customerOrderNo } from "../../domain/miniapp.js";
 import { makeLogger } from "../../shared/logger.js";
+import { esc } from "../../shared/html.js";
 
 const log = makeLogger("tg.commands");
 
@@ -133,7 +134,6 @@ const STATUS: Record<Lang, Record<string, string>> = {
 };
 const LOCALE: Record<Lang, string> = { uk: "uk-UA", ru: "ru-UA", en: "en-GB" };
 const uah = (n: number, l: Lang) => `${n.toLocaleString(LOCALE[l])} ₴`;
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 export const T = {
   // Етап 12: коротке привітання (підпис до фото) + одна кнопка «🛍 Відкрити магазин» (Mini App).

@@ -5,6 +5,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AnalyticsError, type AnalyticsService } from "../../application/use-cases/analytics/AnalyticsService.js";
+import { idOf } from "./route-helpers.js";
 
 const OfferSchema = z
   .object({
@@ -19,10 +20,6 @@ const OfferSchema = z
   .strict();
 
 export async function registerAnalyticsRoutes(crm: FastifyInstance, analytics: AnalyticsService, actor: (req: FastifyRequest) => string): Promise<void> {
-  const idOf = (req: FastifyRequest) => {
-    const v = (req.params as { id?: string }).id ?? "";
-    return /^\d{1,18}$/.test(v) ? BigInt(v) : null;
-  };
   const fail = (e: unknown) => {
     if (e instanceof AnalyticsError) return { status: e.status, body: { ok: false, error: e.message } };
     throw e;

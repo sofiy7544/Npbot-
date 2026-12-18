@@ -104,6 +104,7 @@ import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.j
 import { CustomerOrderUpdates } from "./application/use-cases/orders/CustomerOrderUpdates.js";
 import { amountDueNow, miniAppUrl } from "./domain/miniapp.js";
 import { THANK_YOU } from "./domain/sales-playbook.js";
+import { esc } from "./shared/html.js";
 
 const log = makeLogger("container");
 
@@ -809,7 +810,6 @@ export async function buildContainer() {
   });
 
   // Еквайринг Mono: вебхук статусу оплати → «оплату отримано» + сповіщення менеджерам / у групу «Чеки».
-  const escTg = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const monoWebhook = {
     mono: monoAcquiring,
     orders: orderService,
@@ -851,7 +851,7 @@ export async function buildContainer() {
           : "Оплату записано в замовлення."
         : "Перевірте й підтвердьте відправку.";
       await adminNotifier
-        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
+        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${esc(o.number)}` : ""}${who ? ` · ${esc(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
         .catch(() => undefined);
       // Оплату вже записано (сайт) — у «Чеки» пішло «Оплату отримано»; «чек на перевірку» не дублюємо.
       if (!rec?.recorded && !cancelled) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);

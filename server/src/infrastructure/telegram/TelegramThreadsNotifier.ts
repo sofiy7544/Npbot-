@@ -9,10 +9,10 @@ import type { ThreadsComment } from "@prisma/client";
 import type { Redis } from "ioredis";
 import type { ApprovalRef, ThreadsCommentNotifier } from "../../application/use-cases/threads/ThreadsObserver.js";
 import { makeLogger } from "../../shared/logger.js";
+import { esc } from "../../shared/html.js";
 
 const log = makeLogger("tg.threads");
 
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function commentCard(c: ThreadsComment): string {
   const post = c.targetText.length > 280 ? `${c.targetText.slice(0, 277)}…` : c.targetText;

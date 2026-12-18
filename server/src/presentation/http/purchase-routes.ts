@@ -7,6 +7,7 @@ import { MAX_LINES, MAX_QTY, MAX_UNIT_COST, PURCHASE_STATUSES } from "../../doma
 import { MAX_MONEY } from "../../domain/finance-rules.js";
 import { PurchaseError, type PurchaseService } from "../../application/use-cases/purchases/PurchaseService.js";
 import { FinanceError } from "../../application/use-cases/finance/FinanceService.js";
+import { badInput as bad, idOf } from "./route-helpers.js";
 
 const text = (max: number) => z.string().trim().max(max);
 const SupplierBody = z.object({ name: text(120), contact: text(120).optional(), phone: text(40).optional(), note: text(500).optional() }).strict();
@@ -32,12 +33,6 @@ function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof PurchaseError || e instanceof FinanceError) return reply.code(e.status).send({ ok: false, error: e.message });
   throw e;
 }
-const bad = (reply: FastifyReply, err: z.ZodError) =>
-  reply.code(400).send({ ok: false, error: err.issues.map((i) => `${i.path.join(".") || "поле"}: ${i.message}`).join("; ") });
-const idOf = (req: FastifyRequest) => {
-  const raw = (req.params as { id: string }).id;
-  return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
-};
 const notFound = (reply: FastifyReply, what: string) => reply.code(404).send({ ok: false, error: `${what} не знайдено` });
 
 export async function registerPurchaseRoutes(crm: FastifyInstance, svc: PurchaseService, actor: (req: FastifyRequest) => string) {

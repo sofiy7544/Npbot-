@@ -9,6 +9,12 @@
  *   - не повторюємо себе (схожість з останніми 200 коментарями).
  */
 
+import { DUP_THRESHOLD, DUP_WINDOW, detectLang, nearDuplicate, normText as norm, similarity } from "../../../domain/text-similarity.js";
+import { kyivDate as kyivDay, kyivHour } from "../../../shared/kyiv-time.js";
+
+// Загальні текстові/часові функції живуть у domain/text-similarity.ts і shared/kyiv-time.ts; тут — для старих імпортів.
+export { DUP_THRESHOLD, DUP_WINDOW, detectLang, kyivDay, kyivHour, nearDuplicate, similarity };
+
 export const DAY_MS = 86_400_000;
 export const MAX_POST_AGE_MS = 48 * 3_600_000;
 export const ABSOLUTE_DAILY_CAP = 50;
@@ -19,8 +25,6 @@ export const SPACING_JITTER_MS = 7 * 60_000;
 export const AUTHOR_COOLDOWN_MS = 7 * DAY_MS;
 export const HOUR_FROM = 9;
 export const HOUR_TO = 22;
-export const DUP_WINDOW = 200;
-export const DUP_THRESHOLD = 0.6;
 export const MAX_COMMENT_LEN = 300;
 
 export const DEFAULT_TOPICS: string[] = [
@@ -80,7 +84,6 @@ function shouting(text: string): boolean {
 
 // ── Тематика ────────────────────────────────────────────────
 
-const norm = (s: string) => s.toLowerCase().replace(/[’'`]/g, "'").replace(/\s+/g, " ").trim();
 
 /**
  * Теми, які згадує пост (дешево: збіг основи слова — «кава» ≈ «кави», «кавою»; «офіс» ≈ «офісі»).
@@ -107,12 +110,6 @@ export function asksForRecommendation(text: string): boolean {
   return /(порадьте|посоветуйте|підкажіть|подскажите|recommend|suggestions?|що подарувати|что подарить|what (should i|to) (buy|get|gift)|який (термо|кухоль|термос)|какой (термо|термос|стакан)|best (tumbler|thermos|cup)|де купити|где купить)/i.test(text);
 }
 
-export function detectLang(text: string): "uk" | "ru" | "en" {
-  if (/[ґєії]/i.test(text)) return "uk";
-  if (/[ыэъё]/i.test(text)) return "ru";
-  if (/[а-я]/i.test(text)) return "uk";
-  return "en";
-}
 
 // ── Перевірка нашого коментаря ─────────────────────────────
 
@@ -135,38 +132,11 @@ export function draftProblem(text: string, post: { text: string }, previous: str
 }
 const PRODUCT_GLOBAL = new RegExp(PRODUCT.source, "gi");
 
-function trigrams(s: string): Set<string> {
-  const t = ` ${norm(s).replace(/[^\p{L}\p{N} ]/gu, "")} `;
-  const out = new Set<string>();
-  for (let i = 0; i + 3 <= t.length; i++) out.add(t.slice(i, i + 3));
-  return out;
-}
-
-export function similarity(a: string, b: string): number {
-  const A = trigrams(a);
-  const B = trigrams(b);
-  if (!A.size || !B.size) return 0;
-  let inter = 0;
-  for (const x of A) if (B.has(x)) inter++;
-  return inter / (A.size + B.size - inter);
-}
-
-/** Майже повтор (схожість триграм ≥ 0.6) з будь-яким із останніх 200 коментарів. */
-export function nearDuplicate(text: string, previous: string[], threshold = DUP_THRESHOLD): boolean {
-  return previous.slice(0, DUP_WINDOW).some((p) => similarity(text, p) >= threshold);
-}
 
 // ── Ліміти й інтервали ──────────────────────────────────────
 
 export type PublishedLite = { targetUsername: string; rootId: string; publishedAt: Date };
 
-/** Година за Києвом. */
-export function kyivHour(d: Date): number {
-  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).format(d));
-}
-export function kyivDay(d: Date): string {
-  return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
-}
 
 export function effectiveCap(cap: number): number {
   return Math.max(0, Math.min(ABSOLUTE_DAILY_CAP, Math.floor(cap)));

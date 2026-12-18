@@ -37,6 +37,7 @@ import {
 import { makeLogger } from "../../../shared/logger.js";
 import type { LlmClient, LlmMessage, LlmTurn, ToolCall, ToolResult, ToolSpec } from "../../ports/llm.js";
 import { AnthropicClient, toAnthropicTool, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("ai.agent");
 
@@ -709,7 +710,6 @@ export class SalesAgent {
   }
 }
 
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Нові повідомлення клієнта після нашої останньої відповіді (разом). */
 function freshCustomerText(history: Message[]): string {

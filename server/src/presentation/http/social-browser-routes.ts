@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { BROWSER_PLATFORMS, COMMAND_KINDS } from "../../domain/social-browser.js";
 import { SocialBrowserError, type SocialBrowserService } from "../../application/use-cases/social/SocialBrowserService.js";
+import { badInput as bad, idOf } from "./route-helpers.js";
 
 /** Створення / перейменування / видалення акаунтів і помічники — лише власник. Відкрити / перевірити — команда. */
 export const SOCIAL_BROWSER_OWNER_ONLY = [
@@ -38,16 +39,10 @@ const Report = z
   })
   .strict();
 
-const bad = (reply: FastifyReply, err: z.ZodError) =>
-  reply.code(400).send({ ok: false, error: err.issues.map((i) => `${i.path.join(".") || "поле"}: ${i.message}`).join("; ") });
 function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof SocialBrowserError) return reply.code(e.status).send({ ok: false, error: e.message });
   throw e;
 }
-const idOf = (req: FastifyRequest, key = "id") => {
-  const raw = (req.params as Record<string, string>)[key] ?? "";
-  return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
-};
 
 export async function registerSocialBrowserRoutes(crm: FastifyInstance, svc: SocialBrowserService, actor: (req: FastifyRequest) => string) {
   crm.get("/social/accounts", async () => ({ ok: true, ...(await svc.list()) }));

@@ -36,6 +36,7 @@ import { ThreadsError, type ThreadsService } from "../../application/use-cases/t
 import { ObserverError, type ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
 import type { ThreadsAutoReply } from "../../application/use-cases/threads/ThreadsAutoReply.js";
 import { LinkError, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
+import { parseId as big } from "./route-helpers.js";
 
 export type ThreadsDepsHttp = {
   service: ThreadsService;
@@ -55,7 +56,6 @@ export const THREADS_OWNER_ONLY: { method: string; path: RegExp }[] = [
   { method: "PATCH", path: /^\/api\/crm\/threads\/auto$/ },
 ];
 
-const big = (raw: string | undefined): bigint | null => (raw && /^\d{1,18}$/.test(raw) ? BigInt(raw) : null);
 
 function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof ObserverError || e instanceof ThreadsError || e instanceof LinkError) return reply.code(e.status).send({ ok: false, error: e.message });

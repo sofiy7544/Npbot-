@@ -6,8 +6,8 @@
 import { InlineKeyboard } from "grammy";
 import type { ThreadsLink } from "@prisma/client";
 import { ThreadsLinks, type Capability } from "../../application/use-cases/threads/ThreadsLinks.js";
+import { esc } from "../../shared/html.js";
 
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Telegram обмежує текст copy_text 256 символами. */
 const COPY_MAX = 256;

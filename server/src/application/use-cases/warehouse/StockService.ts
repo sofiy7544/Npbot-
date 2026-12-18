@@ -12,6 +12,7 @@
 import type { OrderStatus, Prisma, PrismaClient, Product } from "@prisma/client";
 import { makeLogger } from "../../../shared/logger.js";
 import { available, deltaFor, initialStockState, isLow, reorderSuggestion, stockTransition, type StockAction } from "./stock-rules.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("stock");
 
@@ -27,7 +28,6 @@ export class StockError extends Error {
 }
 
 type Tx = Prisma.TransactionClient;
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export class StockService {
   constructor(

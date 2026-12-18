@@ -12,6 +12,7 @@ import { codPaidShortfall, codPaidShortfallMessage, orderTerms, paymentState, pr
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("orders");
 
@@ -511,7 +512,7 @@ export class OrderService {
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";
-      const why = patch.status === "CANCELLED" && patch.cancelReason?.trim() ? ` · причина: ${patch.cancelReason.trim().slice(0, 200).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}` : ""; // текст іде в Telegram як HTML
+      const why = patch.status === "CANCELLED" && patch.cancelReason?.trim() ? ` · причина: ${esc(patch.cancelReason.trim().slice(0, 200))}` : ""; // текст іде в Telegram як HTML
       void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}${why}`).catch((e) => log.warn({ orderId: String(id), err: String(e) }, "order.notify_failed"));
     }
     return ok(order);

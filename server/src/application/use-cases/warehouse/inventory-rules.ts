@@ -2,6 +2,7 @@
  * Етап 9: інвентаризація — чисті функції (розбір відповідей, підсумок, час щомісячного запиту, куди слати).
  */
 import { kyivDate, kyivHour } from "../../../shared/kyiv-time.js";
+import { esc } from "../../../shared/html.js";
 
 export const MONTHLY_DAY = 1;
 export const MONTHLY_HOUR = 10;
@@ -108,7 +109,6 @@ export function suppliesTarget(optionOn: boolean, chatMode: string | null): "gro
   return optionOn && chatMode === "ACTIVE" ? "group" : "dm";
 }
 
-const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Текст запиту: список залишків + як відповісти. */
 export function requestText(period: string, lines: readonly LineLite[], crmUrl: string | null): string {

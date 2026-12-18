@@ -16,6 +16,7 @@ import { nextThreadsFormat, templateText, type ThreadsFormat } from "./ContentGe
 import { contentProblems, threadsLength, THREADS_LIMIT } from "../../../domain/content-quality.js";
 import { addDays, dayNumber, kyivDate, kyivMidnight, kyivTime } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("content");
 
@@ -137,7 +138,6 @@ const ACTIVE: ContentStatus[] = ["DRAFT", "SCHEDULED", "PUBLISHING", "FAILED"];
 const isGenerated = (createdBy: string) => createdBy === "ai" || createdBy === "template";
 const KIND_UK = { STORY: "сторіс", POST: "пост" } as const;
 const CH_UK: Record<string, string> = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads" };
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** Позначка проблем перевірки якості в полі error чернетки. */
 const QUALITY_MARK = "⚠️ Перевірка якості: ";
 

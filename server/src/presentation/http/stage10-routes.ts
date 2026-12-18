@@ -32,6 +32,7 @@ import { CLIENT_SORTS, ClientError, ClientService } from "../../application/use-
 import { MEDIA_MAX_BYTES, MediaError, type MediaLibrary } from "../../application/use-cases/media/MediaLibrary.js";
 import { WaitlistError, type WaitlistService } from "../../application/use-cases/waitlist/WaitlistService.js";
 import type { ConversationService } from "../../application/use-cases/conversations/ConversationService.js";
+import { idOf, parseId as big } from "./route-helpers.js";
 
 export type Stage10DepsHttp = {
   prisma: PrismaClient;
@@ -46,8 +47,6 @@ export type Stage10DepsHttp = {
 const MEDIA_BODY_LIMIT = 12 * 1024 * 1024; // base64 від 8 МБ ≈ 11 МБ
 const IMPORT_BODY_LIMIT = 6 * 1024 * 1024;
 
-const big = (raw: string): bigint | null => (/^\d{1,18}$/.test(raw) ? BigInt(raw) : null);
-const idOf = (req: FastifyRequest) => big((req.params as { id: string }).id);
 const truthy = (v: unknown) => v === true || v === "1" || v === "true" || v === "on";
 
 function fail(reply: FastifyReply, e: unknown) {

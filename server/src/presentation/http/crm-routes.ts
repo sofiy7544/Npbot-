@@ -39,6 +39,7 @@ import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../..
 const manualOrderQueue = serial();
 import type { PrismaClient } from "@prisma/client";
 import { clientIp } from "../../shared/client-ip.js";
+import { idOf } from "./route-helpers.js";
 
 const OrderStatusEnum = z.enum(["NEW", "CONFIRMED", "SHIPPED", "DELIVERED", "REFUSED", "RETURNED", "CANCELLED"]);
 const DeliveryEnum = z.enum(["NP_BRANCH", "NP_POSTOMAT", "NP_COURIER"]);
@@ -151,10 +152,6 @@ const ProductCreateSchema = z
   .strict();
 const ProductPatchSchema = z.object({ ...ProductFields, ...ProductStockFields }).partial().strict();
 
-function parseId(raw: string): bigint | null {
-  return /^\d{1,18}$/.test(raw) ? BigInt(raw) : null;
-}
-const idOf = (req: FastifyRequest) => parseId((req.params as { id: string }).id);
 
 function badRequest(reply: FastifyReply, error: z.ZodError) {
   const i = error.issues[0];

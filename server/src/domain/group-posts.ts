@@ -7,11 +7,11 @@
  * Чисті функції: HTML для parse_mode "HTML", усе, що від людей, екранується.
  */
 
-export type GroupPurpose = "shipping" | "payments" | "supplies" | "payments_log";
+import { esc } from "../shared/html.js";
 
-export function esc(s: string | null | undefined): string {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+export { esc }; // старий публічний шлях; спільна реалізація — shared/html.ts
+
+export type GroupPurpose = "shipping" | "payments" | "supplies" | "payments_log";
 
 function money(n: number): string {
   return `${Math.round(n).toLocaleString("uk-UA").replace(/[  ]/g, " ")} ₴`;

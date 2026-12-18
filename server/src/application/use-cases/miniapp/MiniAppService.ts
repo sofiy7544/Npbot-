@@ -16,6 +16,7 @@ import { REQUISITES_BY_MANAGER, payLinkMessage } from "../../../domain/sales-pla
 import { amountDueNow, groupCatalog, miniAppConfirmation, miniLang, type CatalogItem, type MiniModel } from "../../../domain/miniapp.js";
 import type { WebAppUser } from "../../../shared/telegram-webapp.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("miniapp");
 
@@ -43,7 +44,6 @@ export type AfterOrderInput = {
 
 export type AfterOrderResult = { conversationId: bigint | null; confirmed: boolean; requisites: "sent" | "manager" | "skipped"; customerLinked: boolean };
 
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 export function telegramTitle(u: WebAppUser): string {
   const name = [u.first_name, u.last_name].filter(Boolean).join(" ").trim();

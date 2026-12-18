@@ -6,6 +6,7 @@
  */
 import type { OrderStatus } from "@prisma/client";
 import { customerOrderNo } from "./miniapp.js";
+import { esc } from "../shared/html.js";
 
 export type CancelView = {
   status: OrderStatus | string;
@@ -104,7 +105,6 @@ export const CANCEL_KEPT_TEXT = "Добре, замовлення залишає
 
 /** Адмінам в особисті: клієнт сам скасував (HTML-безпечний текст без телефону клієнта). */
 export function adminCancelText(o: { number: string; total: number; items: string[]; who: string | null }): string {
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return [
     `🚫 <b>Клієнт сам скасував замовлення ${esc(o.number)}</b> у Telegram-боті`,
     `${esc(o.items.join(", ") || "товари")} · ${esc(money(o.total))}`,

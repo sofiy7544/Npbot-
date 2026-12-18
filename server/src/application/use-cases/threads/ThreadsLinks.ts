@@ -33,6 +33,7 @@ import { formatInsights, pickInsights } from "./memory.js";
 import { AUTO_AUTHOR } from "./auto-reply-rules.js";
 import { kyivHour } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { esc } from "../../../shared/html.js";
 
 const log = makeLogger("threads.links");
 
@@ -533,7 +534,6 @@ export class ThreadsLinks {
     ]);
     const usedCount = await this.d.prisma.threadsLink.count({ where: { usedAt: { gte: since } } });
     const via: Record<string, string> = { copy: "скопійовано", send: "через API", telegram: "з Telegram" };
-    const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const lines = [
       "🧵 <b>Threads за тиждень</b>",
       `Пости за посиланням: ${links}, використано чернеток: ${usedCount}`,
