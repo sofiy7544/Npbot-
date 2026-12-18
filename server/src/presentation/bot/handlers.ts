@@ -648,7 +648,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     }
 
     const s = result.value;
-    await ctx.editMessageText(renderSuccess({
+    const successHtml = renderSuccess({
       ttn: s.ttn,
       cost: s.costOnSite ?? s.cost,
       estimatedDelivery: s.estimatedDelivery ?? null,
@@ -656,7 +656,14 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       city: s.cityName,
       warehouse: s.warehouseType === "COURIER" ? `Кур'єр: ${s.courierAddress ?? "—"}` :
         `${s.warehouseType === "POSTOMAT" ? "Поштомат" : "Відділення"} №${s.warehouseNumber}`,
-    }), { parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() => {});
+    });
+    await ctx.editMessageText(successHtml, { parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() => {});
+    // Правило власника (18.12.2026): кожна ТТН — у Posta (якщо створили не в самій Posta і вона «Активний»).
+    const posta = await deps.chats?.purposeChat("shipping").catch(() => null);
+    if (posta != null && posta !== ctx.chat?.id) {
+      await ctx.api.sendMessage(posta, successHtml, { parse_mode: "HTML", link_preview_options: { is_disabled: true } })
+        .catch((e) => log.warn({ err: String(e) }, "ttn.posta_post_failed"));
+    }
   });
 
   // ── Замовлення з сайту/CRM: «📦 Створити ТТН» у групі ─────
