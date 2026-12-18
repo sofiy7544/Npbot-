@@ -348,6 +348,8 @@ button.cell:hover, a.cell:hover, .cell--link:hover { background: var(--fill); }
 .cell--input input:focus { outline: none; }
 .cell--stack { flex-direction: column; align-items: stretch; gap: 8px; cursor: default; }
 .cell--stack:hover { background: transparent !important; }
+.cell__head { display: flex; align-items: center; gap: 12px; min-width: 0; } /* заголовок рядка над перемикачем (сезонний ефект) */
+@media (max-width: 520px) { .seg--season { display: grid; grid-template-columns: repeat(3, 1fr); } } /* 6 варіантів на телефоні — два ряди по три */
 .cell--static { cursor: default; }
 .cell--static:hover { background: transparent !important; }
 .cell .seg { flex: none; }
@@ -1321,3 +1323,10 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
   .cx__foot { flex-direction: column-reverse; }
 }
 @media (prefers-reduced-motion: reduce) { .cx, .cx__card { transition: none; } }
+
+/* ── Сезонний ефект (seasons.js): шар за картками + ледь помітний шар поверх; кліки проходять крізь ── */
+.seasons { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+.seasons.is-on { opacity: 1; }
+.seasons--behind { z-index: -1; }
+.seasons--over { z-index: 14; } /* під верхньою/нижньою панеллю (15–16), аркушами й тостами */
+@media print { .seasons { display: none; } }

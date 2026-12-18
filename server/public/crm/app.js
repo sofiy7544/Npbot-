@@ -311,8 +311,13 @@
       '<div class="seg" data-pref-seg="lang" role="group" aria-label="Мова"><button type="button" data-pref-val="uk">UA</button><button type="button" data-pref-val="ru">RU</button><button type="button" data-pref-val="en">EN</button></div></div>') +
       group("Оформлення",
       '<div class="cell cell--static"><span class="cell__icon cell__icon--grey">' + icon("appearance") + '</span><span class="cell__body"><span class="cell__title">Тема</span></span>' +
-      '<div class="seg" data-pref-seg="theme" role="group" aria-label="Тема"><button type="button" data-pref-val="">Авто</button><button type="button" data-pref-val="light">Світла</button><button type="button" data-pref-val="dark">Темна</button></div></div>',
-      "«Авто» — як у системі телефону чи комп'ютера.");
+      '<div class="seg" data-pref-seg="theme" role="group" aria-label="Тема"><button type="button" data-pref-val="">Авто</button><button type="button" data-pref-val="light">Світла</button><button type="button" data-pref-val="dark">Темна</button></div></div>' +
+      // Сезонний ефект (seasons.js): «Авто» — за порою року в Києві
+      '<div class="cell cell--stack cell--static"><span class="cell__head"><span class="cell__icon cell__icon--teal">' + icon("sparkles") + '</span><span class="cell__body"><span class="cell__title">Сезонний ефект</span></span></span>' +
+      '<div class="seg seg--fill seg--season" data-pref-seg="season" role="group" aria-label="Сезонний ефект"><button type="button" data-pref-val="">Авто</button><button type="button" data-pref-val="winter">Зима</button><button type="button" data-pref-val="spring">Весна</button><button type="button" data-pref-val="summer">Літо</button><button type="button" data-pref-val="autumn">Осінь</button><button type="button" data-pref-val="off">Вимкнено</button></div></div>' +
+      '<div class="cell cell--stack cell--static"><span class="cell__head"><span class="cell__icon cell__icon--teal">' + icon("sparkles") + '</span><span class="cell__body"><span class="cell__title">Інтенсивність</span></span></span>' +
+      '<div class="seg seg--fill" data-pref-seg="seasonLevel" role="group" aria-label="Інтенсивність"><button type="button" data-pref-val="subtle">Ледь помітно</button><button type="button" data-pref-val="normal">Звичайно</button></div></div>',
+      "«Авто» — як у системі телефону чи комп'ютера.<br><span>Ефект «Авто» — за порою року (за київським часом).</span>");
   }
   function openAccount() {
     var u = state.user || {};
@@ -4294,7 +4299,7 @@
     var b = e.target.closest("[data-pref-seg] [data-pref-val]");
     if (!b) return;
     var kind = b.closest("[data-pref-seg]").dataset.prefSeg;
-    var cur = I18N ? (kind === "lang" ? I18N.lang() : I18N.theme() || "") : "";
+    var cur = I18N ? (I18N.pref ? I18N.pref(kind) : kind === "lang" ? I18N.lang() : I18N.theme() || "") : "";
     if (b.dataset.prefVal === cur) return;
     var p = {};
     p[kind] = b.dataset.prefVal || null;

@@ -214,15 +214,29 @@ export function crmGuardPath(url: string): string | null {
 const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "inStock", "lowStockThreshold", "stockReason"]);
 
 // ── Етап 5: тема й мова CRM — для кожного користувача ──────────
+// Сезонний ефект (seasons.js): null = «Авто» (за датою в Києві), "off" = вимкнено; інтенсивність null = «Ледь помітно».
+export const SEASON_PREFS = ["winter", "spring", "summer", "autumn", "off"] as const;
+export const SEASON_LEVELS = ["subtle", "normal"] as const;
 export const PrefsSchema = z
-  .object({ theme: z.enum(["light", "dark", "stanley"]).nullable().optional(), lang: z.enum(["uk", "ru", "en"]).nullable().optional() })
+  .object({
+    theme: z.enum(["light", "dark", "stanley"]).nullable().optional(),
+    lang: z.enum(["uk", "ru", "en"]).nullable().optional(),
+    season: z.enum(SEASON_PREFS).nullable().optional(),
+    seasonLevel: z.enum(SEASON_LEVELS).nullable().optional(),
+  })
   .strict();
-export type Prefs = { theme: "light" | "dark" | "stanley" | null; lang: "uk" | "ru" | "en" | null };
+export type Prefs = {
+  theme: "light" | "dark" | "stanley" | null;
+  lang: "uk" | "ru" | "en" | null;
+  season: (typeof SEASON_PREFS)[number] | null;
+  seasonLevel: (typeof SEASON_LEVELS)[number] | null;
+};
 const OWNER_PREFS_KEY = "prefs.owner";
 
-function cleanPrefs(raw: unknown): Prefs {
+export function cleanPrefs(raw: unknown): Prefs {
   const r = PrefsSchema.safeParse(raw ?? {});
-  return { theme: (r.success && r.data.theme) || null, lang: (r.success && r.data.lang) || null };
+  const d = r.success ? r.data : {};
+  return { theme: d.theme || null, lang: d.lang || null, season: d.season || null, seasonLevel: d.seasonLevel || null };
 }
 
 export async function loadPrefs(prisma: PrismaClient, p: Principal): Promise<Prefs> {
@@ -344,6 +358,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       const patch: Partial<Prefs> = {};
       if (b.data.theme !== undefined) patch.theme = b.data.theme;
       if (b.data.lang !== undefined) patch.lang = b.data.lang;
+      if (b.data.season !== undefined) patch.season = b.data.season;
+      if (b.data.seasonLevel !== undefined) patch.seasonLevel = b.data.seasonLevel;
       return { ok: true, prefs: await savePrefs(deps.prisma, req.principal!, patch) };
     });
 

@@ -212,6 +212,16 @@ button / Esc, `prefers-reduced-motion` → final frame, stops and frees memory w
 the old ids (`#loginForm`, `#loginName`, `#loginToken`, `#loginError`) and the same `/api/crm/login`. No self sign-up: the
 «Створити акаунт» / «Забули пароль?» links only show help text.
 
+**Seasonal effect** (`public/crm/seasons.js`, served via `CRM_FILES`): after login only (never on the login screen). Season from the
+Kyiv date (Dec–Feb winter … Sep–Nov autumn); per-user prefs `season` (null = «Авто» | winter | spring | summer | autumn | off) and
+`seasonLevel` (null/subtle = half | normal: 60 desktop / 25 phone) in `/me/prefs` (`PrefsSchema` in `crm-routes.ts`), switches in
+Налаштування → Оформлення (`i18n.js` keeps them, calls `CRM_SEASONS.refresh()`). Own Canvas 2D, all sprites procedural (snow, cherry
+petals, dandelion seeds, maple/oak/birch/ginkgo leaves), 3 depth layers, noise wind with gusts. The same file runs as a Web Worker
+(OffscreenCanvas; CSP allows same-origin workers, no `blob:`), else main thread (`sessionStorage stanley_crm_seasons_main=1` forces it,
+for recording). Two `pointer-events: none` canvases: behind the cards (z −1) and a 35 % sharp-layers-only one over them (z 14, under bars,
+sheets and toasts). Pauses on hidden tab / phone drawer; `prefers-reduced-motion` → off; frame cost > 4 ms (or < 20 fps) twice in the
+first seconds → half, then off for the session (`stanley_crm_seasons_weak`). Test: `npm run test:seasons` (no DB).
+
 **Autopilot quality gate** (`domain/content-quality.ts`, migration `9z_content_quality`): `ContentService.publishOne` checks every
 post right before it goes out — product still sellable (AI posts), empty/stub/AI-refusal text, Ukrainian (AI texts), prices in the
 text = `Product.price`/old price/200/20, Threads ≤ 500 (no silent clipping anywhere), near-duplicate of Threads posts from 30 days.

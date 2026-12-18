@@ -128,6 +128,7 @@ const CRM_FILES: Record<string, string> = {
   "i18n.js": "application/javascript; charset=utf-8",
   "schema.js": "application/javascript; charset=utf-8",
   "swarm.js": "application/javascript; charset=utf-8",
+  "seasons.js": "application/javascript; charset=utf-8",
 };
 
 async function probe(fn: () => Promise<unknown>, ms = 2000): Promise<{ ok: boolean; error?: string }> {
