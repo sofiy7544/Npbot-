@@ -20,7 +20,7 @@ const SB = window.SITE_BRAND || {};
 const BRAND = {
   name: SB.name || "StanSmay",
   telegram: SB.telegramBot || "StanSmayBot",
-  instagram: SB.instagram || "krismasdeyson",
+  instagram: SB.instagram || "stansmay.ua",
   viber: SB.viber || "380671242864",
   phone: SB.phone || "+380 67 124 28 64",
 };

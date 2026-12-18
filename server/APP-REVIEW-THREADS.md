@@ -22,11 +22,11 @@ Threads і відповідає `{ "url": "…/deletion?code=…", "confirmation
 
 1. Use cases → Access the Threads API → **Permissions**: додати `threads_keyword_search` і `threads_manage_mentions`
    (standard access вже працює для тестувальників застосунку).
-2. App roles → **Threads Tester**: @krismasdeyson і другий тестовий акаунт (з нього будуть «чужі» пости й згадки).
+2. App roles → **Threads Tester**: @stansmay.ua і другий тестовий акаунт (з нього будуть «чужі» пости й згадки).
 3. CRM → Налаштування → Threads → поставити галочку **«+ дозволи для App Review»** → «Підключити Threads».
    Вікно Threads має показати всі дозволи, зокрема два нові, — це перший кадр відео.
 4. CRM → Маркетинг → Threads → «Спостерігач»: теми (напр. `stanley cup`, `термокухоль`), режим «З підтвердженням», ліміт 10.
-5. З тестового акаунта: опублікувати пост зі словом `stanley cup` і пост зі згадкою `@krismasdeyson`.
+5. З тестового акаунта: опублікувати пост зі словом `stanley cup` і пост зі згадкою `@stansmay.ua`.
 
 ---
 
@@ -59,7 +59,7 @@ Threads і відповідає `{ "url": "…/deletion?code=…", "confirmation
    *Subtitle:* "StanSmay CRM — private, used by the shop owner and staff."
 2. **00:10** Settings → Threads → tick "+ App Review permissions" → **Connect Threads** → Threads consent screen
    listing `threads_basic`, …, `threads_keyword_search`, `threads_manage_mentions` → **Allow** → back in the CRM,
-   card shows "@krismasdeyson connected". *Subtitle:* "The shop account grants threads_keyword_search."
+   card shows "@stansmay.ua connected". *Subtitle:* "The shop account grants threads_keyword_search."
 3. **00:35** Marketing → Threads → **Observer**: show topics (`stanley cup`, `термокухоль`), mode "With approval",
    daily limit 10. *Subtitle:* "The owner chooses a few topics. Nothing is posted without approval."
 4. **00:50** Click **🔎 Search now** (Знайти зараз) → list of found posts (author, text, link "Open in Threads").
@@ -80,8 +80,8 @@ Threads і відповідає `{ "url": "…/deletion?code=…", "confirmation
 
 ### How will your app use this permission? (EN)
 
-> When someone mentions our shop account @krismasdeyson in a Threads post (for example "thanks @krismasdeyson for
-> my new tumbler!" or "@krismasdeyson do you have the 40oz in pink?"), the shop owner wants to answer it quickly and
+> When someone mentions our shop account @stansmay.ua in a Threads post (for example "thanks @stansmay.ua for
+> my new tumbler!" or "@stansmay.ua do you have the 40oz in pink?"), the shop owner wants to answer it quickly and
 > politely. Our CRM reads the account's mentions (GET /{user-id}/mentions) only to find the media id of a post the
 > owner opened in the CRM via "Add post" (or sent to our Telegram bot), so that the owner can reply to it.
 >
@@ -98,7 +98,7 @@ Threads і відповідає `{ "url": "…/deletion?code=…", "confirmation
 
 1. **00:00** Log in to the CRM; Settings → Threads shows the connected account and granted scopes
    (incl. `threads_manage_mentions`). *Subtitle:* "The shop account granted threads_manage_mentions."
-2. **00:15** On a phone / second browser (tester account) — publish "Do you have the 40oz in pink, @krismasdeyson?"
+2. **00:15** On a phone / second browser (tester account) — publish "Do you have the 40oz in pink, @stansmay.ua?"
    and copy its link.
 3. **00:30** CRM → Marketing → Threads → **🔗 Add post** → paste the link and the post text → **Add**.
    *Subtitle:* "The owner adds a post that mentions the shop."

@@ -96,7 +96,7 @@ function threadsFetch(fake: Fake): typeof fetch {
       if (fake.oembed === "needToken" && !params.access_token) return json(401, { error: { message: "An access token is required", code: 190 } });
       return json(200, { type: "rich", version: "1.0", provider_name: "Threads", provider_url: "https://www.threads.com/", width: 540, html: `<blockquote class="text-post-media">${OEMBED_SECRET_TEXT}</blockquote><script src="https://www.threads.com/embed.js"></script>` });
     }
-    if (path === "/me") return json(200, { id: "17841400000000001", username: "krismasdeyson" });
+    if (path === "/me") return json(200, { id: "17841400000000001", username: "stansmay.ua" });
     if (path === "/me/threads") return json(200, { data: fake.posts });
     if (/\/mentions$/.test(path)) return fake.mentions ? json(200, { data: fake.mentions }) : json(403, { error: { message: "Application does not have permission for this action", code: 10 } });
     if (/\/replies$/.test(path)) return json(200, { data: fake.replies[path.split("/")[1]!] ?? [] });
@@ -108,7 +108,7 @@ function threadsFetch(fake: Fake): typeof fetch {
     }
     if (method === "POST" && /\/threads_publish$/.test(path)) return json(200, { id: `media${n}` });
     if (/^\/cont\d+$/.test(path)) return json(200, { status: "FINISHED" });
-    if (/^\/media\d+$/.test(path)) return json(200, { permalink: `https://www.threads.com/@krismasdeyson/post/${path.slice(1)}` });
+    if (/^\/media\d+$/.test(path)) return json(200, { permalink: `https://www.threads.com/@stansmay.ua/post/${path.slice(1)}` });
     return json(404, { error: { message: `no route ${path}`, code: 803 } });
   }) as unknown as typeof fetch;
 }
@@ -242,16 +242,16 @@ async function main() {
     afterPoll: () => auto.processDue(),
   });
   auto = new ThreadsAutoReply({ prisma, redis, settings: c.settings, threads, conversations: () => conversations, now: () => now, random: () => 0 });
-  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "krismasdeyson", THREADS_APP_ID: APP_ID, THREADS_APP_SECRET: APP_SECRET, THREADS_TOKEN_ISSUED: NOON.toISOString(), THREADS_TOKEN_EXPIRES: new Date(NOON.getTime() + 59 * 24 * H).toISOString() }, "test", "integration.connect");
+  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "stansmay.ua", THREADS_APP_ID: APP_ID, THREADS_APP_SECRET: APP_SECRET, THREADS_TOKEN_ISSUED: NOON.toISOString(), THREADS_TOKEN_EXPIRES: new Date(NOON.getTime() + 59 * 24 * H).toISOString() }, "test", "integration.connect");
 
   const iso = (mins: number) => new Date(now.getTime() - mins * 60_000).toISOString();
-  fake.posts = [{ id: "own1", text: "Quencher 40oz Rose вже в наявності", timestamp: iso(180), permalink: "https://www.threads.com/@krismasdeyson/post/OWN1" }];
+  fake.posts = [{ id: "own1", text: "Quencher 40oz Rose вже в наявності", timestamp: iso(180), permalink: "https://www.threads.com/@stansmay.ua/post/OWN1" }];
   fake.replies.own1 = [
     { id: "c1", text: "Скільки коштує Quencher 40oz?", username: "olena.k", timestamp: iso(30), permalink: "https://www.threads.com/@olena.k/post/C1" },
     { id: "c2", text: "Кухоль протікає, це брак! Хочу повернути гроші", username: "ivan.p", timestamp: iso(25) },
     { id: "c3", text: "Класний колір", username: "maria", timestamp: iso(20) },
     { id: "c4", text: "А 30oz у чорному є?", username: "petro", timestamp: iso(15) },
-    { id: "c5", text: "наша власна відповідь", username: "krismasdeyson", is_reply_owned_by_me: true },
+    { id: "c5", text: "наша власна відповідь", username: "stansmay.ua", is_reply_owned_by_me: true },
   ];
   const fresh = await threads.pollReplies();
   const drafts = await prisma.replyDraft.findMany({ orderBy: { id: "asc" }, include: { conversation: true } });
@@ -302,7 +302,7 @@ async function main() {
   assert(!onForeign.ok && /не під нашим постом/.test(onForeign.error.message), "коментар під чужим постом — заборонено", onForeign);
   const fakeRef = await conversations.sendToCustomer(conv1, AUTO_AUTHOR, "Quencher 40oz — 1490 грн", { replyToId: "f1" });
   assert(!fakeRef.ok && /не з цього діалогу/.test(fakeRef.error.message), "чужий id коментаря в meta — заборонено (перевірка з бази)");
-  const ownAcc = await conversations.recordIncoming({ channel: "THREADS", externalThreadId: "own1:krismasdeyson", externalId: "c9", text: "тест", title: "@krismasdeyson", meta: { rootPost: "own1", username: "krismasdeyson" } });
+  const ownAcc = await conversations.recordIncoming({ channel: "THREADS", externalThreadId: "own1:stansmay.ua", externalId: "c9", text: "тест", title: "@stansmay.ua", meta: { rootPost: "own1", username: "stansmay.ua" } });
   const toSelf = await conversations.sendToCustomer(ownAcc.conversation, AUTO_AUTHOR, "Дякуємо!", { replyToId: "c9" });
   assert(!toSelf.ok && /наш власний акаунт/.test(toSelf.error.message), "власному акаунту — ніколи");
   const c6 = await conversations.recordIncoming({ channel: "THREADS", externalThreadId: "own1:dima", externalId: "c6", text: "А є знижки?", title: "@dima", meta: { rootPost: "own1", username: "dima" } });
@@ -468,7 +468,7 @@ async function main() {
   await redis.del(CAP_KEY);
 
   // Пост, де згадали наш акаунт (threads_manage_mentions) — id береться зі згадок.
-  fake.mentions = [{ id: "1799000222", text: "Дякую @krismasdeyson за кухоль!", username: "lina", permalink: "https://www.threads.com/@lina/post/DMent00001", timestamp: iso(60) }];
+  fake.mentions = [{ id: "1799000222", text: "Дякую @stansmay.ua за кухоль!", username: "lina", permalink: "https://www.threads.com/@lina/post/DMent00001", timestamp: iso(60) }];
   fake.reqs.length = 0;
   const ment = await links.add({ url: "https://www.threads.com/@lina/post/DMent00001", source: "crm", actor: "crm:owner" });
   const mreq = fake.reqs.find((r) => r.path.endsWith("/mentions"));

@@ -49,7 +49,7 @@
 
 ## Threads (етап 7)
 
-Профіль магазину: **@krismasdeyson** (той самий, що в Instagram). Картка «Threads» попереджає, якщо підключено інший акаунт.
+Профіль магазину: **@stansmay.ua** (той самий, що в Instagram). Картка «Threads» попереджає, якщо підключено інший акаунт.
 
 **Один раз у developers.facebook.com** (той самий застосунок або новий):
 
@@ -59,9 +59,9 @@
    `https://npbot-production.up.railway.app/api/integrations/threads/callback`
    (так само — Uninstall і Delete callback; адреса показана в картці, вона = `PUBLIC_URL` + `/api/integrations/threads/callback`).
 3. **App settings → Basic**: «Threads App ID» і «Threads App Secret» (це НЕ Facebook App ID/Secret) → картка «Threads» → «Зберегти».
-4. Поки застосунок у режимі розробки: App roles → Roles → **Add people → Threads Tester** → @krismasdeyson.
+4. Поки застосунок у режимі розробки: App roles → Roles → **Add people → Threads Tester** → @stansmay.ua.
    Прийняти запрошення: threads.com → Settings → Account → **Website permissions → Invites**.
-5. CRM → Налаштування → Threads → **«Підключити Threads»** → увійти як @krismasdeyson → «Дозволити».
+5. CRM → Налаштування → Threads → **«Підключити Threads»** → увійти як @stansmay.ua → «Дозволити».
 
 Токен: короткий одразу обмінюється на довгий (60 днів); сервер перевіряє його кожні 6 год і подовжує, коли до кінця
 лишається < 7 днів (Threads дозволяє подовжувати токен, старший за 24 год). Якщо токен прострочився — картка

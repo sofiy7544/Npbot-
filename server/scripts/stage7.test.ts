@@ -86,7 +86,7 @@ function threadsFetch(fake: ThreadsFake): typeof fetch {
     fake.reqs.push({ method, path, params });
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (path === "/refresh_access_token") return json(200, { access_token: fake.refreshTo ?? TOKEN_B, token_type: "bearer", expires_in: 5_184_000 });
-    if (path === "/me") return json(200, { id: "17841400000000001", username: "krismasdeyson", name: "Stanley UA" });
+    if (path === "/me") return json(200, { id: "17841400000000001", username: "stansmay.ua", name: "Stanley UA" });
     if (path === "/me/threads") return json(200, { data: fake.posts });
     if (/\/threads_insights$/.test(path)) return json(200, { data: [{ name: "followers_count", total_value: { value: 321 } }] });
     if (path === "/keyword_search") return json(200, { data: fake.search[`${params.q}|${params.search_type}`] ?? [] });
@@ -101,7 +101,7 @@ function threadsFetch(fake: ThreadsFake): typeof fetch {
     }
     if (method === "POST" && /\/threads_publish$/.test(path)) return json(200, { id: `media${n}` });
     if (/^\/cont\d+$/.test(path)) return json(200, { status: fake.status.shift() ?? "FINISHED" });
-    if (/^\/media\d+$/.test(path)) return json(200, { permalink: `https://www.threads.com/@krismasdeyson/post/${path.slice(1)}` });
+    if (/^\/media\d+$/.test(path)) return json(200, { permalink: `https://www.threads.com/@stansmay.ua/post/${path.slice(1)}` });
     return json(404, { error: { message: `no route ${path}`, code: 803 } });
   }) as unknown as typeof fetch;
 }
@@ -284,7 +284,7 @@ async function main() {
   });
 
   assert(!threads.connected && (await threads.refreshIfDue()) === "none", "без токена: не підключено, подовжувати нічого");
-  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "krismasdeyson", THREADS_TOKEN_ISSUED: new Date(now.getTime() - 2 * H).toISOString(), THREADS_TOKEN_EXPIRES: new Date(now.getTime() + 59 * 24 * H).toISOString() }, "test", "integration.connect");
+  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "stansmay.ua", THREADS_TOKEN_ISSUED: new Date(now.getTime() - 2 * H).toISOString(), THREADS_TOKEN_EXPIRES: new Date(now.getTime() + 59 * 24 * H).toISOString() }, "test", "integration.connect");
   fake.reqs.length = 0;
   assert((await threads.refreshIfDue()) === "not_due" && fake.reqs.length === 0, "токен молодший за 24 год — не подовжуємо");
   await c.runtime.set({ THREADS_TOKEN_ISSUED: new Date(now.getTime() - 55 * 24 * H).toISOString(), THREADS_TOKEN_EXPIRES: new Date(now.getTime() + 5 * 24 * H).toISOString() }, "test", "integration.connect");
@@ -322,10 +322,10 @@ async function main() {
   assert(clipThreads("а".repeat(700)).length <= 500, "текст обрізається до 500 символів");
 
   // ═══ 4. Коментарі під нашими постами: лише чернетки, надсилає людина ═══
-  fake.posts = [{ id: "post1", text: "Quencher 40oz — новий колір", timestamp: new Date(now.getTime() - 3 * H).toISOString(), permalink: "https://www.threads.com/@krismasdeyson/post/1" }];
+  fake.posts = [{ id: "post1", text: "Quencher 40oz — новий колір", timestamp: new Date(now.getTime() - 3 * H).toISOString(), permalink: "https://www.threads.com/@stansmay.ua/post/1" }];
   fake.replies.post1 = [
     { id: "rep1", text: "Скільки коштує?", username: "olena.k", timestamp: new Date(now.getTime() - H).toISOString() },
-    { id: "rep2", text: "наш коментар", username: "krismasdeyson", is_reply_owned_by_me: true },
+    { id: "rep2", text: "наш коментар", username: "stansmay.ua", is_reply_owned_by_me: true },
     { id: "rep3", text: "прихований", username: "spam", hide_status: "HIDDEN" },
   ];
   fake.reqs.length = 0;
@@ -351,7 +351,7 @@ async function main() {
   assert(outMsg?.author === "manager:Оля", "у діалозі — повідомлення від менеджера", outMsg);
 
   // ═══ 5. Спостерігач: правила ═══════════════════════════════════
-  const ctx = { now: NOON, ownUsername: "krismasdeyson", competitors: ["rivalcups"] };
+  const ctx = { now: NOON, ownUsername: "stansmay.ua", competitors: ["rivalcups"] };
   const post = (text: string, extra: Record<string, unknown> = {}) => ({ username: "anna.m", text, postedAt: new Date(NOON.getTime() - 2 * H), ...extra });
   const cases: [string, string | null, ReturnType<typeof post>][] = [
     ["звичайний пост — можна", null, post("Без кави з собою зранку я не людина ☕")],
@@ -364,7 +364,7 @@ async function main() {
     ["конкурент (зі списку)", "конкурент", post("Наші термокухлі найкращі", { username: "rivalcups" })],
     ["продавець (ціни, наявність)", "конкурент", post("Термокухлі в наявності, ціна 899 грн, пишіть в дірект")],
     ["автор обмежив відповіді", "обмежив", post("Тренування о 7 ранку 💪", { audience: "MENTIONED_ONLY" })],
-    ["наш власний пост", "наш", post("Новий колір", { username: "krismasdeyson" })],
+    ["наш власний пост", "наш", post("Новий колір", { username: "stansmay.ua" })],
   ];
   for (const [label, want, p] of cases) {
     const got = skipReason(p, ctx);
@@ -418,7 +418,7 @@ async function main() {
   const iso = (h: number) => new Date(now.getTime() - h * H).toISOString();
   fake.search["кава з собою|TOP"] = [
     { id: "pA", text: "Без кави з собою зранку я не людина ☕", username: "anna.m", timestamp: iso(2), permalink: "https://www.threads.com/@anna.m/post/A", has_replies: true },
-    { id: "pOwn", text: "Наш пост про каву з собою", username: "krismasdeyson", timestamp: iso(1) },
+    { id: "pOwn", text: "Наш пост про каву з собою", username: "stansmay.ua", timestamp: iso(1) },
   ];
   fake.search["кава з собою|RECENT"] = [
     { id: "pSick", text: "Лікар поставив діагноз, тепер кава з собою лише без кофеїну", username: "ira.v", timestamp: iso(1) },

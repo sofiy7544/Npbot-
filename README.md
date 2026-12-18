@@ -260,7 +260,7 @@ StaffUser, Setting тестової бази.
   «⛔ Зупинити все». **Без схваленого Meta дозволу `threads_keyword_search` пошук бачить лише наші власні пости.**
 
 Нові змінні: `THREADS_APP_ID`, `THREADS_APP_SECRET`, `THREADS_TOKEN` (усе можна задати в CRM), `THREADS_POLL_MINUTES`
-(15), `THREADS_EXPECTED_USERNAME` (`krismasdeyson`). Міграція `6_attribution_threads` лише додає значення переліку,
+(15), `THREADS_EXPECTED_USERNAME` (`stansmay.ua`). Міграція `6_attribution_threads` лише додає значення переліку,
 колонки й таблиці.
 
 Перевірка: `npm run test:stage7` (Threads, OpenAI і Telegram — заглушки) — **очищає** таблиці Threads, діалоги

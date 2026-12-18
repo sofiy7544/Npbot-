@@ -17,7 +17,7 @@ window.STANLEY_API_BASE = "https://npbot-production.up.railway.app";
 window.SITE_BRAND = {
   name: "StanSmay",              // назва магазину на сайті
   telegramBot: "StanSmayBot",    // Telegram-бот магазину (без @)
-  instagram: "krismasdeyson",    // Instagram (без @)
+  instagram: "stansmay.ua",    // Instagram (без @)
   viber: "380671242864",         // Viber (номер без +)
   phone: "+380 67 124 28 64",    // телефон для дзвінків
 };

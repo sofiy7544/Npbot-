@@ -30,7 +30,7 @@ window.LANDING_CONFIG = {
      значення нижче — запасні. Stanley — бренд товару, який ми продаємо, а не назва магазину. */
   brand: {
     name: "StanSmay",
-    instagram: "https://www.instagram.com/krismasdeyson/",
+    instagram: "https://www.instagram.com/stansmay.ua/",
     telegram: "https://t.me/StanSmayBot",
     phone: "",            // напр. "+380 67 123 45 67"
     email: "",

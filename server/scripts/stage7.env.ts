@@ -9,4 +9,4 @@ process.env.THREADS_USERNAME = "";
 process.env.THREADS_TOKEN_ISSUED = "";
 process.env.THREADS_TOKEN_EXPIRES = "";
 process.env.THREADS_POLL_MINUTES = "0";
-process.env.THREADS_EXPECTED_USERNAME = "krismasdeyson";
+process.env.THREADS_EXPECTED_USERNAME = "stansmay.ua";

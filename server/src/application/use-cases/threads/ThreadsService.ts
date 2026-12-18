@@ -45,11 +45,11 @@ export const THREADS_PROFILE_LINKS = [
   { label: "Сайт", url: "https://stanleybrand.com.ua" },
   { label: "Лендинг (з міткою Threads)", url: "https://stanleybrand.com.ua/go/?utm_source=threads" },
   { label: "Telegram-бот", url: "https://t.me/StanSmayBot" },
-  { label: "Instagram", url: "https://www.instagram.com/krismasdeyson/" },
+  { label: "Instagram", url: "https://www.instagram.com/stansmay.ua/" },
 ] as const;
 
 /** Акаунт Threads магазину (той самий нік, що в Instagram). Інший підключений акаунт — попередження в картці. */
-export const THREADS_EXPECTED_USERNAME = "krismasdeyson";
+export const THREADS_EXPECTED_USERNAME = "stansmay.ua";
 
 export class ThreadsError extends Error {
   constructor(

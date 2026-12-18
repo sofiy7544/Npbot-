@@ -54,7 +54,7 @@ const fakeFetch = (async (url: string | URL) => {
     case "rate429":
       return json(429, { error: { message: "Application request limit reached", code: 4 } });
     default:
-      if (path === "/me") return json(200, { id: "17841400000000001", username: "krismasdeyson" });
+      if (path === "/me") return json(200, { id: "17841400000000001", username: "stansmay.ua" });
       if (path === "/me/threads") return json(200, { data: [] });
       return json(200, { data: [] });
   }
@@ -92,7 +92,7 @@ async function main(): Promise<void> {
   assert(!(await threads.isPaused()), "1. без токена: паузи немає");
 
   // 2. Недійсний токен (190)
-  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "krismasdeyson" }, "test", "integration.connect");
+  await c.runtime.set({ THREADS_TOKEN: TOKEN_A, THREADS_USER_ID: "17841400000000001", THREADS_USERNAME: "stansmay.ua" }, "test", "integration.connect");
   state.reqs = 0;
   assert((await job()) === "paused", "2. код 190: задача стає на паузу (без винятку назовні)");
   assert(await threads.isPaused(), "2. код 190: пауза збережена в Redis");

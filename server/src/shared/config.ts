@@ -189,7 +189,7 @@ const Schema = z.object({
   THREADS_TOKEN_ISSUED: z.string().default(""),
   THREADS_TOKEN_EXPIRES: z.string().default(""),
   // Очікуваний акаунт Threads (без @). Підключили інший — картка покаже попередження.
-  THREADS_EXPECTED_USERNAME: z.string().default("krismasdeyson"),
+  THREADS_EXPECTED_USERNAME: z.string().default("stansmay.ua"),
   // Як часто перевіряти відповіді під нашими постами (хв). 0 — вимкнено.
   THREADS_POLL_MINUTES: z.coerce.number().int().min(0).max(240).default(15),
   // ─── Етап 9: логіни менеджерів і склад ──────────────────────

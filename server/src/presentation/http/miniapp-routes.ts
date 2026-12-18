@@ -108,7 +108,7 @@ export async function registerMiniAppRoutes(
       ok: true,
       models: d.service.catalog(),
       terms: { prepay: PREPAY_MIN, npCodFeeFixed: NP_COD_FEE_FIXED, npCodFeePercent: NP_COD_FEE_PERCENT, shipDays: SHIP_DAYS, shipFrom: "Одеса" },
-      brand: { name: "StanSmay", instagram: "https://www.instagram.com/krismasdeyson/" },
+      brand: { name: "StanSmay", instagram: "https://www.instagram.com/stansmay.ua/" },
     });
   });
 
