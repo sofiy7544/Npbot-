@@ -10,8 +10,7 @@ import type { ContentKind, ContentPost, ContentStatus, Prisma, PrismaClient, Pro
 import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
 import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../infrastructure/meta/ContentPublisher.js";
-import type { MediaStore } from "../../../infrastructure/media/ContentRenderer.js";
-import { photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { MediaStore, photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
 import { cardFooter, safeDesc, shownOldPrice } from "../../../domain/product-specs.js";
 import { nextThreadsFormat, templateText, type ThreadsFormat } from "./ContentGenerator.js";
 import { contentProblems, threadsLength, THREADS_LIMIT } from "../../../domain/content-quality.js";
@@ -339,28 +338,66 @@ export class ContentService {
   }
 
   private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[]): Promise<string> {
+    return this.d.media.save(prefix, await this.renderJpg(kind, product, headline, subline, channels));
+  }
+
+  private async renderJpg(kind: ContentKind, product: Product, headline: string, subline: string, channels: readonly string[]): Promise<Buffer> {
     const photo = await this.d.loadPhoto(product.imageUrl);
     if (!photo && this.d.requireProductPhoto) {
       throw new ContentError(`Не вдалося завантажити фото товару «${product.name}» — картку з порожньою рамкою не робимо`, 422);
     }
-    const jpg = await renderCard({ kind, headline, subline, price: product.price, oldPrice: shownOldPrice(product), photo, footer: cardFooter(channels) });
-    return this.d.media.save(prefix, jpg);
+    return renderCard({ kind, headline, subline, price: product.price, oldPrice: shownOldPrice(product), photo, footer: cardFooter(channels) });
   }
 
-  /** Картинка є на диску? Якщо ні (Railway перезапустився) — малюємо знову з тих самих даних. */
+  /**
+   * Картинка є на диску? Якщо ні (диск Railway очищується при кожному перезапуску) — малюємо знову з тих самих
+   * даних і кладемо під ТИМ САМИМ ім'ям: посилання в CRM, Telegram і Meta лишаються робочими.
+   */
   private async ensureImage(post: ContentPost): Promise<ContentPost> {
     if (!post.imageFile && !post.mediaId) return post; // Threads-пост лише з текстом
     if (await this.d.media.exists(post.imageFile)) return post;
+    let jpg: Buffer;
     if (post.mediaId) {
       const data = this.d.library ? await this.d.library.bytes(post.mediaId) : null;
       if (!data) throw new ContentError("Фото цієї публікації видалено з медіатеки — оберіть інше", 422);
-      const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, await photoCard(post.kind, data));
-      return this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
+      jpg = await photoCard(post.kind, data);
+    } else {
+      const product = post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
+      if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
+      jpg = await this.renderJpg(post.kind, product, post.headline, post.subline, post.channels);
     }
-    const product = post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
-    if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
-    const imageFile = await this.renderImage(post.kind, product, post.headline, post.subline, `c-${post.kind.toLowerCase()}`, post.channels);
+    if (post.imageFile && MediaStore.isSafeName(post.imageFile)) {
+      await this.d.media.saveAs(post.imageFile, jpg);
+      log.info({ id: String(post.id), file: post.imageFile }, "content.image_restored");
+      return post;
+    }
+    const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, jpg);
     return this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
+  }
+
+  private restoring = new Map<string, Promise<Buffer | null>>();
+
+  /**
+   * GET /media/<файл>, а файлу немає (сервер перезапустився): якщо це картинка нашої публікації — малюємо її знову.
+   * Одночасні запити того самого файлу чекають один рендер. Будь-яка помилка → null (404), без винятків назовні.
+   */
+  async restoreImage(file: string): Promise<Buffer | null> {
+    if (!MediaStore.isSafeName(file)) return null;
+    const running = this.restoring.get(file);
+    if (running) return running;
+    const job = (async () => {
+      const post = await this.d.prisma.contentPost.findFirst({ where: { imageFile: file } });
+      if (!post) return null;
+      await this.ensureImage(post);
+      return this.d.media.read(file);
+    })()
+      .catch((e) => {
+        log.warn({ file, err: e instanceof Error ? e.message : String(e) }, "content.image_restore_failed");
+        return null;
+      })
+      .finally(() => this.restoring.delete(file));
+    this.restoring.set(file, job);
+    return job;
   }
 
   // ── Дії з CRM / Telegram ──────────────────────────────────

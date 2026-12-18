@@ -369,7 +369,20 @@ async function main() {
   await svc.publishDue();
   const pubd = (await prisma.contentPost.findUnique({ where: { id: due.id } }))!;
   assert(pubd.status === "PUBLISHED" && !!pubd.publishedAt, "настав час → опубліковано (mock)", pubd.status);
-  assert(pubd.imageFile !== due.imageFile && (await media.exists(pubd.imageFile)), "картинку, що зникла з диска, намальовано знову");
+  assert(pubd.imageFile === due.imageFile && (await media.exists(pubd.imageFile)), "картинку, що зникла з диска, намальовано знову — під тим самим ім'ям");
+
+  // Превʼю в CRM / посилання для Meta після перезапуску: GET /media/<файл> малює картинку знову
+  const other = autoPosts.find((p) => p.id !== due.id && p.imageFile);
+  if (other) {
+    await media.remove(other.imageFile);
+    const [b1, b2] = await Promise.all([svc.restoreImage(other.imageFile!), svc.restoreImage(other.imageFile!)]);
+    assert(!!b1 && b1.length > 1000 && b1[0] === 0xff && b1[1] === 0xd8, "restoreImage: зниклу картинку публікації намальовано (JPEG)", b1?.length);
+    assert(!!b2 && (await media.exists(other.imageFile)), "… під тим самим ім'ям, два одночасні запити — без помилок");
+    const keep = (await prisma.contentPost.findUnique({ where: { id: other.id } }))!;
+    assert(keep.imageFile === other.imageFile, "… запис публікації не змінився");
+  } else assert(false, "для перевірки restoreImage потрібна ще одна публікація з картинкою");
+  assert((await svc.restoreImage("c-post-000000000000.jpg")) === null, "restoreImage: чужий/невідомий файл → null (404)");
+  assert((await svc.restoreImage("../../etc/passwd")) === null, "restoreImage: небезпечне ім'я → null");
 
   // Прострочені чернетки
   await prisma.contentPost.deleteMany();

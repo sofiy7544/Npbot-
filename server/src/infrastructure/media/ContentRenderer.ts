@@ -180,6 +180,14 @@ export class MediaStore {
     return name;
   }
 
+  /** Записати під наперед відомим ім'ям — щоб відновлена картинка жила за тим самим посиланням. */
+  async saveAs(name: string, data: Buffer): Promise<string> {
+    if (!MediaStore.isSafeName(name)) throw new Error("unsafe media name");
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(join(this.dir, name), data);
+    return name;
+  }
+
   path(name: string): string {
     return join(this.dir, name);
   }

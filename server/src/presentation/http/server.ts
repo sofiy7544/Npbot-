@@ -339,7 +339,9 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
   const media = deps.marketing?.media;
   app.get("/media/:file", { config: { rateLimit: { max: 300, timeWindow: "1 minute" } } }, async (req, reply) => {
     const file = (req.params as { file: string }).file;
-    const buf = media && MediaStore.isSafeName(file) ? await media.read(file) : null;
+    let buf = media && MediaStore.isSafeName(file) ? await media.read(file) : null;
+    // Диск Railway очищується при перезапуску — картинку публікації малюємо знову з тих самих даних.
+    if (!buf && media && MediaStore.isSafeName(file)) buf = (await deps.marketing?.content.restoreImage(file)) ?? null;
     if (!buf) return reply.code(404).send({ ok: false, error: "not found" });
     return reply.header("content-type", "image/jpeg").header("cache-control", "public, max-age=86400").send(buf);
   });
