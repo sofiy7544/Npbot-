@@ -4,8 +4,8 @@
  *
  * No PostgreSQL or Redis required.
  */
-import { ok, type Result } from "./shared/result.js";
-import type { NpRawFetcher } from "./application/use-cases/SyncNpWarehousesUseCase.js";
+import { ok, type Result } from "../../shared/result.js";
+import type { NpRawFetcher } from "./SyncNpWarehousesUseCase.js";
 
 type City = { Ref: string; Description: string; DescriptionRu: string; Area: string; AreaDescription: string; Region: string | null; SettlementTypeDescription: string };
 type Warehouse = { Ref: string; Number: string; CityRef: string; CityDescription: string; CityDescriptionRu: string; Description: string; DescriptionRu: string; ShortAddress: string; ShortAddressRu: string; Longitude: string; Latitude: string; TypeOfWarehouse: string; TotalMaxWeightAllowed: string; Schedule: Record<string, string> };

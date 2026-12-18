@@ -3,7 +3,7 @@
 /**
  * Payment classifier tests — all cases from spec + edge cases from real logs.
  */
-import { classifyPayment } from "./infrastructure/parser/payment-classifier.js";
+import { classifyPayment } from "./payment-classifier.js";
 
 type Case = { name: string; text: string; expectCod: boolean; minScore?: number; maxScore?: number };
 

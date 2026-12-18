@@ -24,8 +24,8 @@
  *   name | phone | warehouse | city | sum | description | noise
  * Then aggregated into a draft.
  */
-import { classifyPayment } from "./infrastructure/parser/payment-classifier.js";
-import { ALL_UA_CITIES, LATIN_CITY_ALIASES_EXTENDED, citiesByFirstLetter } from "./infrastructure/parser/cities-ua.js";
+import { classifyPayment } from "../infrastructure/parser/payment-classifier.js";
+import { ALL_UA_CITIES, LATIN_CITY_ALIASES_EXTENDED, citiesByFirstLetter } from "../infrastructure/parser/cities-ua.js";
 
 export type ParseFieldStatus = "ok" | "missing" | "guessed";
 

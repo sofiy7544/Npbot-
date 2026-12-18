@@ -3,7 +3,7 @@
 /**
  * Multi-order segmenter tests — split message with N orders into N drafts.
  */
-import { segmentOrders } from "./infrastructure/parser/order-segmenter.js";
+import { segmentOrders } from "./order-segmenter.js";
 
 const cases: Array<{ name: string; text: string; expectCount: number }> = [
   {

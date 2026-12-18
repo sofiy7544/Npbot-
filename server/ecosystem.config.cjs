@@ -21,7 +21,7 @@ module.exports = {
     {
       name: "tg-ttn-bot",
       cwd: __dirname,
-      script: "src/index.ts",
+      script: "src/legacy/index.ts",
       interpreter: "node",
       interpreter_args: "--import tsx",
       autorestart: true,
