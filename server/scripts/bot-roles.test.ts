@@ -17,7 +17,7 @@ const check = (name: string, cond: boolean, ev?: unknown) => {
   if (cond) { ok++; console.log("✅", name); } else { fail++; console.error("❌", name, JSON.stringify(ev ?? "").slice(0, 400)); }
 };
 const ADMIN = 111_000_001, CLIENT = 222_000_002, BUYER = 333_000_003, BUYER2 = 333_000_004, OWNER_OC = 444_000_005;
-const BOT: UserFromGetMe = { id: 999_000_222, is_bot: true, first_name: "RolesBot", username: "roles_bot", can_join_groups: true, can_read_all_group_messages: true, supports_inline_queries: false, can_connect_to_business_account: false, has_main_web_app: false };
+const BOT: UserFromGetMe = { id: 999_000_222, is_bot: true, first_name: "RolesBot", username: "roles_bot", can_join_groups: true, can_read_all_group_messages: true, supports_inline_queries: false, can_connect_to_business: false, can_manage_bots: false, has_topics_enabled: false, allows_users_to_create_topics: false, has_main_web_app: false };
 let n = 1;
 const msg = (from: number, text: string): Update => ({
   update_id: n++,

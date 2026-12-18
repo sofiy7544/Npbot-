@@ -52,7 +52,10 @@ const BOT_INFO: UserFromGetMe = {
   can_join_groups: true,
   can_read_all_group_messages: true,
   supports_inline_queries: false,
-  can_connect_to_business_account: false,
+  can_connect_to_business: false,
+  can_manage_bots: false,
+  has_topics_enabled: false,
+  allows_users_to_create_topics: false,
   has_main_web_app: false,
 };
 
@@ -168,7 +171,7 @@ async function main(): Promise<void> {
   assert(
     !calls.some((c) => c.method === "editMessageText") && String(refused?.payload.text ?? "").includes("Немає доступу"),
     "a press from a foreign chat is refused (no TTN, no edit)",
-    calls.map((c) => c.method),
+    calls.map((c) => c.method).join(","),
   );
   const stillPending = await container.draftRepo.findById(BigInt(createData.split(":")[1]));
   assert(stillPending?.status === beforeForged?.status, "the draft is untouched after the forged press", `before: ${beforeForged?.status}, after: ${stillPending?.status}`);

@@ -145,15 +145,15 @@ try {
   await incoming.execute({ channel: "FACEBOOK", externalThreadId: FB, externalId: `in3_${RUN}`, text: `Це я з Instagram, ${PHONE}` });
   const fbConv = await prisma.conversation.findUniqueOrThrow({ where: { channel_externalThreadId: { channel: "FACEBOOK", externalThreadId: FB } } });
   ids.push(fbConv.id);
-  const view = await conversations.get(fbConv.id);
-  ok(fbConv.customerId === cust.id && view!.related.some((x) => x.id === conv.id), "Instagram і Facebook однієї людини пов'язані за телефоном", { customer: String(fbConv.customerId), related: view?.related });
+  const view = (await conversations.get(fbConv.id)) as Extract<Awaited<ReturnType<typeof conversations.get>>, { disabled: false }> | null;
+  ok(fbConv.customerId === cust.id && view!.related.some((x: { id: bigint }) => x.id === conv.id), "Instagram і Facebook однієї людини пов'язані за телефоном", { customer: String(fbConv.customerId), related: view?.related });
 
   // 4. Відповідь менеджера після 24 год — HUMAN_AGENT; ІІ — ні; після 7 днів — ніхто.
   await prisma.message.updateMany({ where: { conversationId: fbConv.id, direction: "IN" }, data: { createdAt: new Date(Date.now() - 30 * 3600_000) } });
   const aiLate = await conversations.sendToCustomer(fbConv, "ai", "нагадування");
   const mLate = await conversations.managerReply(fbConv.id, "Вибачте за паузу — відправили сьогодні", "manager:owner");
   ok(!aiLate.ok && mLate.ok && sent[sent.length - 1]!.humanAgent === true, "після 24 год: ІІ не пише, менеджер — з HUMAN_AGENT", { ai: !aiLate.ok, m: mLate.ok, last: sent[sent.length - 1] });
-  ok((await conversations.get(fbConv.id))!.humanAgent === true, "CRM показує «живий менеджер»");
+  ok(((await conversations.get(fbConv.id)) as { humanAgent?: boolean } | null)?.humanAgent === true, "CRM показує «живий менеджер»");
   await prisma.message.updateMany({ where: { conversationId: fbConv.id, direction: "IN" }, data: { createdAt: new Date(Date.now() - 8 * 86_400_000) } });
   const m8 = await conversations.managerReply(fbConv.id, "ще раз", "manager:owner");
   ok(!m8.ok && m8.error.code === "channel.window_closed", "після 7 днів — Meta не дозволяє", m8.ok ? null : m8.error.message);

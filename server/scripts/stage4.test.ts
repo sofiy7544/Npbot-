@@ -260,7 +260,7 @@ async function main() {
   assert(planSlots({ ...S, "autopilot.storiesPerDay": 0, "autopilot.postsPerWeek": 0 }, now).length === 0, "0/0 — нічого не планує");
 
   console.log("\n— Автопілот: черга, Telegram, CRM");
-  const sent: { post: ContentPost; path: string }[] = [];
+  const sent: { post: ContentPost; path: string | null }[] = [];
   const resolved: { id: bigint; note: string }[] = [];
   const notifier: ContentApprovalNotifier = {
     async requestApproval(p, path) {
@@ -303,7 +303,7 @@ async function main() {
   assert((await svc.plan()) === 0, "повторний прохід не дублює слоти");
   const drafts = await prisma.contentPost.findMany({ where: { status: "DRAFT" }, orderBy: { scheduledAt: "asc" } });
   assert(drafts.length === expected && drafts.every((d) => d.slotKey && d.imageFile), "режим «з підтвердженням» → усі чернетки з картинкою");
-  assert(sent.length === expected && sent.every((x) => x.path.endsWith(".jpg")), "кожна чернетка пішла в Telegram з картинкою", sent.length);
+  assert(sent.length === expected && sent.every((x) => !!x.path?.endsWith(".jpg")), "кожна чернетка пішла в Telegram з картинкою", sent.length);
   const story = drafts.find((d) => d.kind === "STORY")!;
   const st = await sharp(media.path(story.imageFile!)).metadata();
   assert(st.format === "jpeg" && st.width === 1080 && st.height === 1920, "сторіс — JPEG 1080×1920", st);

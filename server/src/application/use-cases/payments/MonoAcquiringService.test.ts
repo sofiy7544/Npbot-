@@ -30,10 +30,11 @@ async function testCreateInvoice(): Promise<void> {
   const inv = await svc.createInvoice({ amountUah: 2999, reference: "123", destination: "Оплата замовлення StanSmay" });
   assert.ok(inv, "інвойс має створитися");
   assert.equal(inv!.pageUrl, "https://pay.mbnk.biz/inv_1");
-  assert.ok(seen, "fetch мав викликатися");
-  assert.match(seen!.url, /\/invoice\/create$/);
-  assert.equal((seen!.init.headers as Record<string, string>)["X-Token"], "tok_live_1");
-  const body = JSON.parse(String(seen!.init.body));
+  const req = seen as { url: string; init: RequestInit } | null; // TS не бачить присвоєння в замиканні
+  assert.ok(req, "fetch мав викликатися");
+  assert.match(req.url, /\/invoice\/create$/);
+  assert.equal((req.init.headers as Record<string, string>)["X-Token"], "tok_live_1");
+  const body = JSON.parse(String(req.init.body));
   assert.equal(body.amount, 299900, "сума у копійках");
   assert.equal(body.ccy, 980);
   assert.equal(body.merchantPaymInfo.reference, "123", "reference = id замовлення (для вебхука)");

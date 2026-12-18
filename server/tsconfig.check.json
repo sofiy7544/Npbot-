@@ -1,0 +1,7 @@
+{
+  // Лише перевірка типів (npm run lint): код + тести + scripts/. Збірка — tsconfig.json (тести в dist не потрапляють).
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "incremental": false, "rootDir": ".", "lib": ["ES2022", "DOM"] },
+  "include": ["src/**/*", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -44,7 +44,9 @@ function checksum(w: Warehouse): string {
   const inserts: string[] = [];
   const updates: string[] = [];
   for (const city of cities) {
-    const whs = await (await fetcher.fetchWarehousesByCity(city.Ref)).value;
+    const r = await fetcher.fetchWarehousesByCity(city.Ref);
+    if (!r.ok) throw r.error;
+    const whs = r.value;
     for (const w of whs) {
       seen.add(w.Ref);
       const ex = existing.get(w.Ref);

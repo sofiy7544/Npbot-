@@ -592,7 +592,7 @@ async function main() {
     assert(btns.length === 1 && btns[0]!.data === `oca:${unpaid.id}`, "кнопка «Скасувати» — лише під неоплаченим (оплачене — без кнопки)", btns);
     assert(String(toolResults(calls[1]!).at(-1)?.content ?? "").includes("Сам не скасовуй"), "ІІ знає: скасовує клієнт кнопкою, а не він");
     const cvAfter = await prisma.conversation.findUniqueOrThrow({ where: { id: cv.id } });
-    assert(!cvAfter.handoffReason && out.at(-1)?.text.includes("Натисніть «Скасувати»"), "менеджера не кличемо заради скасування неоплаченого");
+    assert(!cvAfter.handoffReason && !!out.at(-1)?.text.includes("Натисніть «Скасувати»"), "менеджера не кличемо заради скасування неоплаченого");
 
     // Кнопка: чуже / оплачене — ні; своє неоплачене — так (один раз).
     assert(!(await co.cancel(tgId, stranger.id, "Олена")).ok, "чуже замовлення скасувати не можна");
