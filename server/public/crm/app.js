@@ -247,6 +247,7 @@
   function showTab(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
     if ((name === "settings" || name === "analytics" || name === "finance" || name === "purchases") && !isOwner()) name = "overview";
+    if (name === "social" && !socialEnabled()) name = "overview"; // 18.12.2026: соцмережі вимкнені в «Діалогах»
     if (state.tab === "schema" && name !== "schema" && window.CRM_SCHEMA) window.CRM_SCHEMA.unmount();
     state.tab = name;
     if (typeof renderBulkBar === "function") setTimeout(renderBulkBar, 0);
@@ -288,7 +289,7 @@
       group("Маркетинг і дані",
         cell({ icon: "marketing", tone: "pink", title: "Маркетинг", attrs: ' data-tab="marketing" data-sub="' + (isOwner() ? "ads" : "autopilot") + '"' }) +
         (isOwner() ? cell({ icon: "analytics", tone: "blue", title: "Аналітика", attrs: ' data-tab="analytics"' }) : "") +
-        cell({ icon: "instagram", tone: "pink", title: "Соцмережі", attrs: ' data-tab="social"' }) +
+        (socialEnabled() ? cell({ icon: "instagram", tone: "pink", title: "Соцмережі", attrs: ' data-tab="social"' }) : "") +
         (isOwner() ? cell({ icon: "calc", tone: "ok", title: "Фінанси", attrs: ' data-tab="finance"' }) : "") +
         (isOwner() ? cell({ icon: "truck", tone: "info", title: "Закупівлі", attrs: ' data-tab="purchases"' }) : "") +
         (isOwner() ? cell({ icon: "media", tone: "teal", title: "Медіа", attrs: ' data-tab="marketing" data-sub="media"' }) : "") +
@@ -1366,6 +1367,18 @@
     THREADS: ["🧵", "Threads"], SITE: ["🌐", "Сайт"],
   };
   var CONV_STATUS = { OPEN: "Відкриті", WAITING: "Чекаємо клієнта", CLOSED: "Закриті" };
+  // 18.12.2026: які канали увімкнені в «Діалогах» (CRM → Налаштування → Діалоги: канали). null — ще не відомо.
+  var DLG_CHANNELS = ["TELEGRAM", "INSTAGRAM", "FACEBOOK", "THREADS"];
+  var DLG_CH_LABEL = { TELEGRAM: "Telegram-бот (@StanSmayBot)", INSTAGRAM: "Instagram", FACEBOOK: "Facebook (Messenger)", THREADS: "Threads (коментарі під нашими постами)" };
+  function dialogChannels() { return (state.user && state.user.dialogChannels) || null; }
+  function socialEnabled() { var c = dialogChannels(); return !c || c.some(function (x) { return x !== "TELEGRAM"; }); }
+  /** Сховати/показати «Соцмережі» в меню за налаштуванням каналів. */
+  function applyDialogChannels() {
+    var on = socialEnabled();
+    document.querySelectorAll('.tab[data-tab="social"]').forEach(function (b) { b.hidden = !on; });
+    if (state.tab === "more") renderMore();
+    if (!on && state.tab === "social") showTab("overview");
+  }
   var dlg = { status: "", q: "", currentId: null, current: null, list: [] };
 
   function chan(c) { var x = CHANNEL[c] || ["💬", c]; return '<span class="chan" title="' + esc(x[1]) + '">' + x[0] + "</span>"; }
@@ -1435,7 +1448,9 @@
 
   function renderDialogList() {
     if (!dlg.list.length) {
-      $("#dialogList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("dialogs", "ico--xl") + "</div><p>Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.</p></div>";
+      var onlyTg = (dialogChannels() || []).join() === "TELEGRAM";
+      $("#dialogList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("dialogs", "ico--xl") + "</div><p>" +
+        (onlyTg ? "Діалогів поки немає. Тут з’являться переписки з Telegram-ботом." : "Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.") + "</p></div>";
       return;
     }
     $("#dialogList").innerHTML = dlg.list.map(function (c) {
@@ -1482,6 +1497,7 @@
     setChatOpen(true);
     return api("/conversations/" + id).then(function (d) {
       dlg.current = d.conversation;
+      if (d.conversation.disabled) { renderDialogDisabled(d.conversation); renderDialogList(); return; }
       renderDialog(d.conversation, d.aiConfigured);
       var item = dlg.list.find(function (x) { return String(x.id) === String(id); });
       if (item && item.unreadCount) { item.unreadCount = 0; renderDialogList(); loadDialogs(); }
@@ -1503,6 +1519,24 @@
         '</div><div class="msg__text">' + esc(m.text) + "</div></div>";
     }).join("");
   }
+
+  /** 18.12.2026: діалог каналу, вимкненого в налаштуваннях, — без помилки, лише пояснення (історія в базі ціла). */
+  function renderDialogDisabled(c) {
+    var ch = CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel;
+    $("#dialogView").innerHTML =
+      '<div class="dv__head">' +
+        '<button type="button" class="btn btn--ghost dv__back" data-act="back" aria-label="Назад до діалогів">' + icon("back") + "<span>Діалоги</span></button>" +
+        '<h2 class="dv__title">' + chan(c.channel) + "<span>" + esc(ch) + "</span></h2></div>" +
+      '<div class="dv__msgs"><p class="notice">Канал вимкнено в налаштуваннях.</p>' +
+      '<p class="sub">Переписка збережена, але поки канал вимкнено, її не видно, ІІ тут не відповідає, а нагадування й сповіщення не надсилаються. ' +
+        (isOwner() ? "Увімкнути: Налаштування → Діалоги: канали." : "Увімкнути може власник у Налаштуваннях.") + "</p>" +
+      (isOwner() ? '<p><button type="button" class="btn btn--sm" data-go-dlg-settings>Відкрити налаштування каналів</button></p>' : "") + "</div>";
+  }
+  $("#dialogView").addEventListener("click", function (e) {
+    if (!e.target.closest("[data-go-dlg-settings]")) return;
+    setv.section = "dialogs";
+    showTab("settings");
+  });
 
   function renderDialog(c, aiConfigured) {
     var orders = (c.orders || []).map(function (o) {
@@ -2656,6 +2690,7 @@
   var SET_SEC = {
     team: ["Команда", "team", "blue"], integrations: ["Інтеграції", "link", "ok"], ai: ["ІІ-асистент", "ai", "indigo"],
     groups: ["Telegram-групи", "telegram", "blue"], requisites: ["Реквізити ФОП", "doc", "orange"],
+    dialogs: ["Діалоги: канали", "dialogs", "pink"],
   };
   function setCell(k) {
     var x = SET_SEC[k];
@@ -2664,7 +2699,7 @@
   function settingsRoot() {
     return '<div data-set-root>' +
       group("", setCell("team")) +
-      group("Підключення", setCell("integrations") + setCell("ai") + setCell("groups")) +
+      group("Підключення", setCell("integrations") + setCell("ai") + setCell("dialogs") + setCell("groups")) +
       group("Продажі й контент", setCell("requisites") +
         cell({ icon: "sparkles", tone: "pink", title: "Автопілот", attrs: ' data-go="marketing:autopilot"' }) +
         cell({ icon: "threads", tone: "grey", title: "Threads", attrs: ' data-go="marketing:threads"' })) +
@@ -2769,6 +2804,16 @@
         '<label class="switch"><input type="checkbox" name="ttnPosta"' + (st["ttn.confirmInPosta"] ? " checked" : "") + "> " + esc(t("ТТН лише після підтвердження в групі Posta (коли група Posta активна)")) + "</label>" +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
+      // 18.12.2026: які канали працюють у «Діалогах». Вимкнений — нічого не видаляється.
+      '<section data-set-sec="dialogs" hidden><form class="box" id="dlgChForm">' +
+        '<p class="sub">Які канали показуються в «Діалогах» і де працює ІІ-продавець. Вимкнений канал нічого не видаляє: нові повідомлення тихо зберігаються, але їх не видно, ІІ не відповідає, нагадування й сповіщення не надсилаються, авто-відповіді Threads стоять. Повернути — поставити галочку.</p>' +
+        DLG_CHANNELS.map(function (c) {
+          var on = (st["dialogs.channels"] || ["TELEGRAM"]).indexOf(c) >= 0;
+          return '<label class="switch"><input type="checkbox" name="ch" value="' + c + '"' + (on ? " checked" : "") + "> " + esc(DLG_CH_LABEL[c]) + "</label>";
+        }).join("") +
+        '<p class="sub">Публікації автопілота й реклама від цього не залежать.</p>' +
+        '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
+
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
         '<p class="sub">Бот надсилає цей текст клієнту після суми «До сплати» (передоплата 200 грн або повна оплата). Порожньо — бот напише, що реквізити надішле менеджер, і передасть діалог Вам. Текст зберігається зашифровано й не потрапляє в код чи промпт ІІ.</p>' +
@@ -2823,6 +2868,15 @@
         "report.daily": f.get("daily") === "on",
         "ttn.confirmInPosta": f.get("ttnPosta") === "on",
       } }).then(function () { toast("Налаштування ІІ збережено"); });
+    } else if (e.target.id === "dlgChForm") {
+      var chs = f.getAll("ch").map(String);
+      if (!chs.length) { toast("Оберіть хоча б один канал", true); return; }
+      req = api("/settings", { method: "PATCH", body: { "dialogs.channels": chs } }).then(function (d) {
+        if (state.user) state.user.dialogChannels = (d.settings && d.settings["dialogs.channels"]) || chs;
+        applyDialogChannels();
+        dlg.currentId = null;
+        toast("Канали «Діалогів» збережено");
+      });
     } else if (e.target.id === "reqForm") {
       req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })
         .then(function (d) { toast(d.set ? "Реквізити збережено" : "Реквізити видалено — бот передаватиме оплату менеджеру"); loadRequisites(); });
@@ -3752,6 +3806,7 @@
     return '<section class="box" id="thAutoBox"><h3>🤖 Авто-відповіді під нашими постами</h3>' +
       '<label class="switch full"><input type="checkbox" data-th-auto' + (a.enabled ? " checked" : "") + (owner ? "" : " disabled") +
         "> ШІ сам відповідає на коментарі під нашими постами (у «Діалогах» — «ШІ (авто)»)</label>" +
+      (a.dialogsOn === false ? '<p class="notice">Threads вимкнено в «Діалогах» (Налаштування → Діалоги: канали) — авто-відповіді не надсилаються, хоч перемикач і увімкнено.</p>' : "") +
       '<p class="sub">' + chip(a.enabled, a.enabled ? "увімкнено" : "вимкнено") + " " + chip(a.connected, a.connected ? "Threads підключено" : "Threads не підключено") +
         " Сьогодні: <b>" + num(a.today) + " / " + num(a.cap) + "</b> · чекають менеджера: <b>" + num(a.handoffs) + "</b></p>" +
       '<p class="sub">Лише під нашими постами; ≤ 100 на добу, ≥ 60 с між відповідями (+ випадкова пауза), одна відповідь на коментар, ≤ 500 символів; ' +
@@ -5391,6 +5446,7 @@
   function refreshLists() { loadStats().catch(function () {}); loadOrders(); }
   function start(me) {
     state.user = me.user;
+    state.user.dialogChannels = me.dialogChannels || null;
     if (me.user.role !== "VIEWER") setTimeout(function () { loadTeam(); }, 0); // етап 7: список команди для «Відповідальний»
     var prefs = me.user.prefs || {};
     // Етап 11: тема «Stanley» прибрана — переводимо збережений вибір у «Темна» (і на сервері).
@@ -5404,6 +5460,7 @@
     $("#me").textContent = me.user.kind === "owner" ? "Власник" : me.user.name + " · " + (ROLE[me.user.role] || me.user.role);
     $("#login").hidden = true;
     $("#app").hidden = false;
+    applyDialogChannels();
     loadStats().catch(function () {});
     pollDialogs();
     var m = /^#order-(\d+)$/.exec(location.hash);

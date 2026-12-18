@@ -27,13 +27,14 @@ import {
 } from "../../../domain/social.js";
 import { makeLogger } from "../../../shared/logger.js";
 
+import { channelOn, NO_CHANNEL_FILTER, type DialogChannelsSource } from "../../../domain/dialog-channels.js";
 const log = makeLogger("social");
 
 export type CardLike = { id: string; state: ApiState; summary: string; hint: string | null };
 
 export class SocialError extends Error {
   constructor(
-    public readonly code: "validation" | "not_found",
+    public readonly code: "validation" | "not_found" | "disabled",
     message: string,
   ) {
     super(message);
@@ -61,6 +62,8 @@ export class SocialService {
       prisma: PrismaClient;
       /** Картки «Інтеграцій» — стан офіційних підключень (без секретів). */
       cards: () => Promise<CardLike[]>;
+      /** 18.12.2026: увімкнені канали «Діалогів»; вимкнена платформа — нові звернення не додаються. */
+      channels?: DialogChannelsSource;
       now?: () => Date;
     },
   ) {}
@@ -164,6 +167,8 @@ export class SocialService {
     i: IntakeInput & { customer: { id: string } | "auto" | "new" | "none" },
     actor: string,
   ): Promise<{ conversationId: string; messageId: string | null; duplicate: boolean; customerId: string | null; createdCustomer: boolean }> {
+    const on = await (this.d.channels ?? NO_CHANNEL_FILTER)().catch(() => ["TELEGRAM"]);
+    if (!channelOn(on, i.platform)) throw new SocialError("disabled", "Канал вимкнено в налаштуваннях (CRM → Налаштування → Діалоги)");
     const p = this.parse(i);
     const pv = await this.preview(i);
     let customerId: bigint | null = null;

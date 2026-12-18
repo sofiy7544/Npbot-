@@ -224,6 +224,9 @@ async function main() {
   const gs = await call("GET", "/api/crm/settings", T);
   assert(gs.json.integrations.meta.webhookUrl === "https://hub.example.com/webhooks/meta", "адреса вебхука Meta для вставки");
   assert(!JSON.stringify(gs.json).includes(OWNER), "секрети не віддаються в налаштуваннях");
+  // 18.12.2026: типово в «Діалогах» лише Telegram — для перевірки вимикача ІІ на Instagram вмикаємо канал (потім повертаємо).
+  assert(JSON.stringify(gs.json.settings["dialogs.channels"]) === '["TELEGRAM"]', "типово в «Діалогах» лише Telegram", gs.json.settings["dialogs.channels"]);
+  await call("PATCH", "/api/crm/settings", T, { "dialogs.channels": ["TELEGRAM", "INSTAGRAM"] });
   let agentCalls = 0;
   const fakeAgent = { reply: async () => { agentCalls++; return { kind: "skipped", reason: "test" }; } } as unknown as SalesAgent;
   const incoming = new HandleIncomingMessageUseCase({
@@ -238,6 +241,7 @@ async function main() {
   const r2 = await incoming.execute({ channel: "INSTAGRAM", externalThreadId: `ig-s3-on-${Date.now()}`, externalId: `y-${Date.now()}`, text: "Привіт" });
   if (r2.status === "ai") await r2.done;
   assert(r2.status === "ai" && agentCalls === 1, "ІІ увімкнено → відповідає ІІ", r2.status);
+  await call("PATCH", "/api/crm/settings", T, { "dialogs.channels": ["TELEGRAM"] });
 
   // ── 7. Telegram-групи ─────────────────────────────────────
   console.log("\n— Telegram-групи");

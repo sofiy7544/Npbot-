@@ -6,6 +6,7 @@
  * Дні рахуються за київським часом.
  */
 import type { PrismaClient } from "@prisma/client";
+import { channelWhere, NO_CHANNEL_FILTER, type DialogChannelsSource } from "../../../domain/dialog-channels.js";
 import { avgCheck, bucketKeys, deltaPct, fillSeries, periodWindows, type DashPeriod } from "./dashboard-rules.js";
 import { available, isLow } from "../warehouse/stock-rules.js";
 
@@ -21,7 +22,11 @@ const DAY = 86_400_000;
 type Range = { orders: number; sum: number };
 
 export class DashboardService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    /** 18.12.2026: «Потрібна дія» і «Нові повідомлення» — лише увімкнені канали «Діалогів». */
+    private readonly dialogChannels: DialogChannelsSource = NO_CHANNEL_FILTER,
+  ) {}
 
   /** Початок сьогоднішньої доби за Києвом, у UTC. */
   private async kyivDayStart(): Promise<Date> {
@@ -45,6 +50,8 @@ export class DashboardService {
     const d7 = new Date(now - 7 * DAY);
     const d30 = new Date(now - 30 * DAY);
     const d14 = new Date(todayStart.getTime() - 13 * DAY);
+    const onlyOn = channelWhere(await this.dialogChannels().catch(() => ["TELEGRAM"]));
+    const chan = onlyOn ? { channel: onlyOn } : {};
 
     const [
       today, week, month,
@@ -59,8 +66,8 @@ export class DashboardService {
         where: { status: "CONFIRMED", shipments: { none: { deletedAt: null, status: { not: "CANCELLED" } } } },
       }),
       this.prisma.shipment.count({ where: { deletedAt: null, status: "ARRIVED", orderId: { not: null } } }),
-      this.prisma.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } } }),
-      this.prisma.conversation.count({ where: { status: "OPEN" } }),
+      this.prisma.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" }, ...chan } }),
+      this.prisma.conversation.count({ where: { status: "OPEN", ...chan } }),
       this.prisma.order.count({ where: { callback: true, status: "NEW" } }),
       // Етап 11: «🧾 Чек отримано — перевірити» (оплату підтверджує лише менеджер).
       this.prisma.order.count({ where: { receiptAt: { not: null } } }),
@@ -94,7 +101,7 @@ export class DashboardService {
         select: { id: true, number: true, status: true, total: true, firstName: true, lastName: true, source: true, createdAt: true },
       }),
       this.prisma.conversation.findMany({
-        where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } },
+        where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" }, ...chan },
         orderBy: { lastMessageAt: "desc" },
         take: 6,
         select: { id: true, channel: true, title: true, unreadCount: true, aiEnabled: true, lastMessageAt: true, externalThreadId: true },

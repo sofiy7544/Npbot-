@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { channelWhere, NO_CHANNEL_FILTER, type DialogChannelsSource } from "../../../domain/dialog-channels.js";
 import { dailyReportDue, dailyReportKey, dailyReportText, type DailyReportData } from "../../../domain/daily-report.js";
 import { kyivMidnight } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -20,6 +21,8 @@ export class DailyReportService {
       dm: () => DmSender | null;
       enabled: () => Promise<boolean>;
       publicUrl?: () => string | null | undefined;
+      /** 18.12.2026: непрочитані діалоги — лише увімкнені канали «Діалогів». */
+      dialogChannels?: DialogChannelsSource;
       now?: () => Date;
     },
   ) {}
@@ -27,6 +30,7 @@ export class DailyReportService {
   async collect(day: string, now: Date): Promise<DailyReportData> {
     const p = this.d.prisma;
     const from = kyivMidnight(day);
+    const onlyOn = channelWhere(await (this.d.dialogChannels ?? NO_CHANNEL_FILTER)().catch(() => ["TELEGRAM"]));
     const [created, delivered, failed, newOrders, confirmedNoTtn, receipts, unreadDialogs, tracked, cPublished, cFailed, cAwaiting, cIssues] = await Promise.all([
       p.order.aggregate({ where: { createdAt: { gte: from, lte: now }, status: { notIn: ["CANCELLED"] } }, _count: { _all: true }, _sum: { total: true } }),
       p.order.aggregate({ where: { closedAt: { gte: from, lte: now }, status: "DELIVERED" }, _count: { _all: true }, _sum: { total: true } }),
@@ -34,7 +38,7 @@ export class DailyReportService {
       p.order.count({ where: { status: "NEW" } }),
       p.order.count({ where: { status: "CONFIRMED", shipments: { none: { deletedAt: null, status: { not: "CANCELLED" } } } } }),
       p.order.count({ where: { receiptAt: { not: null } } }),
-      p.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" } } }),
+      p.conversation.count({ where: { unreadCount: { gt: 0 }, status: { not: "CLOSED" }, ...(onlyOn ? { channel: onlyOn } : {}) } }),
       p.product.findMany({
         where: { isActive: true, stockQty: { not: null }, lowStockThreshold: { not: null } },
         select: { name: true, stockQty: true, reservedQty: true, lowStockThreshold: true },

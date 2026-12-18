@@ -41,6 +41,8 @@ export type HandleIncomingDeps = {
 export type HandleIncomingResult =
   | { status: "duplicate" }
   | { status: "manager"; conversationId: bigint }
+  /** 18.12.2026: канал вимкнено в «Діалогах» — повідомлення лише збережено (без ІІ, без сповіщень). */
+  | { status: "disabled"; conversationId: bigint }
   | { status: "ai"; conversationId: bigint; done: Promise<void> };
 
 /** Відповідь клієнту, коли діалог веде менеджер, а він ще не відповів. */
@@ -59,6 +61,12 @@ export class HandleIncomingMessageUseCase {
     const rec = await this.d.conversations.recordIncoming(input);
     if (rec.duplicate) return { status: "duplicate" };
     let conv = rec.conversation;
+    // 18.12.2026 (варіант «А»): канал вимкнено в «Діалогах» — тихо зберегли й усе. Без ІІ, без «передали менеджеру»,
+    // без сповіщень, без запитів до Meta по ім'я. Увімкнуть канал — історія буде на місці.
+    if (!(await this.d.conversations.channelEnabled(conv.channel))) {
+      log.info({ conversationId: String(conv.id), channel: conv.channel }, "incoming.channel_disabled_saved");
+      return { status: "disabled", conversationId: conv.id };
+    }
     // 18.12.2026: номер телефону в повідомленні → прив'язуємо діалог до клієнта (Instagram + Facebook однієї людини).
     const linked = await this.d.conversations.autoLinkCustomer(conv, input.text);
     if (linked && !conv.customerId) conv = { ...conv, customerId: linked };
@@ -125,6 +133,8 @@ export class HandleIncomingMessageUseCase {
   async comment(input: IncomingInput): Promise<"recorded" | "duplicate"> {
     const rec = await this.d.conversations.recordIncoming({ ...input, startAi: false });
     if (rec.duplicate) return "duplicate";
+    // 18.12.2026: канал вимкнено — коментар лише збережено, менеджерів не турбуємо.
+    if (!(await this.d.conversations.channelEnabled(rec.conversation.channel))) return "recorded";
     const where = input.channel === "INSTAGRAM" ? "Instagram" : "Facebook";
     await this.alert(rec.conversation, `💬 Новий коментар під постом (${where}):\n${preview(input.text)}`);
     return "recorded";
@@ -179,6 +189,7 @@ export class HandleIncomingMessageUseCase {
     if (!agent) return;
     const conv = await this.d.conversations.getConversation(conversationId);
     if (!conv || !conv.aiEnabled || !(await this.globalAi())) return;
+    if (!(await this.d.conversations.channelEnabled(conv.channel))) return;
 
     // Meta: якщо клієнт мовчить понад 24 год, автоматично писати не можна.
     if (outsideWindow(conv.channel, await this.d.conversations.lastIncomingAt(conv.id))) {

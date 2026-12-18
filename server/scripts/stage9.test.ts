@@ -554,7 +554,8 @@ async function main() {
   assert((await c.telegramChats.modeOf(SUPPLIES)) === "OBSERVE", "режим ПОСТАВКИ не змінився");
 
   // ── Діалоги: ім'я менеджера ──
-  const conv = await c.conversationService.recordIncoming({ channel: "INSTAGRAM", externalThreadId: `s9-${Date.now()}`, externalId: `s9m-${Date.now()}`, text: "Привіт" });
+  // 18.12.2026: Telegram — типово єдиний увімкнений канал «Діалогів» (Instagram вимкнений → «канал вимкнено»).
+  const conv = await c.conversationService.recordIncoming({ channel: "TELEGRAM", externalThreadId: `s9-${Date.now()}`, externalId: `s9m-${Date.now()}`, text: "Привіт" });
   await prisma.message.create({ data: { conversationId: conv.conversation.id, direction: "OUT", author: "manager:s9olena", text: "Добрий день!" } });
   const cv = await call("GET", `/api/crm/conversations/${conv.conversation.id}`, MM);
   assert(cv.json.conversation.messages.some((m: { author: string; authorName: string }) => m.author === "manager:s9olena" && m.authorName === "Олена"), "у «Діалогах» — ім'я менеджера");

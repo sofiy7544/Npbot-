@@ -335,6 +335,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
     crm.get("/me", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => ({
       ok: true,
       user: { ...publicPrincipal(req.principal!), prefs: await loadPrefs(deps.prisma, req.principal!) },
+      // 18.12.2026: які канали увімкнені в «Діалогах» — меню «Соцмережі» і підписи (для всіх ролей, не лише власника).
+      dialogChannels: await admin.settings.get("dialogs.channels").catch(() => ["TELEGRAM"]),
     }));
     crm.patch("/me/prefs", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
       const b = PrefsSchema.safeParse(req.body);
@@ -651,7 +653,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       if (!body.success) return reply.code(400).send({ ok: false, error: "Порожнє або задовге повідомлення" });
       const r = await conversations.managerReply(id, body.data.text, `manager:${req.principal!.login}`, { privateReply: body.data.privateReply === true });
       if (!r.ok) {
-        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" || r.error.code === "channel.approval_required" ? 409 : 502;
+        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" || r.error.code === "channel.approval_required" || r.error.code === "channel.disabled" ? 409 : 502;
         return reply.code(code).send({ ok: false, error: r.error.message });
       }
       return { ok: true, messages: r.value };

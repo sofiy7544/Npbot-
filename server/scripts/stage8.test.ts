@@ -200,6 +200,9 @@ async function main() {
     if (ks.length) await redis.del(...ks);
   }
   assert((await c.settings.all())["threadsReplies.auto"] === true, "без запису в базі — увімкнено");
+  // 18.12.2026: типово в «Діалогах» лише Telegram; етап 8 перевіряє Threads — вмикаємо канал (вимкнений Threads — test:dialogs).
+  assert(!(await c.settings.get("dialogs.channels")).includes("THREADS"), "типово Threads у «Діалогах» вимкнено");
+  await c.settings.update({ "dialogs.channels": ["TELEGRAM", "THREADS"] }, "test");
 
   // ═══ 3. Авто-відповіді під нашими постами ═══════════════════════
   const fake: Fake = { reqs: [], posts: [], replies: {}, oembed: "ok", replyCap: "deny" };

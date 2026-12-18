@@ -19,6 +19,8 @@ export type FollowUpDeps = {
   send: (conv: Conversation, author: string, text: string, meta: Record<string, unknown>) => Promise<{ ok: boolean }>;
   /** Вимикач у налаштуваннях (followup.enabled). */
   enabled?: () => Promise<boolean>;
+  /** 18.12.2026: чи увімкнено канал у «Діалогах» (dialogs.channels). Вимкнено — нагадувань туди немає. */
+  channelEnabled?: (channel: "TELEGRAM") => Promise<boolean>;
   now?: () => Date;
 };
 
@@ -33,6 +35,7 @@ export class FollowUpService {
     const now = this.now();
     if (!inSendWindow(now)) return { sent: 0, checked: 0 };
     if (this.d.enabled && !(await this.d.enabled())) return { sent: 0, checked: 0 };
+    if (this.d.channelEnabled && !(await this.d.channelEnabled("TELEGRAM"))) return { sent: 0, checked: 0 };
     const convs = await this.d.prisma.conversation.findMany({
       where: {
         channel: "TELEGRAM",
