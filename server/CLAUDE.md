@@ -58,6 +58,9 @@ Local env on the owner's Mac: `source ~/StanSmay-CRM/tools/env.sh` (node, gh, Po
 
 ## Gotchas
 
+- `server/railway.json` is NOT read by Railway (checked 18.12.2026: deployment `configFile` = none, `railway config migrate status`
+  = no service reads Config as Code). Real settings live in the Railway service (root `/server`, Dockerfile, 1 replica,
+  restart ON_FAILURE×10, no Railway healthcheck). Start = Dockerfile `CMD` (prisma migrate deploy && node dist/main.js).
 - **Exactly one instance** (Telegram polling 409; in-process locks). Webhook mode is not implemented (`TG_WEBHOOK_URL` aborts start).
 - DB schema & migrations → `prisma/CLAUDE.md`.
 - NP mock mode (empty `NP_API_KEY` / `NP_MOCK_MODE=true`): fake TTNs `9999…`, never in production.
