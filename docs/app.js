@@ -21,15 +21,23 @@ const BRAND = {
   name: SB.name || "StanSmay",
   telegram: SB.telegramBot || "StanSmayBot",
   instagram: SB.instagram || "stansmay.ua",
-  viber: SB.viber || "380671242864",
-  phone: SB.phone || "+380 67 124 28 64",
+  // Viber і телефон — лише якщо задані в site-config.js (порожньо = не показуються на сайті).
+  viber: SB.viber || "",
+  phone: SB.phone || "",
 };
 const LINKS = {
   tg: "https://t.me/" + BRAND.telegram,
   ig: "https://www.instagram.com/" + BRAND.instagram + "/",
-  viber: "viber://chat?number=%2B" + BRAND.viber,
-  tel: "tel:+" + BRAND.phone.replace(/\D/g, ""),
+  viber: BRAND.viber ? "viber://chat?number=%2B" + BRAND.viber.replace(/\D/g, "") : "",
+  tel: BRAND.phone ? "tel:+" + BRAND.phone.replace(/\D/g, "") : "",
 };
+/** Посилання на Viber і телефон через роздільник sep — порожній рядок, якщо їх не задано. */
+function optContacts(sep) {
+  let s = "";
+  if (LINKS.viber) s += sep + '<a href="' + LINKS.viber + '">Viber</a>';
+  if (LINKS.tel) s += sep + '<a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a>";
+  return s;
+}
 
 /* Правила — ті самі, що магазин пише в Instagram (server/src/domain/shop-rules.ts). Змінили там — змініть тут.
    Доставку покупець оплачує Новій Пошті за її тарифами (у суму замовлення не входить);
@@ -45,7 +53,7 @@ const RULES = {
 };
 function shippingCost() { return 0; }
 function codFee() { return 0; }
-const TERMS_SHORT = "Накладений платіж з передоплатою " + RULES.PREPAY_MIN + " грн або повна оплата на рахунок ФОП · відправка з " + RULES.SHIP_FROM + " " + RULES.SHIP_DAYS;
+const TERMS_SHORT = "Накладений платіж з передоплатою " + RULES.PREPAY_MIN + " грн на рахунок ФОП або повна оплата на рахунок ФОП · відправка з " + RULES.SHIP_FROM + " " + RULES.SHIP_DAYS;
 
 /* ── Кольори ─────────────────────────────────────────────── */
 const COLORS = {
@@ -423,7 +431,7 @@ function contactBlock() {
     "<p>Допоможемо обрати колір чи модель, перевіримо наявність, оформимо замовлення за вас.</p></div>" +
     '<div class="contact__btns"><a class="btn" href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a>' +
     '<a class="btn" href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' +
-    '<a class="btn" href="' + LINKS.viber + '">Viber</a><a class="btn" href="' + LINKS.tel + '">Подзвонити</a></div></section>';
+    (LINKS.viber ? '<a class="btn" href="' + LINKS.viber + '">Viber</a>' : "") + (LINKS.tel ? '<a class="btn" href="' + LINKS.tel + '">Подзвонити</a>' : "") + "</div></section>";
 }
 
 /* ── Головна ──────────────────────────────────────────────── */
@@ -617,10 +625,10 @@ function viewProduct(params) {
       ? waitlistHtml(p, c)
       : '<button type="button" class="btn btn--primary btn--block" id="addBtn" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '">' + ICON.bag + "Додати в кошик" + (x ? " · " + fmt(x.price) : "") + "</button>") +
     '<button type="button" class="fav" data-fav="' + esc(p.id) + '" aria-pressed="' + Favs.has(p.id) + '" aria-label="' + (Favs.has(p.id) ? "Прибрати з обраного" : "Додати в обране") + '">' + ICON.heart + "</button></div>" +
-    '<p class="help-line">Є питання? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a></p>' +
+    '<p class="help-line">Є питання? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
     '<ul class="assure">' +
     "<li>" + ICON.truck + "<span><b>Відправка з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " Новою Поштою.</b> Доставку оплачуєте " + RULES.SHIP_NOTE + ".</span></li>" +
-    "<li>" + ICON.eye + "<span><b>Наложка з передоплатою " + RULES.PREPAY_MIN + " грн або повна оплата на рахунок ФОП.</b> За накладений платіж НП бере " + RULES.NP_COD_FEE + "; при повній оплаті комісії немає.</span></li>" +
+    "<li>" + ICON.eye + "<span><b>Наложка з передоплатою " + RULES.PREPAY_MIN + " грн на рахунок ФОП або повна оплата на рахунок ФОП.</b> За накладений платіж НП бере " + RULES.NP_COD_FEE + "; при повній оплаті комісії немає.</span></li>" +
     "<li>" + ICON.back + '<span><b>Обмін, якщо не у використанні; брак — обмін.</b> <a href="#returns">Умови обміну</a></span></li>' +
     "<li>" + ICON.shield + "<span>Оригінальна продукція Stanley.</span></li>" +
     "</ul>" +
@@ -691,7 +699,7 @@ function cartSummary() {
   return '<dl class="sum"><div><dt>Товари</dt><dd>' + fmt(goods) + "</dd></div>" +
     "<div><dt>Доставка</dt><dd>" + RULES.SHIP_NOTE + "</dd></div>" +
     '<div class="sum__total"><dt>Разом за товари</dt><dd>' + fmt(goods) + "</dd></div></dl>" +
-    '<p class="note">Доставку оплачуєте Новій Пошті при отриманні. Накладений платіж — з передоплатою ' + RULES.PREPAY_MIN + " грн (комісія НП " + RULES.NP_COD_FEE + "), повна оплата на рахунок ФОП — без комісії.</p>";
+    '<p class="note">Доставку оплачуєте Новій Пошті при отриманні. Накладений платіж — з передоплатою ' + RULES.PREPAY_MIN + " грн на рахунок ФОП (комісія НП " + RULES.NP_COD_FEE + "), повна оплата на рахунок ФОП — без комісії.</p>";
 }
 function emptyCart() {
   return '<div class="empty"><h2>Кошик порожній</h2><p class="muted">Оберіть колір Quencher або подивіться весь каталог.</p><a class="btn btn--primary" href="#shop">До каталогу</a></div>';
@@ -863,7 +871,7 @@ function viewCheckout() {
     '<div class="co__submit"><div id="coError" role="alert"></div>' +
     '<button type="submit" class="btn btn--primary btn--block" id="placeOrder">' + submitLabel(t) + "</button>" +
     '<p class="co__legal">Натискаючи кнопку, ви погоджуєтесь з <a href="#terms">умовами продажу</a> та <a href="#privacy">обробкою даних</a>.</p></div>' +
-    '<div class="alert alert--info" style="margin-top:14px">Незручно заповнювати? Напишіть нам у <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> або <a href="' + LINKS.viber + '">Viber</a> — оформимо замовлення за вас.</div>' +
+    '<div class="alert alert--info" style="margin-top:14px">Незручно заповнювати? Напишіть нам у <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> або <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a> — оформимо замовлення за вас.</div>' +
     "</form></div></div>";
 }
 function refreshCoTotals() {
@@ -930,7 +938,7 @@ function showOrderError(msg) {
   const box = $("#coError");
   if (!box) return;
   box.innerHTML = '<div class="alert alert--err"><b>Не вдалося надіслати замовлення.</b> ' + esc(msg || "") +
-    ' Спробуйте ще раз або напишіть нам — оформимо вручну: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a>, <a href="' + LINKS.viber + '">Viber</a>, <a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a>.</div>";
+    ' Спробуйте ще раз або напишіть нам — оформимо вручну: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a>, <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(", ") + ".</div>";
 }
 function placeOrder() {
   if (submitting) return;
@@ -1017,12 +1025,12 @@ function viewConfirmation() {
       "<li>Менеджер зателефонує або напише на " + esc(o.contact && o.contact.phone) + " у робочий час.</li>" +
       "<li>Уточнить місто, відділення Нової Пошти й спосіб оплати та надішле реквізити ФОП для передоплати (" + RULES.PREPAY_MIN + " грн) або повної оплати.</li>" +
       "<li>Після оплати відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li></ol></div>" +
-      '<p style="margin-top:16px">Не хочете чекати? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a></p>" +
+      '<p style="margin-top:16px">Не хочете чекати? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
       '<a class="btn btn--ghost" href="#shop">Продовжити покупки</a></section></div>';
   }
   return '<div class="wrap"><section class="conf"><div class="conf__ok">' + ICON.check + "</div>" +
     "<h1>Дякуємо, " + esc(sh.firstName || "") + "!</h1>" +
-    "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + ", решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
+    "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + " на рахунок ФОП, решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
     (o.payUrl ? '<div class="box" style="text-align:center">' +
       '<a class="btn btn--primary" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" style="display:block;font-size:1.05rem">Оплатити карткою онлайн' + (o.payment === "cod" ? " — передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "") + "</a>" +
       '<p class="note" style="margin:10px 0 0">Apple Pay · Google Pay · картка. Миттєво, на ФОП. Або переказом за реквізитами нижче.</p></div>' : "") +
@@ -1034,7 +1042,7 @@ function viewConfirmation() {
     "<li>Відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li>" +
     "<li>" + (o.payment === "cod" ? "Решту суми сплачуєте на пошті при отриманні (комісія НП " + RULES.NP_COD_FEE + ")." : "Отримуєте посилку й оплачуєте лише доставку за тарифом НП.") + "</li></ol>" +
     '<p class="note">Доставка: ' + esc(sh.city || "") + (method ? ", " + method : "") + (sh.locker ? " — " + esc(sh.locker) : "") + ".</p></div>" +
-    '<p style="margin-top:16px">Питання щодо замовлення: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.viber + '">Viber</a> · <a href="' + LINKS.tel + '">' + esc(BRAND.phone) + "</a></p>" +
+    '<p style="margin-top:16px">Питання щодо замовлення: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
     '<a class="btn btn--ghost" href="#shop">Продовжити покупки</a></section></div>';
 }
 
@@ -1059,7 +1067,7 @@ function viewNotFound() {
   return '<div class="wrap"><div class="empty"><h1>Сторінку не знайдено</h1><p class="muted">Можливо, посилання застаріло.</p><a class="btn btn--primary" href="#shop">До каталогу</a></div></div>';
 }
 const DOCS = {
-  shipping: ["Доставка й оплата", "Накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.", () =>
+  shipping: ["Доставка й оплата", "Накладений платіж з передоплатою 200 грн на рахунок ФОП або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.", () =>
     "<p>Відправляємо з " + RULES.SHIP_FROM + " Новою Поштою по всій Україні (і за кордон через НП) за " + RULES.SHIP_DAYS + " після оплати; зазвичай посилка в дорозі ще 1–2 дні.</p>" +
     "<h2>Оплата</h2><ol><li><b>Накладений платіж із мінімальною передоплатою " + RULES.PREPAY_MIN + " грн</b> на рахунок ФОП. Решту суми сплачуєте на пошті при отриманні; Нова Пошта бере за накладений платіж комісію " + RULES.NP_COD_FEE + " від суми.</li>" +
     "<li><b>Повна оплата на рахунок ФОП</b> — без комісії.</li></ol>" +
@@ -1069,13 +1077,13 @@ const DOCS = {
   returns: ["Обмін і повернення", "Обмін, якщо товар не був у використанні; брак — обмін.", () =>
     "<p>" + RULES.EXCHANGE + "</p>" +
     "<h2>Умови обміну</h2><ul><li>Товар не був у використанні, збережено товарний вигляд, комплектність і упаковку.</li><li>Якщо обираєте дорожчу модель — доплачуєте різницю.</li><li>Доставку обміну оплачує покупець, крім випадків браку або нашої помилки.</li></ul>" +
-    "<h2>Як обміняти</h2><ol><li>Напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a> або <a href=\"" + LINKS.viber + "\">Viber</a>: номер замовлення й причина.</li><li>Ми надішлемо дані для відправки Новою Поштою.</li><li>Після отримання й перевірки відправимо інший товар.</li></ol>" +
+    "<h2>Як обміняти</h2><ol><li>Напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a> або <a href=\"" + LINKS.ig + "\" target=\"_blank\" rel=\"noopener\">Instagram</a>: номер замовлення й причина.</li><li>Ми надішлемо дані для відправки Новою Поштою.</li><li>Після отримання й перевірки відправимо інший товар.</li></ol>" +
     "<h2>Брак або пошкодження</h2><p>Перед відправкою кожен товар перевіряємо. Якщо все ж є брак чи пошкодження — зробіть фото або відео й надішліть нам: обміняємо товар за наш рахунок.</p>" +
     "<p class=\"note\">Ваші права за Законом України «Про захист прав споживачів» зберігаються.</p>"],
   contact: ["Контакти", "Зв'язатися з магазином StanSmay: Telegram, Instagram, Viber, телефон.", () =>
     "<ul><li>Telegram: <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">@" + esc(BRAND.telegram) + "</a></li>" +
     "<li>Instagram: <a href=\"" + LINKS.ig + "\" target=\"_blank\" rel=\"noopener\">@" + esc(BRAND.instagram) + "</a></li>" +
-    "<li>Viber / телефон: <a href=\"" + LINKS.tel + "\">" + esc(BRAND.phone) + "</a></li></ul>" +
+    (LINKS.tel ? "<li>" + (LINKS.viber ? "Viber / телефон" : "Телефон") + ": <a href=\"" + LINKS.tel + "\">" + esc(BRAND.phone) + "</a></li>" : "") + "</ul>" +
     "<h2>Опт / співпраця</h2><p>Оптові ціни, корпоративні подарунки — напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>: модель, кольори й кількість. <a href=\"b2b.html\">Детальніше про опт</a>.</p>" +
     contactBlock()],
   faq: ["Питання й відповіді", "Оригінальність, доставка, оплата й обмін.", () => faqItems()],
@@ -1110,7 +1118,7 @@ function render(opts) {
     case "home":
       html = viewHome();
       title = "StanSmay — оригінальні термокухлі Stanley в Україні · відправка з Одеси 1–2 дні";
-      desc = "Оригінальні термокухлі Stanley Quencher 40oz, ProTour та аксесуари. Накладений платіж з передоплатою 200 грн або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.";
+      desc = "Оригінальні термокухлі Stanley Quencher 40oz, ProTour та аксесуари. Накладений платіж з передоплатою 200 грн на рахунок ФОП або повна оплата на рахунок ФОП. Відправка з Одеси Новою Поштою за 1–2 дні.";
       break;
     case "shop": {
       const cat = r.params.get("cat");
@@ -1126,7 +1134,7 @@ function render(opts) {
         const c = pdpState.id === p.id ? pdpState.color : firstColor(p);
         const x = priceFor(p.id, c);
         title = p.name + (p.colors.length > 1 ? " · " + colorLabel(c) : "") + " — купити" + TITLE_SUFFIX;
-        desc = p.name + (x ? " за " + fmt(x.price) : "") + ". Оригінал Stanley. Відправка з Одеси Новою Поштою за 1–2 дні, наложка з передоплатою 200 грн або повна оплата на рахунок ФОП.";
+        desc = p.name + (x ? " за " + fmt(x.price) : "") + ". Оригінал Stanley. Відправка з Одеси Новою Поштою за 1–2 дні, наложка з передоплатою 200 грн на рахунок ФОП або повна оплата на рахунок ФОП.";
         if (stockReady() && visible(p)) ld = productLd(p, c);
       } else title = "Товар не знайдено" + TITLE_SUFFIX;
       break;
@@ -1352,7 +1360,7 @@ window.addEventListener("catalog:update", () => {
   $$("[data-brand-name]").forEach(el => { el.textContent = BRAND.name; });
   $$("[data-tg-link]").forEach(el => { el.href = LINKS.tg; });
   $$("[data-ig-link]").forEach(el => { el.href = LINKS.ig; });
-  $$("[data-viber-link]").forEach(el => { el.href = LINKS.viber; });
+  $$("[data-viber-link]").forEach(el => { if (LINKS.viber) el.href = LINKS.viber; else (el.closest("li") || el).hidden = true; });
   if (location.hash === "#main") history.replaceState(null, "", location.pathname + location.search);
   Cart.save = Cart.save.bind(Cart);
   try { localStorage.setItem("dua_cart", JSON.stringify(Cart.items)); } catch (e) {}

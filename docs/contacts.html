@@ -34,8 +34,8 @@
   <ul class="list">
     <li><a id="tg" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram <span id="tgName">@StanSmayBot</span></a></li>
     <li><a id="ig" href="https://www.instagram.com/stansmay.ua/" target="_blank" rel="noopener">Instagram <span id="igName">@stansmay.ua</span></a></li>
-    <li><a id="viber" href="viber://chat?number=%2B380671242864">Viber <span id="viberName">+380 67 124 28 64</span></a></li>
-    <li><a id="tel" href="tel:+380671242864">Телефон <span id="telName">+380 67 124 28 64</span></a></li>
+    <li hidden><a id="viber" href="#">Viber <span id="viberName"></span></a></li>
+    <li hidden><a id="tel" href="#">Телефон <span id="telName"></span></a></li>
   </ul>
   <h2>Доставка й оплата</h2>
   <ul class="plain">
@@ -54,8 +54,10 @@
   function set(id, href, text) { var a = document.getElementById(id); if (a && href) a.href = href; var s = document.getElementById(id + "Name"); if (s && text) s.textContent = text; }
   if (B.telegramBot) set("tg", "https://t.me/" + B.telegramBot, "@" + B.telegramBot);
   if (B.instagram) set("ig", "https://www.instagram.com/" + B.instagram + "/", "@" + B.instagram);
-  if (B.viber) set("viber", "viber://chat?number=%2B" + B.viber, B.phone);
-  if (B.phone) set("tel", "tel:+" + B.phone.replace(/\D/g, ""), B.phone);
+  // Viber і телефон показуються лише якщо задані в site-config.js.
+  function show(id) { var a = document.getElementById(id); if (a) a.parentNode.hidden = false; }
+  if (B.viber) { set("viber", "viber://chat?number=%2B" + B.viber.replace(/\D/g, ""), B.phone || ""); show("viber"); }
+  if (B.phone) { set("tel", "tel:+" + B.phone.replace(/\D/g, ""), B.phone); show("tel"); }
 })();
 </script>
 </body>
