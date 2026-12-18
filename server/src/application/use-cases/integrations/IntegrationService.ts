@@ -67,8 +67,6 @@ const DISCONNECT: Partial<Record<CardId, Partial<Record<IntegrationKey, string>>
   ai: { ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" },
 };
 
-export const cardKeys = (id: CardId): IntegrationKey[] => CARD_KEYS[id];
-
 export type AiProbe = (key: string, model: string) => Promise<string>;
 export const anthropicProbe: AiProbe = async (key, model) => {
   const m = await new Anthropic({ apiKey: key, maxRetries: 0, timeout: 15_000 }).models.retrieve(model);

@@ -258,12 +258,3 @@ const CITY_INDEX: Map<string, readonly string[]> = (() => {
 export function citiesByFirstLetter(letter: string): readonly string[] {
   return CITY_INDEX.get(letter.toLowerCase()) ?? [];
 }
-
-/** Stats — useful for diagnostics */
-export const CITY_STATS = {
-  total: _all.length,
-  multiWord: MULTI_WORD_CITIES.length,
-  singleWord: _all.length - MULTI_WORD_CITIES.length,
-  buckets: CITY_INDEX.size,
-  largestBucket: Math.max(...Array.from(CITY_INDEX.values()).map((b) => b.length)),
-};

@@ -15,8 +15,6 @@ type AiCfg = {
 
 export type AiState = { provider: LlmProvider | null; chosen: LlmProvider; model: string; key: string; label: string };
 
-export const PROVIDER_NAME: Record<LlmProvider, string> = { openai: "GPT (OpenAI)", anthropic: "Claude (Anthropic)" };
-
 export function chosenProvider(c: AiCfg): LlmProvider {
   const p = String(c.AI_PROVIDER || "").toLowerCase();
   if (p === "openai" || p === "anthropic") return p;

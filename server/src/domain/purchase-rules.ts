@@ -9,13 +9,6 @@
 export const PURCHASE_STATUSES = ["DRAFT", "ORDERED", "RECEIVED", "CANCELLED"] as const;
 export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
 
-export const PURCHASE_STATUS_LABEL: Record<PurchaseStatus, string> = {
-  DRAFT: "Чернетка",
-  ORDERED: "Замовлено",
-  RECEIVED: "Прийнято",
-  CANCELLED: "Скасовано",
-};
-
 export const EDITABLE: readonly PurchaseStatus[] = ["DRAFT", "ORDERED"];
 export const MAX_LINES = 200;
 export const MAX_QTY = 100_000;

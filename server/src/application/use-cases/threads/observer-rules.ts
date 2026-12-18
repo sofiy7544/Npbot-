@@ -18,7 +18,6 @@ export { DUP_THRESHOLD, DUP_WINDOW, detectLang, kyivDay, kyivHour, nearDuplicate
 export const DAY_MS = 86_400_000;
 export const MAX_POST_AGE_MS = 48 * 3_600_000;
 export const ABSOLUTE_DAILY_CAP = 50;
-export const DEFAULT_DAILY_CAP = 20;
 export const MIN_SPACING_MS = 3 * 60_000;
 /** Додаткова випадкова пауза між коментарями (0–7 хв понад мінімум). */
 export const SPACING_JITTER_MS = 7 * 60_000;

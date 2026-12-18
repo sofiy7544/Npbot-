@@ -45,11 +45,6 @@ export function sitePaymentOk(o: SitePayView): boolean {
   return o.prepaidAmount >= sitePaymentDue(o);
 }
 
-export function sitePaymentWaitLabel(o: SitePayView): string {
-  const due = sitePaymentDue(o);
-  return o.paymentType === "COD" ? `Чекає передоплату ${due} грн` : `Чекає оплату ${due} грн`;
-}
-
 /** Пояснення для менеджера, чому дію не виконано. what — «підтвердити» / «створити ТТН» / «позначити відправленим». */
 export function sitePaymentMessage(o: SitePayView, what: string): string {
   const due = sitePaymentDue(o);

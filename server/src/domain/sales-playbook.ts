@@ -34,16 +34,11 @@ export const ORDER_FORM = [
 ].join("\n");
 
 export const ACCESSORY_UPSELL = "Бажаєте додати аксесуари до замовлення?";
-export const NEXT_STEP = ["Бажаєте замовити?", "Бажаєте зробити замовлення?", "Як вам буде зручніше?"] as const;
 
 /** «До сплати N гривень» + блок умов (дослівно). N — лише з каталогу / сервера. */
 export function totalMessage(total: number): string {
   return `До сплати ${Math.round(total)} гривень\n\n${TERMS_BLOCK}`;
 }
-
-/** Після реквізитів — прохання надіслати чек (дослівно). */
-export const RECEIPT_REQUEST =
-  "Після здійснення платежу, будь ласка, надішліть чек - це допоможе швидше підтвердити оплату та підготувати відправку🫶🏼";
 
 /**
  * Повідомлення з посиланням на оплату (еквайринг Mono: Apple Pay / Google Pay / картка).

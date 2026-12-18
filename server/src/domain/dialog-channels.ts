@@ -29,8 +29,3 @@ export function channelWhere(enabled: readonly string[] | null): { in: DialogCha
   if (enabled === null) return undefined;
   return { in: DIALOG_CHANNELS.filter((c) => enabled.includes(c)) };
 }
-
-/** Чи увімкнена хоч одна соцмережа (тоді показуємо розділ «Соцмережі»). */
-export function socialOn(enabled: readonly string[] | null): boolean {
-  return enabled === null || enabled.some((c) => c !== "TELEGRAM");
-}

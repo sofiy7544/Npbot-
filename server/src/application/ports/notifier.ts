@@ -17,9 +17,3 @@ export interface OrderNotifier {
 }
 
 export type ConversationRef = { id: bigint; channel: Channel; title: string | null };
-
-export const noopNotifier: OrderNotifier = {
-  async orderCreated() {},
-  async orderUpdate() {},
-  async conversationAlert() {},
-};

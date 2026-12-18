@@ -13,7 +13,6 @@ export const SOCIAL_PLATFORMS: SocialPlatform[] = ["INSTAGRAM", "FACEBOOK", "THR
 
 export type CapStatus = "AVAILABLE" | "LIMITED" | "USER_ASSISTED" | "IMPORT_ONLY" | "EXPERIMENTAL" | "UNAVAILABLE" | "DISABLED";
 export type CapFeature = "messages" | "replies" | "comments" | "publishing" | "history" | "analytics";
-export const CAP_FEATURES: CapFeature[] = ["messages", "replies", "comments", "publishing", "history", "analytics"];
 
 /** Стан офіційного підключення (картка «Інтеграції»): ok | warn | off | bad. */
 export type ApiState = "ok" | "warn" | "off" | "bad";

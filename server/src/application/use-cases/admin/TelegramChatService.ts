@@ -29,7 +29,6 @@ export type ChatTargets = {
 
 export type SendText = (chatId: number, text: string) => Promise<void>;
 export type ChatMode = TgChatMode;
-export const CHAT_MODES: readonly ChatMode[] = ["OFF", "OBSERVE", "ACTIVE"];
 
 /**
  * Робочі чати магазину, де бот лише вчиться (власник: «поки що не пиши в групи, тільки вивчай»).
