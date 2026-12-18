@@ -602,6 +602,9 @@ export async function buildContainer() {
     threads,
     // Етап 10: справжні фото з медіатеки («для автопілота») замість намальованої картки.
     library: mediaLibrary,
+    // Пост не вийшов / заблоковано перевіркою / розбіжність після виходу — адмінам в особисті (не в групи).
+    alert: (html) => adminNotifier.send(html),
+    requireProductPhoto: config.NODE_ENV === "production",
     onEvent: (type, data) => {
       const kind = String(data.kind ?? "") === "STORY" ? "сторіс" : "пост";
       if (type === "content.created") bus.emitEvent({ node: "autopilot", kind: type, text: `Нова чернетка: ${kind} #${data.id}`, path: ["autopilot", "api", "tggroups"] });

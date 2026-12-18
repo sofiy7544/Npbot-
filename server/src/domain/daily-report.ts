@@ -21,6 +21,8 @@ export type DailyReportData = {
   failed: number;
   attention: { newOrders: number; confirmedNoTtn: number; receipts: number; unreadDialogs: number };
   lowStock: Array<{ name: string; free: number }>;
+  /** Публікації автопілота за день (немає — рядка в звіті немає). */
+  content?: { published: number; failed: number; awaiting: number; checkIssues: number };
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -45,6 +47,14 @@ export function dailyReportText(d: DailyReportData, crmUrl?: string | null): str
   lines.push("");
   if (todo.length) lines.push("⚠️ <b>Потребує дії</b>", ...todo);
   else lines.push("👌 Усе оброблено");
+  const c = d.content;
+  if (c && (c.published || c.failed || c.awaiting || c.checkIssues)) {
+    const parts = [`вийшло <b>${c.published}</b>`];
+    if (c.failed) parts.push(`не вийшло <b>${c.failed}</b>`);
+    if (c.awaiting) parts.push(`чекають ✅ <b>${c.awaiting}</b>`);
+    if (c.checkIssues) parts.push(`з розбіжністю після виходу <b>${c.checkIssues}</b>`);
+    lines.push("", `📣 Публікації: ${parts.join(" · ")}`);
+  }
   if (d.lowStock.length) {
     lines.push("", "📦 <b>Закінчується</b>");
     for (const p of d.lowStock.slice(0, 8)) lines.push(`• ${esc(p.name)} — вільно ${p.free} шт`);

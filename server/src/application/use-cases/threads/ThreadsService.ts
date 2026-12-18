@@ -485,6 +485,27 @@ export class ThreadsService {
     return { id, permalink };
   }
 
+  /**
+   * Чи вже є серед наших останніх постів такий текст, опублікований після `since`?
+   * Потрібно перед повтором: Threads міг опублікувати, а відповідь до нас не дійшла (таймаут).
+   */
+  async findRecent(text: string, since: Date): Promise<{ id: string; permalink: string | null } | null> {
+    const token = this.requireToken();
+    const want = sameText(clipThreads(text));
+    const posts = await this.d.client.posts(token, 10);
+    const hit = posts.find((p) => p.text && sameText(p.text) === want && (!p.timestamp || new Date(p.timestamp).getTime() >= since.getTime() - 60_000));
+    return hit ? { id: hit.id, permalink: hit.permalink ?? null } : null;
+  }
+
+  /** Перевірка після публікації: пост є і текст збігається. null — усе гаразд, інакше — що не так. */
+  async verifyPost(id: string, text: string): Promise<string | null> {
+    const token = this.requireToken();
+    const m = await this.d.client.media(id, token).catch(() => null);
+    if (!m?.id) return "пост не знайдено після публікації";
+    if (m.text !== undefined && sameText(m.text) !== sameText(clipThreads(text))) return "текст поста відрізняється від підготовленого";
+    return null;
+  }
+
   private async waitReady(containerId: string, token: string, image: boolean): Promise<void> {
     const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const attempts = this.d.pollAttempts ?? (image ? 12 : 6);
@@ -742,6 +763,11 @@ export class ThreadsService {
       return { connected: true, posts: [], error: explainThreadsError(e) };
     }
   }
+}
+
+/** Порівняння текстів без різниці в пробілах і регістрі. */
+export function sameText(s: string): string {
+  return s.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 /** Threads рахує до 500 символів (емодзі — за байтами UTF-8). Обрізаємо із запасом. */

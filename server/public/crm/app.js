@@ -3988,10 +3988,11 @@
           (p.createdBy === "ai" ? " · текст ІІ" : p.createdBy === "template" ? " · шаблон" : "") + "</div>" +
         (links ? '<div class="cp__links">' + links + "</div>" : "") +
         (p.error ? '<p class="cp__err">' + esc(p.error) + "</p>" : "") +
+        (p.checkNote && p.checkNote !== "ok" ? '<p class="cp__err">🔎 Перевірка після виходу: ' + esc(p.checkNote) + "</p>" : p.checkNote === "ok" ? '<div class="sub">🔎 Перевірено після виходу — усе збігається</div>' : "") +
         (history ? '<p class="cp__cap">' + esc(p.caption) + "</p>" : '<textarea class="inp cp__cap" rows="5" maxlength="2200" data-cap>' + esc(p.caption) + "</textarea>") +
         ((p.channels || []).indexOf("THREADS") >= 0 && p.threadsCaption != null
           ? (history ? '<p class="cp__cap sub">🧵 ' + esc(p.threadsCaption) + "</p>"
-            : '<label class="sub">🧵 Текст для Threads (до 500 символів)<textarea class="inp cp__cap" rows="3" maxlength="500" data-th-cap>' + esc(p.threadsCaption) + "</textarea></label>")
+            : '<label class="sub">🧵 Текст для Threads (до 500 символів)' + (p.threadsFormat && p.threadsFormat !== "sell" ? " — корисний пост, лише текст" : "") + '<textarea class="inp cp__cap" rows="3" maxlength="500" data-th-cap>' + esc(p.threadsCaption) + "</textarea></label>")
           : "") +
         btns +
       "</div></article>";
@@ -4069,8 +4070,8 @@
     if ((t = e.target.closest("[data-th-view]"))) { mk.th = t.dataset.thView; loadThreads(); return; }
     if (e.target.closest("[data-th-refresh]")) { loadThreadsPosts(true); return; }
     if ((t = e.target.closest("[data-th-stop]"))) {
-      if (!confirm("Зупинити все в Threads? Спостерігач і авто-відповіді під нашими постами вимкнуться — нічого не публікуватиметься, доки власник не ввімкне знову.")) return;
-      api("/threads/observer/stop", { method: "POST" }).then(function () { toast("Зупинено: спостерігач і авто-відповіді"); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
+      if (!confirm("Зупинити все в Threads? Спостерігач, авто-відповіді під нашими постами і пости автопілота в Threads вимкнуться — нічого не публікуватиметься в Threads, доки власник не ввімкне знову.")) return;
+      api("/threads/observer/stop", { method: "POST" }).then(function (r) { toast("Зупинено: спостерігач, авто-відповіді й пости автопілота в Threads" + (r && r.posts ? " (прибрано з черги: " + r.posts + ")" : "")); loadThreads(); }).catch(function (ex) { toast(ex.message, true); });
       return;
     }
     if (e.target.closest("[data-thl-preview]")) {

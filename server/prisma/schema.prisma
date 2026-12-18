@@ -889,6 +889,10 @@ model ContentPost {
   caption       String        @db.Text
   /// Етап 7: підпис для Threads (≤500 символів, розмовний, 0–2 хештеги). null — Threads не обрано.
   threadsCaption String?      @db.Text
+  /// Формат поста Threads: sell — продаючий з ціною; tip/question/story/compare/fact — корисні (текст без фото).
+  threadsFormat String?
+  /// Перевірка після публікації: null — не перевіряли; «ok» — збіглося; інакше — що не так.
+  checkNote     String?       @db.Text
   imageFile     String?                                // файл у MEDIA_DIR (публічно: /media/<файл>)
   /// Етап 10: фото з медіатеки (MediaItem.id), на якому зроблено картинку. null — намальована картка.
   mediaId       BigInt?

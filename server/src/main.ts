@@ -91,7 +91,7 @@ async function main() {
           aiLive: () => Boolean(container.ai().provider),
           threadsLive: () => container.threads.connected,
         },
-        threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings, auto: container.threadsAuto, links: container.threadsLinks },
+        threads: { service: container.threads, observer: container.threadsObserver, settings: container.settings, auto: container.threadsAuto, links: container.threadsLinks, content: container.content },
         // Етап 9: склад, інвентаризація, аналітика.
         warehouse: {
           stock: container.stock,

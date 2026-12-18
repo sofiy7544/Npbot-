@@ -27,7 +27,7 @@ export class DailyReportService {
   async collect(day: string, now: Date): Promise<DailyReportData> {
     const p = this.d.prisma;
     const from = kyivMidnight(day);
-    const [created, delivered, failed, newOrders, confirmedNoTtn, receipts, unreadDialogs, tracked] = await Promise.all([
+    const [created, delivered, failed, newOrders, confirmedNoTtn, receipts, unreadDialogs, tracked, cPublished, cFailed, cAwaiting, cIssues] = await Promise.all([
       p.order.aggregate({ where: { createdAt: { gte: from, lte: now }, status: { notIn: ["CANCELLED"] } }, _count: { _all: true }, _sum: { total: true } }),
       p.order.aggregate({ where: { closedAt: { gte: from, lte: now }, status: "DELIVERED" }, _count: { _all: true }, _sum: { total: true } }),
       p.order.count({ where: { closedAt: { gte: from, lte: now }, status: { in: ["REFUSED", "RETURNED"] } } }),
@@ -39,6 +39,10 @@ export class DailyReportService {
         where: { isActive: true, stockQty: { not: null }, lowStockThreshold: { not: null } },
         select: { name: true, stockQty: true, reservedQty: true, lowStockThreshold: true },
       }),
+      p.contentPost.count({ where: { status: "PUBLISHED", publishedAt: { gte: from, lte: now } } }),
+      p.contentPost.count({ where: { status: "FAILED", updatedAt: { gte: from, lte: now } } }),
+      p.contentPost.count({ where: { status: "DRAFT" } }),
+      p.contentPost.count({ where: { status: "PUBLISHED", publishedAt: { gte: from, lte: now }, checkNote: { not: null, notIn: ["ok"] } } }),
     ]);
     const lowStock = tracked
       .filter((x) => isLow(x.stockQty, x.reservedQty, x.lowStockThreshold))
@@ -51,6 +55,7 @@ export class DailyReportService {
       failed,
       attention: { newOrders, confirmedNoTtn, receipts, unreadDialogs },
       lowStock,
+      content: { published: cPublished, failed: cFailed, awaiting: cAwaiting, checkIssues: cIssues },
     };
   }
 

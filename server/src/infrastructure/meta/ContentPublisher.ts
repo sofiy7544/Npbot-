@@ -62,6 +62,52 @@ export class ContentPublisher {
     return out;
   }
 
+  /**
+   * Перед повтором: чи вже вийшла ця публікація (Meta могла опублікувати, а відповідь до нас не дійшла)?
+   * Пости шукаємо за текстом серед останніх 10 після `since`; сторіс Instagram — за часом
+   * (тексту в сторіс немає). Сторіс Facebook знайти не можна — повертаємо null.
+   */
+  async findRecent(ch: PublishChannel, kind: "STORY" | "POST", caption: string, since: Date): Promise<PublishedRef | null> {
+    if (this.isMock) return null;
+    const { pageToken, pageId } = this.creds();
+    const after = (t?: string) => !t || new Date(t).getTime() >= since.getTime() - 60_000;
+    if (ch === "INSTAGRAM") {
+      const ig = await this.igId();
+      if (kind === "STORY") {
+        const r = await this.graph.get<{ data?: { id: string; timestamp?: string }[] }>(`${ig}/stories`, pageToken, { fields: "id,timestamp" });
+        const hit = (r.data ?? []).find((m) => m.timestamp && after(m.timestamp));
+        return hit ? { id: hit.id, permalink: null } : null;
+      }
+      const r = await this.graph.get<{ data?: { id: string; caption?: string; timestamp?: string; permalink?: string }[] }>(`${ig}/media`, pageToken, {
+        fields: "id,caption,timestamp,permalink",
+        limit: 10,
+      });
+      const hit = (r.data ?? []).find((m) => m.caption !== undefined && same(m.caption) === same(caption) && after(m.timestamp));
+      return hit ? { id: hit.id, permalink: hit.permalink ?? null } : null;
+    }
+    if (kind === "STORY" || !pageId) return null;
+    const r = await this.graph.get<{ data?: { id: string; message?: string; created_time?: string }[] }>(`${pageId}/posts`, pageToken, {
+      fields: "id,message,created_time",
+      limit: 10,
+    });
+    const hit = (r.data ?? []).find((m) => m.message !== undefined && same(m.message) === same(caption) && after(m.created_time));
+    return hit ? { id: hit.id, permalink: `https://www.facebook.com/${hit.id}` } : null;
+  }
+
+  /**
+   * Перевірка після публікації: перечитуємо пост і звіряємо текст. null — усе гаразд, інакше — що не так.
+   * Сторіс: лише що вона існує (тексту немає).
+   */
+  async verify(ch: PublishChannel, kind: "STORY" | "POST", ref: PublishedRef, caption: string): Promise<string | null> {
+    if (this.isMock || ref.mock) return null;
+    const { pageToken } = this.creds();
+    const field = ch === "INSTAGRAM" ? "caption" : "message";
+    const got = await this.graph.get<Record<string, string | undefined>>(ref.id, pageToken, { fields: kind === "STORY" ? "id" : `id,${field}` }).catch(() => null);
+    if (!got?.id) return "публікацію не знайдено після виходу";
+    if (kind === "POST" && got[field] !== undefined && same(got[field]!) !== same(caption)) return "текст відрізняється від підготовленого";
+    return null;
+  }
+
   private detectedIg: { pageId: string; ig: string } | null = null;
 
   /** META_IG_USER_ID або Instagram, прив'язаний до сторінки (визначаємо один раз). */
@@ -118,6 +164,8 @@ export class ContentPublisher {
     return { id: story.post_id ?? photo.id, permalink: null };
   }
 }
+
+const same = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 function mockRef(ch: PublishChannel): PublishedRef {
   return { id: `mock-${ch === "INSTAGRAM" ? "ig" : "fb"}-${Date.now().toString(36)}`, permalink: null, mock: true };

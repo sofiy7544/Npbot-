@@ -13,8 +13,8 @@ import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../in
 import type { MediaStore } from "../../../infrastructure/media/ContentRenderer.js";
 import { photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
 import { cardFooter, safeDesc, shownOldPrice } from "../../../domain/product-specs.js";
-import { templateText } from "./ContentGenerator.js";
-import { clipThreads } from "../threads/ThreadsService.js";
+import { nextThreadsFormat, templateText, type ThreadsFormat } from "./ContentGenerator.js";
+import { contentProblems, threadsLength, THREADS_LIMIT } from "../../../domain/content-quality.js";
 import { addDays, dayNumber, kyivDate, kyivMidnight, kyivTime } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
 
@@ -26,6 +26,10 @@ const HORIZON_H = 48;
 const MAX_NEW_PER_TICK = 3;
 /** Чернетка автопілота, яку не підтвердили через стільки після її часу, — пропускається. */
 const DRAFT_EXPIRE_MS = 12 * 3_600_000;
+/** «Публікується» довше за це — процес упав посеред публікації: перевіряємо, чи вийшло, і повторюємо. */
+const STUCK_MS = 15 * 60_000;
+/** Проти повторів у Threads: порівнюємо з постами за стільки днів. */
+const THREADS_REPEAT_DAYS = 30;
 
 export type ApprovalRef = { chatId: number; messageId: number };
 
@@ -45,6 +49,14 @@ export type ContentChannel = PublishChannel | "THREADS";
 export type ThreadsPublisherPort = {
   readonly connected: boolean;
   publish(v: { text: string; imageUrl?: string | null }): Promise<{ id: string; permalink: string | null }>;
+  /** Перед повтором: чи вже вийшов такий пост (таймаут — Threads міг опублікувати). */
+  findRecent?(text: string, since: Date): Promise<{ id: string; permalink: string | null } | null>;
+  /** Перевірка після публікації: null — гаразд, інакше — що не так. */
+  verifyPost?(id: string, text: string): Promise<string | null>;
+  /** Threads на паузі (токен відхилено) — не публікуємо. */
+  isPaused?(): Promise<boolean>;
+  /** Фатальна помилка (токен / блокування) → пауза всіх задач Threads + одне сповіщення. */
+  pauseIfFatal?(e: unknown): Promise<boolean>;
 };
 
 type AutopilotSettings = Pick<
@@ -101,6 +113,10 @@ export type ContentDeps = {
   onEvent?: (type: string, data: Record<string, unknown>) => void;
   /** Етап 10: медіатека справжніх фото (фото «для автопілота» замість намальованої картки). */
   library?: ContentLibraryPort | null;
+  /** Сповіщення власниці в Telegram (особисті адмінів): пост не вийшов, заблоковано перевіркою тощо. HTML. */
+  alert?: (html: string) => Promise<unknown>;
+  /** Фото товару не завантажилось — не малюємо картку з порожньою рамкою (у продакшені — true). */
+  requireProductPhoto?: boolean;
 };
 
 /** Етап 10: що ContentService бере з медіатеки. */
@@ -118,11 +134,74 @@ export class ContentError extends Error {
 
 const ACTIVE: ContentStatus[] = ["DRAFT", "SCHEDULED", "PUBLISHING", "FAILED"];
 
+/** Текст писав ІІ або шаблон автопілота (не людина). */
+const isGenerated = (createdBy: string) => createdBy === "ai" || createdBy === "template";
+const KIND_UK = { STORY: "сторіс", POST: "пост" } as const;
+const CH_UK: Record<string, string> = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads" };
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Позначка проблем перевірки якості в полі error чернетки. */
+const QUALITY_MARK = "⚠️ Перевірка якості: ";
+
 export class ContentService {
   constructor(private readonly d: ContentDeps) {}
 
   private now(): Date {
     return this.d.now?.() ?? new Date();
+  }
+
+  private async alert(html: string): Promise<void> {
+    if (!this.d.alert) return;
+    await this.d.alert(html).catch((e) => log.warn({ err: String(e) }, "content.alert_failed"));
+  }
+
+  /** Тексти недавніх постів Threads (30 днів) — проти повторів тем і формулювань. */
+  private async recentThreads(excludeId?: bigint): Promise<string[]> {
+    const rows = await this.d.prisma.contentPost.findMany({
+      where: {
+        channels: { has: "THREADS" },
+        status: { notIn: ["REJECTED"] },
+        createdAt: { gte: new Date(this.now().getTime() - THREADS_REPEAT_DAYS * 86_400_000) },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { threadsCaption: true, caption: true },
+    });
+    return rows.map((r) => r.threadsCaption ?? r.caption).filter(Boolean);
+  }
+
+  /** Формати останніх постів Threads (новіші — першими): тримаємо 4 корисні на 1 продаючий. */
+  private async threadsHistory(): Promise<(string | null)[]> {
+    const rows = await this.d.prisma.contentPost.findMany({
+      where: { channels: { has: "THREADS" }, threadsFormat: { not: null }, status: { notIn: ["REJECTED"] } },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      select: { threadsFormat: true },
+    });
+    return rows.map((r) => r.threadsFormat);
+  }
+
+  /** Текст Threads від ІІ у потрібному форматі (корисний / продаючий). */
+  private async makeThreadsText(product: Product, notes: string): Promise<{ text: string; format: ThreadsFormat }> {
+    const [history, recent] = await Promise.all([this.threadsHistory(), this.recentThreads()]);
+    const t = await this.d.generator.threadsCaption({ product: lite(product), notes, format: nextThreadsFormat(history), recent });
+    return { text: t.text, format: t.format };
+  }
+
+  /** Проблеми якості публікації (порожньо — можна публікувати). */
+  private async qualityProblems(post: Pick<ContentPost, "id" | "kind" | "channels" | "caption" | "headline" | "threadsCaption" | "mediaId" | "createdBy">, product: Product | null): Promise<string[]> {
+    const generated = isGenerated(post.createdBy);
+    const threads = post.kind === "POST" && post.channels.includes("THREADS");
+    return contentProblems({
+      kind: post.kind,
+      channels: post.channels,
+      caption: post.caption,
+      headline: generated && !post.mediaId ? post.headline : undefined,
+      threadsCaption: threads ? (post.threadsCaption ?? post.caption) : null,
+      product: product ? { price: product.price, oldPrice: shownOldPrice(product) } : null,
+      generated,
+      recentThreads: generated && threads ? await this.recentThreads(post.id) : [],
+    });
   }
 
   // ── Вибір товару ──────────────────────────────────────────
@@ -203,40 +282,52 @@ export class ContentService {
     let text: { headline: string; subline: string; caption: string };
     let by: string = input.by;
     let threadsCaption: string | null = null;
+    let threadsFormat: ThreadsFormat | null = null;
     if (ownText) {
       const t = product ? templateText(input.kind, lite(product)) : null;
       text = { headline: clipLine(ownText.split("\n")[0] ?? "", 40) || t?.headline || "", subline: t?.subline ?? "", caption: ownText };
       if (product && !photo) text = { ...text, headline: t!.headline };
-      if (channels.includes("THREADS")) threadsCaption = clipThreads(ownText);
+      if (channels.includes("THREADS")) {
+        if (threadsLength(ownText) > THREADS_LIMIT) throw new ContentError(`Текст задовгий для Threads: ${threadsLength(ownText)} з ${THREADS_LIMIT} символів — скоротіть або приберіть Threads`, 422);
+        threadsCaption = ownText;
+      }
     } else {
       const avoid = await this.recentHeadlines();
       const g = await this.d.generator.generate({ kind: input.kind, product: lite(product!), notes: s["autopilot.notes"], avoid });
       text = g.text;
       by = input.by.startsWith("manager:") ? input.by : g.by;
-      if (channels.includes("THREADS")) threadsCaption = (await this.d.generator.threadsCaption({ product: lite(product!), notes: s["autopilot.notes"] })).text;
+      if (channels.includes("THREADS")) ({ text: threadsCaption, format: threadsFormat } = await this.makeThreadsText(product!, s["autopilot.notes"]));
     }
     const imageFile = photo
       ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await photoCard(input.kind, photo.data))
       : product
         ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels)
         : null; // Threads без фото — лише текст
+    // Перевірка якості: автопілот у режимі «повністю сам» з проблемою — не в чергу, а на ✅ людині.
+    const createdBy = ownText ? input.by : by;
+    const problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, threadsCaption, mediaId: photo?.id ?? null, createdBy }, product);
+    let status = input.status ?? "DRAFT";
+    if (problems.length && status === "SCHEDULED" && input.by === "autopilot") status = "DRAFT";
     const post = await this.d.prisma.contentPost.create({
       data: {
         kind: input.kind,
         channels,
         threadsCaption,
+        threadsFormat,
         productSku: product?.sku ?? null,
         mediaId: photo?.id ?? null,
         headline: text.headline,
         subline: text.subline,
         caption: text.caption,
         imageFile,
-        status: input.status ?? "DRAFT",
+        status,
         scheduledAt: input.scheduledAt ?? null,
         slotKey: input.slotKey ?? null,
-        createdBy: ownText ? input.by : by,
+        createdBy,
+        error: problems.length ? QUALITY_MARK + problems.join("; ") : null,
       },
     });
+    if (problems.length) log.warn({ id: String(post.id), problems }, "content.quality_flagged");
     if (photo) await this.d.library?.markUsed(photo.id);
     this.d.onEvent?.("content.created", { id: String(post.id), kind: post.kind, status: post.status, mediaId: photo ? String(photo.id) : null });
     return post;
@@ -249,6 +340,9 @@ export class ContentService {
 
   private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[]): Promise<string> {
     const photo = await this.d.loadPhoto(product.imageUrl);
+    if (!photo && this.d.requireProductPhoto) {
+      throw new ContentError(`Не вдалося завантажити фото товару «${product.name}» — картку з порожньою рамкою не робимо`, 422);
+    }
     const jpg = await renderCard({ kind, headline, subline, price: product.price, oldPrice: shownOldPrice(product), photo, footer: cardFooter(channels) });
     return this.d.media.save(prefix, jpg);
   }
@@ -308,7 +402,8 @@ export class ContentService {
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [] });
     const avoid = [p.headline, ...(await this.recentHeadlines())];
     const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
-    const threadsCaption = p.channels.includes("THREADS") ? (await this.d.generator.threadsCaption({ product: lite(product), notes: s["autopilot.notes"] })).text : null;
+    const th = p.channels.includes("THREADS") ? await this.makeThreadsText(product, s["autopilot.notes"]) : null;
+    const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, threadsCaption: th?.text ?? null, mediaId: null, createdBy: by }, product);
     const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
     const imageFile = photo
       ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await photoCard(p.kind, photo.data))
@@ -323,10 +418,11 @@ export class ContentService {
         headline: text.headline,
         subline: text.subline,
         caption: text.caption,
-        threadsCaption,
+        threadsCaption: th?.text ?? null,
+        threadsFormat: th?.format ?? null,
         imageFile,
         status: "DRAFT",
-        error: null,
+        error: problems.length ? QUALITY_MARK + problems.join("; ") : null,
         attempts: 0,
         nextAttemptAt: null,
         createdBy: by,
@@ -345,11 +441,13 @@ export class ContentService {
       data.channels = contentChannels(p.kind, patch.channels);
       if (!data.channels.length) throw new ContentError("Оберіть хоча б один канал (Threads — лише для постів)");
       // Додали Threads — підпис для нього з основного, якщо ще немає.
-      if (data.channels.includes("THREADS") && !p.threadsCaption && patch.threadsCaption === undefined) data.threadsCaption = clipThreads(p.caption);
+      if (data.channels.includes("THREADS") && !p.threadsCaption && patch.threadsCaption === undefined) data.threadsCaption = fitThreads(patch.caption ?? p.caption);
     }
-    if (typeof patch.threadsCaption === "string") data.threadsCaption = clipThreads(patch.threadsCaption);
+    if (typeof patch.threadsCaption === "string") data.threadsCaption = fitThreads(patch.threadsCaption);
     // Пост лише для Threads: змінили основний текст — у Threads піде він же.
-    else if (typeof patch.caption === "string" && patch.threadsCaption === undefined && (patch.channels ?? p.channels).every((c) => c === "THREADS")) data.threadsCaption = clipThreads(patch.caption);
+    else if (typeof patch.caption === "string" && patch.threadsCaption === undefined && (patch.channels ?? p.channels).every((c) => c === "THREADS")) data.threadsCaption = fitThreads(patch.caption);
+    // Людина відредагувала текст — стара позначка перевірки більше не актуальна (перевіримо перед виходом).
+    if ((patch.caption !== undefined || patch.threadsCaption !== undefined) && p.error?.startsWith(QUALITY_MARK)) data.error = null;
     const ch = (data.channels as ContentChannel[] | undefined) ?? (p.channels as ContentChannel[]);
     if (!p.imageFile && !p.mediaId && ch.some((c) => c !== "THREADS")) throw new ContentError("Пост без фото — лише для Threads", 422);
     return this.d.prisma.contentPost.update({ where: { id }, data });
@@ -435,7 +533,10 @@ export class ContentService {
           scheduledAt: slot.at,
           slotKey: slot.key,
         });
-        if (!auto) post = await this.askApproval(post);
+        if (post.status === "DRAFT") post = await this.askApproval(post);
+        if (auto && post.status === "DRAFT") {
+          await this.alert(`✋ Автопілот не поставив ${KIND_UK[post.kind]} #${post.id} у чергу сам — перевірка якості знайшла проблеми:\n${esc(post.error?.replace(QUALITY_MARK, "") ?? "")}\n\nВін чекає вашого ✅ (CRM → Маркетинг → Автопілот).`);
+        }
         created++;
       } catch (e) {
         // P2002 — слот уже зайняв паралельний процес; інше — логуємо й пробуємо наступного разу.
@@ -470,7 +571,39 @@ export class ContentService {
     return stale.length;
   }
 
+  /**
+   * Сервер перезапустився посеред публікації — пост завис у «публікується». Повертаємо в чергу як
+   * повтор: перед ним перевіримо, чи публікація насправді вже вийшла (щоб не задвоїти).
+   */
+  async recoverStuck(): Promise<number> {
+    const r = await this.d.prisma.contentPost.updateMany({
+      where: { status: "PUBLISHING", updatedAt: { lt: new Date(this.now().getTime() - STUCK_MS) } },
+      data: { status: "SCHEDULED", attempts: { increment: 1 }, nextAttemptAt: null, error: "Публікацію перервано (перезапуск сервера) — перевіримо, чи вона вийшла, і повторимо" },
+    });
+    if (r.count) log.warn({ count: r.count }, "content.recovered_stuck");
+    return r.count;
+  }
+
+  /**
+   * «⛔ Зупинити все» в Threads: прибрати Threads з усіх ще не опублікованих постів. Пости лише для
+   * Threads — пропускаються. Повертає, скільки постів змінено.
+   */
+  async stopThreads(): Promise<number> {
+    const posts = await this.d.prisma.contentPost.findMany({ where: { status: { in: ["DRAFT", "SCHEDULED", "FAILED"] }, channels: { has: "THREADS" } } });
+    for (const p of posts) {
+      const rest = p.channels.filter((c) => c !== "THREADS");
+      if (rest.length) await this.d.prisma.contentPost.update({ where: { id: p.id }, data: { channels: rest } });
+      else {
+        await this.d.prisma.contentPost.update({ where: { id: p.id }, data: { status: "REJECTED", error: "Зупинено кнопкою «⛔ Зупинити все» (Threads)" } });
+        await this.resolveApproval(p, "⛔ Threads зупинено — пропущено");
+      }
+    }
+    if (posts.length) log.warn({ count: posts.length }, "content.threads_stopped");
+    return posts.length;
+  }
+
   async tick(): Promise<void> {
+    await this.recoverStuck().catch((e) => log.warn({ err: String(e) }, "content.recover_failed"));
     await this.expireDrafts().catch((e) => log.warn({ err: String(e) }, "content.expire_failed"));
     await this.plan().catch((e) => log.warn({ err: String(e) }, "content.plan_tick_failed"));
     await this.publishDue().catch((e) => log.warn({ err: String(e) }, "content.publish_tick_failed"));
@@ -480,10 +613,25 @@ export class ContentService {
     const claimed = await this.d.prisma.contentPost.updateMany({ where: { id, status: "SCHEDULED" }, data: { status: "PUBLISHING" } });
     if (claimed.count === 0) return this.get(id); // уже публікує інший процес
     let post = await this.get(id);
-    const done = (post.externalIds ?? {}) as Partial<Record<PublishChannel, PublishedRef>>;
+    const done = { ...((post.externalIds ?? {}) as Record<string, PublishedRef>) };
     let errors: string[] = [];
-    let results: Partial<Record<PublishChannel, PublishedRef>> = {};
+    const results: Record<string, PublishedRef> = {};
+    /** Помилка, яку повтор не виправить (перевірка якості, товар закінчився) — одразу FAILED. */
+    let blocked: string | null = null;
+    // Повтор після збою: публікація могла вийти, хоча відповідь не дійшла. Шукаємо її з часу слоту.
+    const retry = post.attempts > 0;
+    const since = new Date((post.scheduledAt ?? post.createdAt).getTime() - 5 * 60_000);
+    const threadsText = post.threadsCaption ?? post.caption;
     try {
+      // 1) Перевірка перед виходом: товар у наявності, текст і ціна в порядку.
+      const product = post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
+      if (isGenerated(post.createdBy) && post.productSku && (!product || !isSellable(product))) blocked = "товар закінчився або вимкнений — пост про нього не публікуємо";
+      else {
+        const problems = await this.qualityProblems(post, product);
+        if (problems.length) blocked = problems.join("; ");
+      }
+      if (blocked) throw new ContentError(blocked);
+
       post = await this.ensureImage(post);
       const base = this.d.publicUrl().replace(/\/$/, "");
       const meta = post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK");
@@ -493,22 +641,53 @@ export class ContentService {
       const imageUrl = post.imageFile ? `${base}/media/${post.imageFile}` : null;
       if (meta.length && !imageUrl) throw new ContentError("Для Instagram і Facebook потрібне фото");
       if (meta.length && imageUrl) {
-        const r = await this.d.publisher.publish({ kind: post.kind, caption: post.caption, imageUrl, channels: meta, done });
-        results = r.results;
-        errors = Object.entries(r.errors).map(([ch, m]) => `${ch === "INSTAGRAM" ? "Instagram" : "Facebook"}: ${m}`);
+        const todo: PublishChannel[] = [];
+        for (const ch of meta) {
+          if (done[ch]) continue;
+          if (retry && typeof this.d.publisher.findRecent === "function") {
+            try {
+              const found = await this.d.publisher.findRecent(ch, post.kind, post.caption, since);
+              if (found) {
+                done[ch] = results[ch] = { ...found, recovered: true } as PublishedRef;
+                log.warn({ id: String(id), channel: ch }, "content.already_published_found");
+                continue;
+              }
+            } catch (e) {
+              // Не змогли перевірити — не публікуємо наосліп (можна задвоїти); спробуємо пізніше.
+              errors.push(`${CH_UK[ch]}: не вдалося перевірити, чи пост уже вийшов (${e instanceof Error ? e.message : String(e)}) — спробуємо пізніше`);
+              continue;
+            }
+          }
+          todo.push(ch);
+        }
+        if (todo.length) {
+          const r = await this.d.publisher.publish({ kind: post.kind, caption: post.caption, imageUrl, channels: todo, done: done as Partial<Record<PublishChannel, PublishedRef>> });
+          Object.assign(results, r.results);
+          errors.push(...Object.entries(r.errors).map(([ch, m]) => `${CH_UK[ch]}: ${m}`));
+        }
       }
-      // Етап 7: Threads — лише пости; картинка за тим самим публічним посиланням.
-      if (post.kind === "POST" && post.channels.includes("THREADS") && !(done as Record<string, unknown>).THREADS) {
+      // Етап 7: Threads — лише пости. Корисні пости (не «sell») — лише текст, без картки з ціною.
+      if (post.kind === "POST" && post.channels.includes("THREADS") && !done.THREADS) {
         const th = this.d.threads;
         try {
           if (!th?.connected) {
-            (results as Record<string, PublishedRef>).THREADS = { id: `mock-th-${Date.now().toString(36)}`, permalink: null, mock: true };
+            results.THREADS = { id: `mock-th-${Date.now().toString(36)}`, permalink: null, mock: true };
+          } else if (th.isPaused && (await th.isPaused())) {
+            errors.push("Threads: призупинено (токен відхилено) — підключіть Threads знову в CRM → Налаштування");
           } else {
-            if (imageUrl && !/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
-            const r = await th.publish({ text: post.threadsCaption || clipThreads(post.caption), imageUrl });
-            (results as Record<string, PublishedRef>).THREADS = { id: r.id, permalink: r.permalink };
+            const found = retry && th.findRecent ? await th.findRecent(threadsText, since) : null;
+            if (found) {
+              results.THREADS = { ...found, recovered: true } as PublishedRef;
+              log.warn({ id: String(id) }, "content.threads_already_published_found");
+            } else {
+              const withImage = !post.threadsFormat || post.threadsFormat === "sell";
+              if (withImage && imageUrl && !/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
+              const r = await th.publish({ text: threadsText, imageUrl: withImage ? imageUrl : null });
+              results.THREADS = { id: r.id, permalink: r.permalink };
+            }
           }
         } catch (e) {
+          await th?.pauseIfFatal?.(e).catch(() => false);
           errors.push(`Threads: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
@@ -523,10 +702,10 @@ export class ContentService {
         data: { status: "PUBLISHED", publishedAt: now, externalIds: externalIds as Prisma.InputJsonValue, error: null, nextAttemptAt: null },
       });
       this.d.onEvent?.("content.published", { id: String(id), kind: post.kind, channels: Object.keys(externalIds) });
-      return post;
+      return this.verifyPublished(post, results);
     }
     const attempts = post.attempts + 1;
-    const final = attempts >= MAX_ATTEMPTS;
+    const final = !!blocked || attempts >= MAX_ATTEMPTS;
     post = await this.d.prisma.contentPost.update({
       where: { id },
       data: {
@@ -534,11 +713,56 @@ export class ContentService {
         attempts,
         nextAttemptAt: final ? null : new Date(now.getTime() + RETRY_BASE_MS * 2 ** (attempts - 1)),
         externalIds: externalIds as Prisma.InputJsonValue,
-        error: errors.join("\n"),
+        error: blocked ? QUALITY_MARK + blocked : errors.join("\n"),
       },
     });
     this.d.onEvent?.("content.failed", { id: String(id), kind: post.kind, final, error: errors[0] });
+    if (blocked) {
+      await this.alert(`⛔ Автопілот не опублікував ${KIND_UK[post.kind]} #${id} — не пройшла перевірка перед виходом:\n${esc(blocked)}\n\nВиправте текст у CRM → Маркетинг → Автопілот і натисніть «Опублікувати», або пропустіть.`);
+    } else if (final) {
+      const went = Object.keys(externalIds).filter((k) => CH_UK[k]).map((k) => CH_UK[k]);
+      await this.alert(
+        `⚠️ Не вдалося опублікувати ${KIND_UK[post.kind]} #${id} після ${attempts} спроб.\n${esc(errors.join("\n"))}${went.length ? `\n\nВже вийшло: ${went.join(", ")}.` : ""}\n\nCRM → Маркетинг → Автопілот: «Опублікувати» ще раз або пропустити.`,
+      );
+    }
     return post;
+  }
+
+  /**
+   * Перевірка після публікації: перечитуємо кожну нову публікацію й звіряємо текст. Нічого не видаляємо
+   * автоматично — розбіжність записуємо в checkNote і пишемо власниці в Telegram з посиланням.
+   */
+  private async verifyPublished(post: ContentPost, fresh: Record<string, PublishedRef>): Promise<ContentPost> {
+    const notes: string[] = [];
+    const links: string[] = [];
+    let checked = 0;
+    for (const [ch, ref] of Object.entries(fresh)) {
+      if (ref.mock) continue;
+      let note: string | null = null;
+      try {
+        if (ch === "THREADS") {
+          if (!this.d.threads?.verifyPost) continue;
+          note = await this.d.threads.verifyPost(ref.id, post.threadsCaption ?? post.caption);
+        } else {
+          if (typeof this.d.publisher.verify !== "function") continue;
+          note = await this.d.publisher.verify(ch as PublishChannel, post.kind, ref, post.caption);
+        }
+      } catch (e) {
+        note = `не вдалося перевірити (${e instanceof Error ? e.message : String(e)})`;
+      }
+      checked++;
+      if (note) {
+        notes.push(`${CH_UK[ch] ?? ch}: ${note}`);
+        if (ref.permalink) links.push(ref.permalink);
+      }
+    }
+    if (!checked) return post;
+    const updated = await this.d.prisma.contentPost.update({ where: { id: post.id }, data: { checkNote: notes.length ? notes.join("\n") : "ok" } });
+    if (notes.length) {
+      log.warn({ id: String(post.id), notes }, "content.verify_mismatch");
+      await this.alert(`🔎 Перевірка після публікації ${KIND_UK[post.kind]} #${post.id}:\n${esc(notes.join("\n"))}${links.length ? `\n\n${links.map(esc).join("\n")}` : ""}\n\nПодивіться пост і, якщо треба, виправте або видаліть його вручну.`);
+    }
+    return updated;
   }
 
   // ── Для CRM ───────────────────────────────────────────────
@@ -581,6 +805,13 @@ export function contentChannels(kind: ContentKind, channels: readonly string[]):
 export function lite(p: Product): ProductLite {
   // Етап 10: закреслена ціна — лише підтверджена; опис — без чужих «тримає холод до 30 год».
   return { sku: p.sku, name: p.name, model: p.model, volume: p.volume, color: p.color, category: p.category, price: p.price, oldPrice: shownOldPrice(p), imageUrl: p.imageUrl, desc: safeDesc(p) };
+}
+
+/** Текст для Threads без мовчазного обрізання: задовгий — помилка з поясненням. */
+function fitThreads(text: string): string {
+  const t = text.trim();
+  if (threadsLength(t) > THREADS_LIMIT) throw new ContentError(`Текст для Threads задовгий: ${threadsLength(t)} з ${THREADS_LIMIT} символів — скоротіть`, 422);
+  return t;
 }
 
 function clipLine(s: string, max: number): string {

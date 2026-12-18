@@ -273,6 +273,11 @@ export class ThreadsClient {
     return r.id;
   }
 
+  /** Один наш пост: текст і посилання (перевірка після публікації). */
+  async media(mediaId: string, token: string): Promise<ThreadsMedia> {
+    return this.get<ThreadsMedia>(`${V}/${mediaId}`, token, { fields: "id,text,timestamp,permalink,media_type" });
+  }
+
   async permalink(mediaId: string, token: string): Promise<string | null> {
     return this.get<{ permalink?: string }>(`${V}/${mediaId}`, token, { fields: "permalink" })
       .then((r) => r.permalink ?? null)

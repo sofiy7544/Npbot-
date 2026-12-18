@@ -8,6 +8,8 @@ import type { LlmClient } from "../../ports/llm.js";
 import { AnthropicClient, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { stripThermoClaims, thermoText } from "../../../domain/product-specs.js";
+import { contentProblems, HEADLINE_LIMIT, mentionedAmounts, threadsLength } from "../../../domain/content-quality.js";
+import { nearDuplicate } from "../threads/observer-rules.js";
 
 const log = makeLogger("content.gen");
 
@@ -28,6 +30,38 @@ export type ProductLite = {
 
 export type ContentText = { headline: string; subline: string; caption: string };
 
+/**
+ * Формат поста Threads: «sell» — про товар з ціною; решта — корисні, без ціни й посилань
+ * (тримаємо 4–5 корисних на 1 продаючий: суцільний продаж ріже охоплення).
+ */
+export const THREADS_FORMATS = ["sell", "tip", "question", "story", "compare", "fact"] as const;
+export type ThreadsFormat = (typeof THREADS_FORMATS)[number];
+export const USEFUL_FORMATS: ThreadsFormat[] = ["tip", "question", "story", "compare", "fact"];
+
+/** Скільки корисних постів Threads між продаючими. */
+export const USEFUL_PER_SELL = 4;
+
+/**
+ * Наступний формат за історією (новіші — першими). Після USEFUL_PER_SELL корисних — продаючий;
+ * інакше корисний, якого не було серед останніх (по колу).
+ */
+export function nextThreadsFormat(history: readonly (string | null)[]): ThreadsFormat {
+  const known = history.filter((f): f is ThreadsFormat => (THREADS_FORMATS as readonly string[]).includes(f ?? ""));
+  const sinceSell = known.findIndex((f) => f === "sell");
+  const useful = sinceSell === -1 ? known.length : sinceSell;
+  if (known.length && useful >= USEFUL_PER_SELL) return "sell";
+  const recent = known.slice(0, USEFUL_FORMATS.length - 1);
+  return USEFUL_FORMATS.find((f) => !recent.includes(f)) ?? USEFUL_FORMATS[known.length % USEFUL_FORMATS.length]!;
+}
+
+/** Корисний пост не повинен продавати: без цін, посилань і закликів купити. */
+export function usefulPostProblem(text: string): string | null {
+  if (mentionedAmounts(text).length || /(₴|(?<!\p{L})грн(?!\p{L}))/iu.test(text)) return "у корисному пості є ціна";
+  if (/(https?:\/\/|www\.|\.com\b|\.ua\b|t\.me\/|@\w{3,})/i.test(text)) return "у корисному пості є посилання";
+  if (/(купуй|купуйте|замовля|знижк|акці[яї]|промокод|пишіть в (direct|директ|дірект))/iu.test(text)) return "корисний пост закликає купити";
+  return null;
+}
+
 const TextSchema = z.object({
   headline: z.string().min(2).max(80),
   subline: z.string().max(140),
@@ -39,7 +73,7 @@ const JSON_SCHEMA = {
   additionalProperties: false,
   required: ["headline", "subline", "caption"],
   properties: {
-    headline: { type: "string", description: "Заголовок на картинку, до 40 символів" },
+    headline: { type: "string", description: `Заголовок на картинку, до ${HEADLINE_LIMIT} символів` },
     subline: { type: "string", description: "Підзаголовок на картинку, до 70 символів" },
     caption: { type: "string", description: "Підпис до публікації з хештегами і закликом «Пишіть в Direct»" },
   },
@@ -64,48 +98,101 @@ export class ContentGenerator {
     private readonly memory?: () => Promise<string>,
   ) {}
 
+  /**
+   * Текст від ІІ з перевіркою якості (мова, заглушки, ціна, довжина). Не пройшов — ще одна спроба,
+   * потім шаблон. Нічого не обрізаємо мовчки: задовгий заголовок — це теж «не пройшов».
+   */
   async generate(input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<{ text: ContentText; by: "ai" | "template" }> {
     const raw = this.llm();
     if (raw) {
       const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
-      try {
-        return { text: await this.viaModel(ai, input), by: "ai" };
-      } catch (e) {
-        log.warn({ err: e instanceof Error ? e.message : String(e), sku: input.product.sku }, "content.gen_failed_fallback_template");
+      let fix: string[] = [];
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const text = await this.viaModel(ai, input, fix);
+          const problems = contentProblems({
+            kind: input.kind,
+            channels: ["INSTAGRAM"],
+            caption: text.caption,
+            headline: text.headline,
+            product: { price: input.product.price, oldPrice: input.product.oldPrice },
+            generated: true,
+          });
+          if (text.subline.length > 70) problems.push(`Підзаголовок задовгий (${text.subline.length} > 70)`);
+          if (!problems.length) return { text, by: "ai" };
+          fix = problems;
+          log.warn({ attempt, problems, sku: input.product.sku }, "content.gen_quality_failed");
+        } catch (e) {
+          log.warn({ attempt, err: e instanceof Error ? e.message : String(e), sku: input.product.sku }, "content.gen_failed");
+        }
       }
+      log.warn({ sku: input.product.sku }, "content.gen_fallback_template");
     }
     return { text: templateText(input.kind, input.product, input.avoid.length), by: "template" };
   }
 
-  /** Підпис для Threads (≤ 500 символів, розмовний, 0–2 хештеги). */
-  async threadsCaption(input: { product: ProductLite; notes: string }): Promise<{ text: string; by: "ai" | "template" }> {
+  /**
+   * Текст для Threads (≤ 500 символів, розмовний, 0–2 хештеги). format «sell» — про товар з ціною,
+   * інші — корисні (порада, питання, історія, як обрати, факт) без ціни й посилань.
+   * recent — недавні пости Threads: не повторюємо теми й формулювання.
+   */
+  async threadsCaption(input: { product: ProductLite; notes: string; format?: ThreadsFormat; recent?: readonly string[] }): Promise<{ text: string; by: "ai" | "template"; format: ThreadsFormat }> {
+    const format = input.format ?? "sell";
+    const recent = input.recent ?? [];
     const raw = this.llm();
     if (raw) {
       const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
-      try {
-        const p = input.product;
-        const mem = this.memory ? await this.memory().catch(() => "") : "";
-        const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, thermoText(p) && `Температура: ${thermoText(p)}`, p.desc && `Опис: ${stripThermoClaims(p.desc).slice(0, 400)}`]
-          .filter(Boolean)
-          .join("\n");
-        const res = await ai.client.chat({
-          model: ai.model,
-          maxTokens: 2000,
-          effort: "low",
-          json: { name: "threads_post", schema: THREADS_JSON as unknown as Record<string, unknown> },
-          system: [{ text: THREADS_SYSTEM }, ...(mem ? [{ text: mem }] : [])],
-          messages: [{ role: "user", content: [card, input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`].filter(Boolean).join("\n\n") }],
-        });
-        const text = limitHashtags(ThreadsSchema.parse(JSON.parse(res.text)).text);
-        return { text: clip(text, 480), by: "ai" };
-      } catch (e) {
-        log.warn({ err: e instanceof Error ? e.message : String(e) }, "content.threads_gen_failed_fallback_template");
+      let fix: string[] = [];
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const p = input.product;
+          const mem = this.memory ? await this.memory().catch(() => "") : "";
+          const card = [`Товар: ${p.name}`, p.model && `Модель: ${p.model}`, p.volume && `Об'єм: ${p.volume}`, p.color && `Колір: ${p.color}`, format === "sell" && `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн)` : ""}`, thermoText(p) && `Температура: ${thermoText(p)}`, p.desc && `Опис: ${stripThermoClaims(p.desc).slice(0, 400)}`]
+            .filter(Boolean)
+            .join("\n");
+          const ask = [
+            `Формат: ${FORMAT_ASK[format]}`,
+            format === "sell" ? card : `Довідка (товар можна згадати максимум раз і лише якщо доречно):\n${card}`,
+            input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`,
+            recent.length ? `Не повторюй теми й формулювання цих недавніх постів:\n${recent.slice(0, 12).map((t) => `— ${t.replace(/\s+/g, " ").slice(0, 160)}`).join("\n")}` : "",
+            fix.length ? `Минулий варіант не пройшов перевірку: ${fix.join("; ")}. Виправ.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+          const res = await ai.client.chat({
+            model: ai.model,
+            maxTokens: 2000,
+            effort: "low",
+            json: { name: "threads_post", schema: THREADS_JSON as unknown as Record<string, unknown> },
+            system: [{ text: format === "sell" ? THREADS_SYSTEM : THREADS_USEFUL_SYSTEM }, ...(mem ? [{ text: mem }] : [])],
+            messages: [{ role: "user", content: ask }],
+          });
+          if (res.stop === "refusal") throw new Error("model refusal");
+          const text = limitHashtags(ThreadsSchema.parse(JSON.parse(res.text)).text.trim(), format === "sell" ? 2 : 1);
+          const problems = contentProblems({
+            kind: "POST",
+            channels: ["THREADS"],
+            caption: text,
+            threadsCaption: text,
+            product: format === "sell" ? { price: p.price, oldPrice: p.oldPrice } : null,
+            generated: true,
+            recentThreads: recent,
+          });
+          if (threadsLength(text) > THREADS_SOFT_LIMIT) problems.push(`задовгий (${threadsLength(text)} > ${THREADS_SOFT_LIMIT})`);
+          const useful = format === "sell" ? null : usefulPostProblem(text);
+          if (useful) problems.push(useful);
+          if (!problems.length) return { text, by: "ai", format };
+          fix = problems;
+          log.warn({ attempt, problems, format }, "content.threads_quality_failed");
+        } catch (e) {
+          log.warn({ attempt, err: e instanceof Error ? e.message : String(e), format }, "content.threads_gen_failed");
+        }
       }
     }
-    return { text: threadsTemplate(input.product), by: "template" };
+    return { text: format === "sell" ? threadsTemplate(input.product) : usefulTemplate(format, recent), by: "template", format };
   }
 
-  private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<ContentText> {
+  private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }, fix: string[] = []): Promise<ContentText> {
     const p = input.product;
     const card = [
       `Товар: ${p.name}`,
@@ -123,6 +210,7 @@ export class ContentGenerator {
       card,
       input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`,
       input.avoid.length ? `Не повторюй ці заголовки: ${input.avoid.slice(0, 10).join(" | ")}` : "",
+      fix.length ? `Минулий варіант не пройшов перевірку: ${fix.join("; ")}. Виправ.` : "",
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -137,9 +225,10 @@ export class ContentGenerator {
     if (res.stop === "refusal") throw new Error("model refusal");
     const text = res.text;
     const parsed = TextSchema.parse(JSON.parse(text));
+    // Без мовчазного обрізання: задовгий заголовок / підзаголовок ловить перевірка якості в generate().
     return {
-      headline: clip(parsed.headline, 40),
-      subline: clip(parsed.subline, 70),
+      headline: parsed.headline.replace(/\s+/g, " ").trim(),
+      subline: parsed.subline.replace(/\s+/g, " ").trim(),
       caption: parsed.caption.trim(),
     };
   }
@@ -154,6 +243,60 @@ const THREADS_SYSTEM = `Ти ведеш Threads магазину оригіна�
 - Лише факти з картки товару. Години тепла/холоду — тільки з рядка «Температура». Не вигадуй знижок, подарунків, термінів доставки.
 - Не пиши «пишіть в Direct» — у Threads кличемо на stanleybrand.com.ua або в Telegram @StanSmayBot.
 Поверни JSON {text}.`;
+
+const THREADS_USEFUL_SYSTEM = `Ти ведеш Threads магазину оригінальних Stanley. Пишеш українською.
+
+Зараз потрібен КОРИСНИЙ пост, не реклама: людям має бути цікаво чи корисно навіть без покупки.
+- 1–3 короткі речення, до 400 символів. Як людина пише друзям. Можна закінчити легким питанням.
+- БЕЗ цін, гривень, знижок, посилань, згадок акаунтів і закликів купити чи писати в Direct.
+- Товар можна згадати максимум раз і лише якщо це природно. Краще — взагалі про досвід, звички, догляд.
+- Лише правдиві загальновідомі речі. Години тепла/холоду — тільки з рядка «Температура», інших цифр не вигадуй.
+- 0–1 хештег, максимум 1 емодзі, без капслоку.
+Поверни JSON {text}.`;
+
+const FORMAT_ASK: Record<ThreadsFormat, string> = {
+  sell: "пост про товар (можна з ціною один раз).",
+  tip: "корисна порада: догляд, миття, як довше тримати холод чи тепло, маленький лайфхак.",
+  question: "питання до читачів, щоб почати розмову (звички пити воду, кава з собою, улюблені кольори тощо).",
+  story: "коротка життєва ситуація або спостереження (ранок, дорога, спортзал, офіс), у якій впізнають себе.",
+  compare: "як обрати: об'єм чи модель під різні сценарії (для кого 20oz, 30oz, 40oz), без цін.",
+  fact: "цікавий правдивий факт про термоси, воду чи матеріали — без вигаданих цифр.",
+};
+
+/** Запас до ліміту Threads (500): емодзі рахуються за байтами. */
+const THREADS_SOFT_LIMIT = 480;
+
+/** Запасні корисні пости без ІІ — по кілька на формат; беремо той, що не повторює недавні. */
+const USEFUL_TEMPLATES: Record<Exclude<ThreadsFormat, "sell">, string[]> = {
+  tip: [
+    "Щоб напій довше лишався холодним, наповніть кухоль льодом на кілька хвилин перед тим, як наливати. З гарячим так само: спершу ополосніть окропом. Ви так робите?",
+    "Кришку термокухля краще розбирати й мити окремо — саме там збирається наліт. Тепла вода з содою раз на тиждень творить дива. Як ви миєте свій?",
+    "Газовані напої в закритому термокухлі краще не трусити — тиск шукає вихід. А що ви найчастіше наливаєте: воду, каву чи чай?",
+  ],
+  question: [
+    "Скільки води ви реально випиваєте за день — чесно, без прикрас?",
+    "Кава з собою в дорогу чи вдома за столом — як ви любите зранку?",
+    "Який колір термокухля ніколи не набридне: класичний чорний чи щось яскраве?",
+  ],
+  story: [
+    "Найкращий момент після спортзалу — ковток холодної води, коли лід ще не розтанув. Знайомо?",
+    "Ранок, дорога, пробка — і тепла кава поруч. Дрібниця, а настрій зовсім інший. У кого так само?",
+    "Коли пляшка з водою стоїть на столі перед очима, п'єш помітно більше. Перевіряли на собі?",
+  ],
+  compare: [
+    "Як обрати об'єм: 20oz (~0,6 л) — у сумку й на каву, 30oz (~0,9 л) — на день у місті, 40oz (~1,2 л) — якщо п'єте багато води й кухоль стоїть на столі. Ви який берете?",
+    "Соломинка чи відкритий носик? Соломинка — щоб пити більше води за день, носик — для кави й чаю в дорозі. Що вам ближче?",
+  ],
+  fact: [
+    "Термокухоль тримає температуру завдяки вакууму між двома стінками: теплу майже нема через що проходити. Тому зовні він не пітніє навіть з льодом.",
+    "1 унція (oz) — це приблизно 30 мл. Тож 40oz — близько 1,2 л, а 20oz — майже 0,6 л. Тепер маркування на кухлях читається легше 🙂",
+  ],
+};
+
+export function usefulTemplate(format: ThreadsFormat, recent: readonly string[] = []): string {
+  const list = USEFUL_TEMPLATES[format === "sell" ? "tip" : format];
+  return list.find((t) => !nearDuplicate(t, [...recent])) ?? list[0]!;
+}
 
 const ThreadsSchema = z.object({ text: z.string().min(5).max(1500) });
 const THREADS_JSON = {

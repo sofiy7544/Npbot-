@@ -472,8 +472,10 @@ async function main() {
   const t = templateText("POST", { ...product, desc: product.desc });
   assert(t.headline.length <= 40 && t.caption.includes("Новою Поштою") && t.caption.includes("Direct"), "шаблон: заголовок ≤ 40, доставка й заклик", t);
   let req: any = null;
+  let llmCalls = 0;
   const fakeLlm = async (params: any) => {
     req = params;
+    llmCalls++;
     return {
       stop_reason: "end_turn",
       content: [{ type: "text", text: JSON.stringify({ headline: "Дуже-дуже довгий заголовок, який точно не влазить у сорок символів", subline: "Тримає холод 11 годин", caption: "Новинка! 2200 ₴. Пишіть в Direct #stanley" }) }],
@@ -481,7 +483,9 @@ async function main() {
   };
   const aiGen = new ContentGenerator(() => ({ create: fakeLlm, model: "claude-opus-5-5" }));
   const gt = await aiGen.generate({ kind: "STORY", product: { ...product, desc: product.desc }, notes: "Акція до неділі", avoid: ["Старий заголовок"] });
-  assert(gt.by === "ai" && gt.text.headline.length <= 40, "ІІ: заголовок обрізано до 40 символів", gt.text.headline);
+  // Задовгий заголовок ІІ більше не обрізаємо мовчки: ще одна спроба з поясненням, потім — шаблон.
+  assert(gt.by === "template" && gt.text.headline.length <= 40 && !gt.text.headline.endsWith("…"), "ІІ: задовгий заголовок → не обрізаємо, а беремо шаблон", gt);
+  assert(llmCalls === 2 && JSON.stringify(req.messages).includes("не пройшов перевірку"), "ІІ: друга спроба з поясненням, що не так", llmCalls);
   assert(req.output_config?.format?.type === "json_schema" && req.model === "claude-opus-5-5", "ІІ: structured output за JSON-схемою", req.output_config);
   assert(JSON.stringify(req.messages).includes("Акція до неділі") && JSON.stringify(req.messages).includes("Старий заголовок"), "ІІ бачить вказівки власника й попередні заголовки");
   const badGen = new ContentGenerator(() => ({ create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "не JSON" }] }) as any, model: "m" }));

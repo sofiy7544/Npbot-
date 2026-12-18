@@ -44,6 +44,8 @@ export type ThreadsDepsHttp = {
   /** Етап 8. */
   auto?: ThreadsAutoReply;
   links?: ThreadsLinks;
+  /** Автопілот: «⛔ Зупинити все» прибирає Threads з ще не опублікованих постів. */
+  content?: { stopThreads(): Promise<number> };
 };
 
 /** Змінює лише власник (перевіряє хук CRM). */
@@ -101,10 +103,12 @@ export async function registerThreadsRoutes(
     return { ok: true, ...(await d.observer.overview()) };
   });
 
-  // «⛔ Зупинити все»: спостерігач (пошук, коментарі, «Відправити» за посиланням) і авто-відповіді під нашими постами.
+  // «⛔ Зупинити все»: спостерігач (пошук, коментарі, «Відправити» за посиланням), авто-відповіді під нашими
+  // постами І пости автопілота в Threads (галочка «Threads (пости)» + Threads прибирається з черги).
   crm.post("/threads/observer/stop", async (req) => {
-    await d.settings.update({ "threadsObs.enabled": false, "threadsReplies.auto": false }, actor(req));
-    return { ok: true, stopped: true };
+    await d.settings.update({ "threadsObs.enabled": false, "threadsReplies.auto": false, "autopilot.threads": false }, actor(req));
+    const posts = d.content ? await d.content.stopThreads() : 0;
+    return { ok: true, stopped: true, posts };
   });
 
   // ── Етап 8: авто-відповіді під нашими постами ─────────────

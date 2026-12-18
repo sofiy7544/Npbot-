@@ -238,16 +238,16 @@ export class MediaLibrary {
   }
 
   /**
-   * Фото для автопілота: серед «для автопілота» — те, чиї теги найкраще збігаються з товаром
-   * (артикул, модель, об'єм, колір — англ. чи укр.), серед рівних — рідше використане. Нічого не
-   * збіглося — випадкове з найменш використаних. Немає жодного — null (малюємо картку як раніше).
+   * Фото для автопілота: лише те, що точно про цей товар (див. photoMatchesProduct) — серед них рідше
+   * використане. Немає такого — null: малюємо картку з фото товару з сайту. Випадкове фото іншого товару
+   * під текстом про цей не беремо ніколи.
    */
   async pickForAutopilot(p: { sku?: string | null; model?: string | null; volume?: string | null; color?: string | null; name?: string | null } | null, random = Math.random): Promise<{ id: bigint; data: Buffer } | null> {
+    if (!p) return null;
     const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { id: true, tags: true, usedCount: true }, take: 1000 });
-    if (!rows.length) return null;
-    const want = productTags(p);
-    const hit = (t: string) => want.has(t) || [...want].some((w) => w.length >= 4 && t.startsWith(w));
-    const scored = rows.map((r) => ({ r, s: r.tags.filter(hit).length * 10 - Math.min(r.usedCount, 9) + random() }));
+    const fit = rows.filter((r) => photoMatchesProduct(r.tags, p));
+    if (!fit.length) return null;
+    const scored = fit.map((r) => ({ r, s: -Math.min(r.usedCount, 9) + random() }));
     scored.sort((a, b) => b.s - a.s);
     const best = scored[0]!.r;
     const data = await this.bytes(best.id);
@@ -279,6 +279,36 @@ export function productTags(p: { sku?: string | null; model?: string | null; vol
   const color = (p.color ?? "").toLowerCase();
   if (color) for (const [stem, ens] of Object.entries(COLOR_UK)) if (ens.some((e) => color.includes(e))) add(stem.replace("_", "'"));
   return out;
+}
+
+/** Слова назви, які є в усіх товарів — за ними товар не впізнати. */
+const GENERIC = new Set(["stanley", "стенлі", "original", "оригінал", "оригінальний", "термокухоль", "термос", "кухоль", "tumbler", "cup", "with", "handle"]);
+const VOLUME = /^\d+(?:[.,]\d+)?\s*(?:oz|мл|ml|л|l)$/i;
+
+/**
+ * Фото точно про цей товар? Так, якщо в тегах є артикул; інакше — збігається модель (слово з назви
+ * моделі), і об'єм, і колір (англ. чи укр.), коли вони в товару є. Тег іншого об'єму чи фото без тегу
+ * кольору для кольорового товару — не підходить.
+ */
+export function photoMatchesProduct(tags: readonly string[], p: { sku?: string | null; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }): boolean {
+  const t = tags.map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!t.length) return false;
+  if (p.sku && t.includes(p.sku.trim().toLowerCase())) return true;
+  const hit = (w: string) => t.some((x) => x === w || (w.length >= 4 && x.startsWith(w)));
+  const words = `${p.model || p.name || ""}`
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !GENERIC.has(w));
+  if (!words.length || !words.some(hit)) return false;
+  const vol = (p.volume ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  const photoVols = t.map((x) => x.replace(/\s+/g, "")).filter((x) => VOLUME.test(x));
+  if (vol && photoVols.length && !photoVols.includes(vol)) return false;
+  const color = (p.color ?? "").trim().toLowerCase();
+  if (color) {
+    const want = [...productTags({ color: p.color })];
+    if (!want.some(hit)) return false;
+  }
+  return true;
 }
 
 function altText(tags: string[]): string {
