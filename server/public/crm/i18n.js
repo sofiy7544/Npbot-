@@ -247,6 +247,10 @@
     ["Огляд", "Обзор", "Overview"], ["Замовлення", "Заказы", "Orders"], ["Діалоги", "Диалоги", "Dialogs"], ["Клієнти", "Клиенты", "Customers"],
     ["Товари", "Товары", "Products"], ["Маркетинг", "Маркетинг", "Marketing"], ["Схема", "Схема", "Live map"], ["Налаштування", "Настройки", "Settings"],
     ["Вийти", "Выйти", "Log out"], ["Мова", "Язык", "Language"], ["Тема", "Тема", "Theme"], ["Авто", "Авто", "Auto"], ["Світла", "Светлая", "Light"], ["Темна", "Тёмная", "Dark"],
+    // Сезонний ефект (seasons.js)
+    ["Сезонний ефект", "Сезонный эффект", "Seasonal effect"], ["Зима", "Зима", "Winter"], ["Весна", "Весна", "Spring"], ["Літо", "Лето", "Summer"], ["Осінь", "Осень", "Autumn"],
+    ["Інтенсивність", "Интенсивность", "Intensity"], ["Ледь помітно", "Едва заметно", "Subtle"], ["Звичайно", "Обычно", "Normal"],
+    ["Ефект «Авто» — за порою року (за київським часом).", "Эффект «Авто» — по времени года (по киевскому времени).", "The “Auto” effect follows the season (Kyiv time)."],
     ["Замовлення, діалоги, товари й налаштування магазину в одному місці", "Заказы, диалоги, товары и настройки магазина в одном месте", "Orders, dialogs, products and shop settings in one place"],
     ["Логін", "Логин", "Login"], ["(власнику — залишити порожнім)", "(владельцу — оставить пустым)", "(owner — leave empty)"], ["Пароль", "Пароль", "Password"], ["Увійти", "Войти", "Sign in"],
     ["Не вдалося увійти", "Не удалось войти", "Sign-in failed"], ["Потрібен вхід", "Нужен вход", "Sign-in required"], ["Власник", "Владелец", "Owner"],
@@ -802,6 +806,10 @@
   var storedTheme = store.get("stanley_crm_theme");
   if (LEGACY_THEME[storedTheme]) { storedTheme = LEGACY_THEME[storedTheme]; store.set("stanley_crm_theme", storedTheme); }
   var theme = THEMES.indexOf(storedTheme) >= 0 ? storedTheme : null;
+  // Сезонний ефект: null = «Авто», "off" = вимкнено; інтенсивність null = «Ледь помітно» (subtle).
+  var SEASON_PREFS = ["winter", "spring", "summer", "autumn", "off"], SEASON_LEVELS = ["subtle", "normal"];
+  var season = SEASON_PREFS.indexOf(store.get("stanley_crm_season")) >= 0 ? store.get("stanley_crm_season") : null;
+  var seasonLevel = SEASON_LEVELS.indexOf(store.get("stanley_crm_season_level")) >= 0 ? store.get("stanley_crm_season_level") : null;
 
   function t(key, vars) {
     var s = (dict[lang] && dict[lang][key]) || dict.uk[key] || key;
@@ -925,7 +933,7 @@
     document.querySelectorAll('[data-pref="theme"]').forEach(function (s) { s.value = theme || ""; });
     // Етап 11: сегментовані перемикачі «UA · RU · EN» і «Авто · Світла · Темна».
     document.querySelectorAll("[data-pref-seg]").forEach(function (seg) {
-      var cur = seg.getAttribute("data-pref-seg") === "lang" ? lang : theme || "";
+      var cur = prefValue(seg.getAttribute("data-pref-seg"));
       seg.querySelectorAll("[data-pref-val]").forEach(function (b) {
         var on = b.getAttribute("data-pref-val") === cur;
         b.classList.toggle("is-active", on);
@@ -933,7 +941,14 @@
       });
     });
   }
-  /** p = { lang?, theme? }; persist — вибір користувача (зберегти локально). Значення null/відсутнє — без змін (тема: null = авто). */
+  /** Поточне значення перемикача `data-pref-seg` (порожній рядок = «Авто»). */
+  function prefValue(kind) {
+    if (kind === "lang") return lang;
+    if (kind === "season") return season || "";
+    if (kind === "seasonLevel") return seasonLevel || "subtle";
+    return theme || "";
+  }
+  /** p = { lang?, theme?, season?, seasonLevel? }; persist — вибір користувача (зберегти локально). Значення null/відсутнє — без змін (тема: null = авто). */
   function applyPrefs(p, persist) {
     p = p || {};
     if (p.lang && LANGS.indexOf(p.lang) >= 0 && p.lang !== lang) {
@@ -945,7 +960,13 @@
       applyTheme(p.theme);
       store.set("stanley_crm_theme", theme);
     }
+    // Сезонний ефект зберігається лише для входу в CRM, тож значення із сервера (і null = «Авто») — головне.
+    var fx = false;
+    if ("season" in p) { var sv = SEASON_PREFS.indexOf(p.season) >= 0 ? p.season : null; fx = fx || sv !== season; season = sv; store.set("stanley_crm_season", season); }
+    if ("seasonLevel" in p) { var lv = SEASON_LEVELS.indexOf(p.seasonLevel) >= 0 ? p.seasonLevel : null; fx = fx || lv !== seasonLevel; seasonLevel = lv; store.set("stanley_crm_season_level", seasonLevel); }
+    if ("theme" in p) fx = true; // кольори ефекту залежать від теми
     syncSelects();
+    if (fx && root.CRM_SEASONS && root.CRM_SEASONS.refresh) root.CRM_SEASONS.refresh();
   }
 
   applyTheme(theme);
@@ -968,6 +989,9 @@
     legacyTheme: LEGACY_THEME,
     lang: function () { return lang; },
     theme: function () { return theme; },
+    season: function () { return season; },
+    seasonLevel: function () { return seasonLevel; },
+    pref: prefValue,
     locale: function () { return LOCALE[lang]; },
   };
 })(typeof window !== "undefined" ? window : globalThis);

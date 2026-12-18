@@ -496,6 +496,14 @@ async function main() {
   const meO = await call("GET", "/api/crm/me", OWNER);
   assert(meO.json.user?.prefs?.lang === "ru" && meO.json.user?.prefs?.theme === "dark", "і для власника");
   assert((await call("PATCH", "/api/crm/me/prefs", M, { lang: "de" })).status === 400, "невідома мова — 400");
+  // Сезонний ефект (seasons.js): зберігається поруч, не скидає мову й тему.
+  await call("PATCH", "/api/crm/me/prefs", M, { season: "autumn", seasonLevel: "normal" });
+  const meS = await call("GET", "/api/crm/me", M);
+  const ps = meS.json.user?.prefs;
+  assert(ps?.season === "autumn" && ps?.seasonLevel === "normal" && ps?.lang === "en" && ps?.theme === "stanley", "сезонний ефект зберігається, мова й тема лишаються", ps);
+  assert((await call("PATCH", "/api/crm/me/prefs", M, { season: "monsoon" })).status === 400, "невідома пора року — 400");
+  await call("PATCH", "/api/crm/me/prefs", M, { season: null });
+  assert((await call("GET", "/api/crm/me", M)).json.user?.prefs?.season === null, "«Авто» (null) зберігається");
 
   // ── 9. Команди бота ───────────────────────────────────────
   console.log("\n— Команди @бота");
