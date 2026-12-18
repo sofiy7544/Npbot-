@@ -1,24 +1,144 @@
 # CLAUDE.md
 
-Guidance for AI assistants working in this repository.
+Guide for AI agents working in this repository. Read it fully before changing code. It describes how the system
+**really** is (last full revision: 18.12.2026); keep it true when you change the architecture.
 
-## Overview
+## 1. What this is
 
-One project for the Stanley thermos shop (Ukrainian market, stanleybrand.com.ua):
+One product for the StanSmay shop (Stanley tumblers, Ukraine, stanleybrand.com.ua). Owner is not a programmer;
+all customer/manager-facing text is Ukrainian (CRM also ru/en via `i18n.js`). Match the language of nearby strings.
 
-| Folder | What | Stack |
+| Part | Folder | Runs where |
 |---|---|---|
-| `docs/` | **The live storefront.** GitHub Pages serves this folder (custom domain via `docs/CNAME`). | Static HTML/CSS/JS, no build step |
-| `server/` | **The hub** ("stanley-hub"): order intake from the site, CRM (API + web UI at `/crm`), Nova Poshta TTN + status sync, Telegram bot, order notifications into Telegram groups. | TypeScript (ESM), Fastify, grammY, Prisma/Postgres, Redis |
-| `notes/` | Handover notes (site history, business rules from customer chats). Read before big site changes. | Markdown |
-| `scripts/` | `make-avif.mjs` — AVIF variants for `docs/img/`. | Node |
+| **Hub server** ("stanley-hub"): site orders, CRM API + UI, Telegram bot + Mini App, Nova Poshta TTN/status sync, Mono acquiring, AI sales agent, content autopilot, warehouse, finance | `server/` | Railway (Docker, one replica), auto-deploy from the live branch |
+| **Storefront** — static SPA, no build step | `docs/` | GitHub Pages (custom domain `docs/CNAME`) |
+| Handover / business notes | `notes/`, root `README.md` (owner guide), `PROJECT_STATUS.md` | — |
 
-Flow: customer → `docs/shop.html` checkout → `docs/order-api.js` → `POST /api/orders`
-→ Order in Postgres → message in every `ORDER_NOTIFY_CHAT_IDS` group (button «📦 Створити ТТН»)
-→ manager confirms / creates TTN in CRM or Telegram → NP status sync moves the order
-SHIPPED → DELIVERED / REFUSED / RETURNED.
+Customer channels → one order model: site cart (`docs/app.js` → `POST /api/orders`), landing `/go/`, Telegram Mini App
+(`/tg/`), AI dialog in the Telegram bot, manual orders in CRM. **Channels have different rules** (see §8): identify the
+channel by `Order.externalId` prefix — `site:` (site cart; `/go/` may be callback), `tg:` (Mini App), `conv-…` (bot dialog),
+`crm:` (manual). `Order.source` is attribution only.
 
-User-facing language is Ukrainian/Russian. Match it in new strings.
+## 2. Stack
+
+TypeScript (ESM, `module: NodeNext`, strict) · Node 20 · Fastify 5 · grammY (long polling) · Prisma 5 / Postgres ·
+Redis (ioredis; BullMQ worker optional) · zod (env + all HTTP input) · pino · sharp (images) · Anthropic / OpenAI SDK.
+Front-ends: vanilla JS, no bundler (`server/public/crm`, `server/public/tg`, `docs/`). Tests: plain `tsx` scripts with
+`assert` (vitest is installed but unused). No formatter; ESLint = real bugs as errors, style as warnings.
+
+## 3. Architecture (server/src) — clean / hexagonal, pragmatic
+
+```
+shared/          config (zod env), logger (pino), Result/AppError, kyiv-time, html (esc), client-ip, serial, site-url, telegram-webapp
+domain/          PURE rules, no I/O: order-status, shop-rules, site-payment, sales-playbook, group-posts, parcel, stock,
+                 finance-rules, text-similarity, np-document/np-cities/np-warehouses, value-objects (Phone, Money) …
+application/
+  ports/         interfaces the use-cases need (nova-poshta, notifier, channel-sender, llm, repositories)
+  use-cases/     one folder per area: orders, payments, conversations, miniapp, bot, admin, warehouse, purchases,
+                 finance, clients, marketing, threads, social, integrations, analytics, media, waitlist, site, health
+infrastructure/  adapters: nova-poshta (HTTP + mock), telegram (notifiers, bot), persistence (Prisma repos), redis,
+                 ai, meta, threads, media, catalog, security (SecretBox), config (RuntimeConfig), parser (text orders)
+presentation/
+  http/          Fastify routes: server.ts (site orders, NP lookups, static), crm-routes.ts (auth hook + core) and
+                 per-area files (crm-orders-, crm-product-, crm-admin-, stage10-, finance-, purchase-, warehouse-,
+                 marketing-, threads-, social-, social-browser-, analytics-, integration-, live-, miniapp-, meta-, mono-routes)
+  bot/           grammY handlers, views, shop-commands (menus / commands)
+jobs/            BullMQ worker + NP warehouse sync CLI (optional process)
+helper/          local Social Browser helper (runs on the manager's Mac, not on the server)
+legacy/          the first bot (pre-hexagonal). NOT used in production — see src/legacy/README.md
+main.ts          entry: HTTP + bot + timers in ONE process;  main.container.ts — composition root (wires everything)
+```
+
+Dependency direction: `presentation → application → domain`, `infrastructure → application/ports + domain`,
+everything may use `shared/`. `main.container.ts` is the only place that knows concrete classes.
+Checked facts (18.12.2026): **no import cycles**; `domain/` imports only `shared/`. Known, accepted exceptions:
+~20 imports `application/use-cases → infrastructure` (mostly types: SecretBox, CatalogItem, ThreadsClient errors,
+AnthropicClient/OpenAIClient, RuntimeConfig, ContentRenderer). Don't add new ones — put a type/port in `application/ports/`.
+
+Why it is built like this: one small shop, one server, one owner → a **single process** (Telegram polling and the in-process
+TTN lock require exactly one instance), business rules as **pure functions in `domain/`** so they are cheap to test, and
+use-cases receive their collaborators through constructors so tests can fake Telegram/NP/Mono/LLM.
+
+Errors: use-cases return `Result<T>` (`shared/result.ts`, `AppError` with a code) where a caller must decide; services
+with HTTP-facing failures throw their own `XError { status }` and each route file maps them in a local `fail()`.
+Never swallow an error silently in money/TTN/stock flows — at least `log.warn(...)`.
+
+## 4. Where things are (module map)
+
+| Need | Look in |
+|---|---|
+| Order create/update/status/payment recording | `application/use-cases/orders/OrderService.ts` (+ `domain/site-payment.ts`, `domain/shop-rules.ts`) |
+| TTN create / delete / NP status sync | `orders/CreateTtnForOrderUseCase.ts`, `DeleteTtnForOrderUseCase.ts`, `SyncOrderStatusesUseCase.ts`, `TtnApprovalService.ts`; NP HTTP: `infrastructure/nova-poshta/NovaPoshtaHttpClient.ts`; parcel size `domain/parcel.ts` |
+| Mono acquiring (pay links, webhook) | `application/use-cases/payments/MonoAcquiringService.ts`, `presentation/http/mono-routes.ts`, wiring `onPaid` in `main.container.ts` |
+| Messages to work groups (Posta, Чеки, ПОСТАВКИ, Платежі ФОП) | texts `domain/group-posts.ts`; chats `admin/TelegramChatService.ts`; wiring in `main.container.ts` |
+| AI sales agent (bot dialogs) | `conversations/SalesAgent.ts`, `HandleIncomingMessageUseCase.ts`, `domain/sales-playbook.ts` |
+| Telegram bot commands / buttons | `presentation/bot/handlers.ts`, `shop-commands.ts`; customer orders `application/use-cases/bot/CustomerOrders.ts` |
+| Mini App | `public/tg/*`, `presentation/http/miniapp-routes.ts`, `miniapp/MiniAppService.ts`, `domain/miniapp.ts` |
+| CRM API | `presentation/http/crm-routes.ts` (auth + owner-only lists) + `crm-*-routes.ts`; UI `public/crm/app.js` (+ `i18n.js`) |
+| Stock / inventory | `warehouse/StockService.ts` + `stock-rules.ts`, `InventoryService.ts` |
+| Env config | `shared/config.ts` (zod); runtime keys stored encrypted: `infrastructure/config/RuntimeConfig.ts` + `security/SecretBox.ts` |
+| DB schema | `server/prisma/schema.prisma`, migrations `server/prisma/migrations/*` |
+
+## 5. Rules for changing code
+
+- **Find the area first** (table above) and follow the pattern of the neighbouring files. New business rule → pure
+  function in `domain/` + a test; new use-case → `application/use-cases/<area>/`; new external API → adapter in
+  `infrastructure/` behind a port; new CRM endpoints → the area's `crm-*-routes.ts` (or a new `<area>-routes.ts`
+  registered from `crm-routes.ts`). Owner-only? add it to an `*_OWNER_ONLY` list — the hook in `crm-routes.ts` is the
+  single place that enforces roles (on the decoded path).
+- Reuse shared helpers: `esc` (`shared/html.ts`) for Telegram HTML, `idOf`/`badRequest`/`badInput` (`presentation/http/route-helpers.ts`),
+  `kyivDate/kyivHour/kyivTime` (`shared/kyiv-time.ts`), `Phone` (`domain/value-objects/Phone.ts`). Money formats differ on purpose
+  per channel — don't "unify" customer-visible text.
+- ESM imports end in `.js`. All HTTP input through zod (`.strict()` where possible).
+- Telegram: the bot writes to groups **only** when the owner set the chat ACTIVE (`TelegramChatService.purposeChat`,
+  `ChatModeGuard`); everything from people is escaped (`esc`).
+- Idempotency matters: double clicks, webhook retries, two managers. Use the existing patterns — conditional `updateMany`
+  claims, unique `Setting` keys (`ttn.decision:<id>`, `mono.paid:<invoiceId>`), `OrderEvent` markers, `TTN_INFLIGHT`.
+- Migrations are **additive only**; Prisma applies folders alphabetically (see Gotchas).
+- Don't move files or rename for looks. Don't touch `src/legacy/`. Keep behaviour, API contracts, UI and data as they are
+  unless the task is to change them.
+- Repo is **public**: no real phones/names/tokens in code, tests or docs (tests use `+380670000000`-style fakes).
+
+## 6. Commands (in `server/`)
+
+```bash
+npm run dev            # tsx watch src/main.ts (needs Postgres + Redis; TG_BOT_DISABLED=true for no bot)
+npm run build          # tsc -p tsconfig.json → dist/ (tests excluded)
+npm run lint           # tsc -p tsconfig.check.json (src + tests + scripts) && eslint .   → expect 0 errors (≈144 style warnings)
+npm test               # = npm run test:all (needs DATABASE_URL + REDIS_URL of a LOCAL test DB)
+TG_BOT_TOKEN=123456789:AAFakeTokenForTests npm run smoke:e2e      # real grammY handlers, fake Telegram, NP mock
+TG_BOT_TOKEN=123456789:AAFakeTokenForTests npm run test:bot-roles
+```
+Single groups: `test:orders` (pure domain + parser), `test:payments` (Mono, no DB), `test:stage2` … `test:stage13`,
+`test:content`, `test:dialogs`, `test:seasons`, `test:migrations` (no DB). Not in `test:all` (need a running server or a
+separate DB): `test:qa`, `test:stage7api`, `test:group-posts`, `test:social`, `test:social-browser`, `test:purchase-api`,
+`test:finance-api`. Legacy parser: `test:parser:legacy`.
+
+## 7. Mandatory checks before you say "done"
+
+1. `npm run lint` → 0 errors.  2. `npm run test:all` → exit 0.  3. `smoke:e2e` and `test:bot-roles` pass.
+4. `npm run build` succeeds.  5. If you touched UI: open it (CRM `/crm`, Mini App `/tg/`, site) and look.
+Report honestly what ran and what did not. Never claim a check you didn't run.
+
+**Production rules (owner's):** deploy (push to the live branch) only after the owner's explicit «да», with a fresh DB
+backup first; never change keys/tokens/payment settings, repo visibility, Pages/DNS/Railway settings or git history yourself;
+never print secrets or customer PII (first 4 chars + where it lives); prod DB reads are read-only.
+
+## 8. Critical business constraints (don't break)
+
+- **Payment: customers pay ONLY by the Mono acquiring link** (Apple Pay / Google Pay / card) in all channels. FOP
+  requisites are stored but never sent. Mono webhook money is credited only after `confirmPaid` (status re-checked with
+  our token) and once per invoice.
+- **Site orders: payment first** — no CONFIRMED/SHIPPED/TTN until paid (site `site:` orders only).
+- **COD:** may be `isPaid` only when the whole goods sum is paid; TTN COD = `total − shippingCost − prepaidAmount`;
+  the owner's NP account uses «Контроль оплати» (`AfterpaymentOnGoodsCost`).
+- **Every TTN goes to the Posta group** (or admin DMs if Posta isn't ACTIVE / refuses).
+- Stock: reserve on order, release on cancel, ship on SHIPPED — through `StockService` only.
+- Exactly **one** server instance (Telegram 409, in-process locks).
+
+---
+
+## 9. Feature notes (by stage) — details and file pointers
 
 **Stage 2** (README «Етап 2»): Meta webhook (`/webhooks/meta`) + Telegram customer DMs →
 `Conversation`/`Message` → `HandleIncomingMessageUseCase` → `SalesAgent` (Claude, manual tool loop:
@@ -96,79 +216,6 @@ stock becomes > 0 (migration `10_stock_flag` did it once for existing rows). NP 
 (`rankWarehouses`: exact number, then prefix, then address; restricted «тільки для мешканців» last; `/api/np/warehouses`
 returns `restricted`). `withPayment` adds `terms` (orderTerms) for the CRM card. Customer-facing bot texts are Ukrainian
 (`langOf` → "uk"; menu descriptions still per language_code); Mini App is Ukrainian-only.
-
----
-
-## `server/` — the hub
-
-### Architecture (clean / hexagonal) — `server/src/`
-```
-domain/          Pure rules: value objects (Phone, Money), order-status.ts (NP code → status), fingerprint.
-application/     Use-cases + ports. orders/: OrderService (create/list/update), CreateTtnForOrderUseCase,
-                 SyncOrderStatusesUseCase. conversations/: ConversationService, HandleIncomingMessageUseCase
-                 (per-conversation lock), SalesAgent (Claude tool loop; LLM injectable for tests).
-                 Also IngestMessage/CreateTtn (Telegram text orders), SyncNpWarehouses.
-infrastructure/  Adapters: nova-poshta/ (HTTP client + mock), telegram/ (bot, TelegramOrderNotifier),
-                 persistence/ (Prisma repos), redis/, ai/ (ClaudeExtractor), parser/.
-                 meta/ (webhook signature + parsing, MetaGraphSender), channels/ (routing/Telegram/mock senders),
-                 catalog/ (catalog-data.json from the site, hourly refresh, local fallback).
-presentation/    http/ (Fastify: site orders, NP lookups, CRM API, meta-routes.ts webhook), bot/ (grammY handlers + views).
-jobs/            BullMQ worker + warehouse-sync job/CLI.
-shared/          config (zod-validated env), logger (pino), Result type.
-main.ts          Composition root: HTTP + bot + status-sync timer in one process (main.container.ts wires deps).
-public/crm/      CRM web UI — static, vanilla JS, served by the server at /crm.
-```
-There is a **legacy flat layer** (`src/parser.ts`, `src/handlers.ts`, `src/np-client.ts`,
-`src/format.ts`, `src/state.ts`, `src/index.ts`) alongside the new architecture. The parser
-handles 264+ Ukrainian order formats, typo correction, postomat/branch detection, COD/prepaid.
-
-### HTTP surface (`presentation/http/`)
-- `POST /api/orders` and legacy `POST /api/tg/order` — `{ order: <site order>, np?: {cityRef, warehouseRef, …} }`,
-  zod-validated, CORS by `SITE_ORIGINS`, rate-limited, honeypot field `website`, idempotent on the site order id.
-  The server recomputes totals and records a `warning` OrderEvent on mismatch. Prices come from CRM «Товари»
-  (`Product.price`); the client price is used only for SKUs unknown to the CRM (flagged `unknown_product`).
-- `GET /api/np/cities?q=`, `GET /api/np/warehouses?cityRef=&type=branch|postomat&q=` — checkout autocomplete.
-- `/api/crm/*` — Bearer `ADMIN_API_TOKEN` (empty → 503, CRM off). Orders list/get/patch, `POST …/ttn`,
-  `POST …/refresh-status`, customers, stats, `conversations` (list / get / `POST …/messages` manager reply /
-  `PATCH` aiEnabled+status).
-- `GET|POST /webhooks/meta` — Meta verify + signed events (raw-body parser scoped to that plugin); 200 at once,
-  processing async.
-- `GET /crm` — UI. `GET /health` — Postgres + Redis probe (Railway healthcheck).
-
-### Running it
-- Local, no Telegram: Postgres + Redis running, then in `server/`:
-  `cp .env.example .env`, set `TG_BOT_DISABLED=true`, `ADMIN_API_TOKEN=<≥16 chars>`,
-  `npx prisma migrate deploy`, `npm run dev` → http://localhost:3001/crm.
-- NP **mock mode** (empty `NP_API_KEY` or `NP_MOCK_MODE=true`): fake TTNs `9999…`, fake cities/warehouses —
-  **outside production only**. With `NODE_ENV=production` lookups go to the real NP with an empty apiKey and a mock
-  TTN is refused.
-- `npm run start:migrate` = migrate + start (container start command). `npm run worker` = BullMQ jobs.
-- Full stack: `docker compose up -d --build` in `server/`.
-
-### Tests — IMPORTANT gotcha
-`src/**/*.test.ts` are **tsx scripts**, NOT vitest suites. `npm test` now runs `npm run test:all`
-(needs Postgres + Redis via `DATABASE_URL` / `REDIS_URL`). `npm run lint` = `tsc --noEmit` + ESLint
-(`eslint.config.mjs`: real bugs are errors, style is only warnings; `npm run lint:strict` shows all). Run single files:
-```bash
-for f in $(find src -name '*.test.ts'); do npx tsx "$f"; done
-```
-`npm run smoke:e2e` (`scripts/smoke-e2e.ts`) drives the real grammY handlers with a fake Telegram API
-(needs Postgres + Redis, NP in mock mode): text order → preview → TTN → idempotency, **and** site order →
-two groups → «Створити ТТН» (access check, COD amount, no double TTN). 24 assertions.
-Needs any non-empty `TG_BOT_TOKEN` (e.g. `TG_BOT_TOKEN=123456789:AAFake… npm run smoke:e2e`).
-`npx tsc --noEmit` must stay clean.
-
-### Gotchas
-- **Exactly one instance** (Telegram polling `409`; the TTN double-create guard is in-process).
-- Webhook mode for Telegram is not implemented; setting `TG_WEBHOOK_URL` aborts startup on purpose.
-- Migrations: `prisma/migrations/0_init` … `10_stock_flag`, `9z_assignee`, `9z_finance`, `9z_purchases`, `9z_social_browser` (additive only; «9z_» sorts last so it runs after the tables exist). Schema change → `npx prisma migrate dev --name <desc>`.
-  **Prisma applies folders in alphabetical order**: `10_stock_flag` runs right after `0_init`, before `2_control_center`.
-  A migration that touches a table created by a later-sorting folder must be guarded with
-  `to_regclass('"Table"') IS NOT NULL` (see `10_stock_flag`), otherwise a restore onto an empty DB fails.
-  `npm run test:migrations` checks this (no DB needed); it is the first step of `test:all`.
-- COD amount for a TTN = `total − shippingCost − prepaidAmount` (delivery is paid by the recipient per NP tariff;
-  the 200 грн prepayment counts only once the manager records it).
-- Courier delivery sends the address as text (`RecipientAddressName`) — not yet verified against the live NP API.
 
 **Finance** (owner-only, `/api/crm/finance*` in `OWNER_ONLY`): pure `domain/finance-rules.ts` (definitions in its header:
 revenue = DELIVERED by closedAt; COGS by cost effective at order date from `ProductCostChange`; PURCHASE/REFUND expenses are
@@ -251,7 +298,7 @@ goods sum is paid; `OrderService.update` refuses otherwise (`validation.cod_paid
 `TtnApprovalService.request` refuse a TTN for such a record (it would go out without COD). CRM: COD orders show «Передоплату
 отримано» (prepaidAmount = prepayRequired) and «Оплачено повністю» (isPaid + prepaidAmount = total, with confirm) instead of the toggle.
 
-**Customer orders / self-cancel** (18.12.2026): `bot/CustomerOrders.ts` + pure `domain/customer-cancel.ts`. AI tool `my_orders`
+**Customer orders / self-cancel** (18.12.2026): `application/use-cases/bot/CustomerOrders.ts` + pure `domain/customer-cancel.ts`. AI tool `my_orders`
 sends the client their open orders; in Telegram unpaid ones get «❌ Скасувати» buttons (`oca:<id>` → confirm `ocx|ocn:<id>`,
 handler in `handlers.ts`, private chats only; `/order` shows the same buttons). Owner = `Customer.tgUserId` or the TELEGRAM
 conversation of that user. Cancellable only NEW/CONFIRMED, not paid, prepaidAmount 0, no receipt, no live shipment — else manager.
@@ -290,31 +337,44 @@ prefix (q40/lsf/pt30/pt20/acc-*), summed per order → TTN Weight/VolumeGeneral;
 
 ---
 
-## `docs/` — storefront (live site)
+## 10. `server/` gotchas
 
-Static site, no build step: `cd docs && python3 -m http.server 8000`.
-- `shop.html` — the real store (SPA, hash routes, cart/checkout). 8k lines with inline data — **do not
-  rewrite**; extend through the patch files loaded at its end.
-- Patch layers: `premium-patch{,-v2..v6}`, `mobile-cro-patch`, `account-v3-patch`, `auth-isolation-patch`
-  (namespaces localStorage per user), `admin-premium`.
-- `site-config.js` — `window.STANLEY_API_BASE` (hub URL). **Empty = site behaves exactly as before.**
-- `order-api.js` — hooks the `dua_orders` write, enriches items from `PRODUCTS`/`COLORS`, posts to the hub
-  (retry queue in localStorage), adds NP city/warehouse autocomplete to `#f-city` / `#f-locker`.
-- `index.html`, `catalog.html`, `product.html`, … — landing pages. `admin.html` — legacy admin (localStorage only;
-  the CRM replaces it for orders).
-- Known pre-existing site bugs (not fixed yet): checkout "Разом" shows e.g. `331 820 ₴` for 3 318,20 ₴
-  (fractional total formatting); payment method icons render as empty ovals; `Cart` reads `dua_cart` before
-  `auth-isolation-patch.js` loads, so the cart appears empty after a reload.
+- **Exactly one instance** (Telegram polling `409`; TTN locks are in-process). Telegram webhook mode is not implemented;
+  setting `TG_WEBHOOK_URL` aborts startup on purpose.
+- Migrations: `0_init` … `10_stock_flag` and `9z_*` (`9z_assignee`, `9z_finance`, `9z_purchases`, `9z_content_quality`,
+  `9z_social_browser`) — additive only; «9z_» sorts last so it runs after the tables exist. Schema change →
+  `npx prisma migrate dev --name <desc>`. **Prisma applies folders alphabetically**: `10_stock_flag` runs right after
+  `0_init`; a migration touching a table created by a later-sorting folder must be guarded with
+  `to_regclass('"Table"') IS NOT NULL`. `npm run test:migrations` checks this (first step of `test:all`).
+- NP **mock mode** (empty `NP_API_KEY` or `NP_MOCK_MODE=true`): fake TTNs `9999…` — outside production only; in production
+  lookups go to the real NP with an empty key and a mock TTN is refused.
+- Courier delivery sends the address as text (`RecipientAddressName`) — not verified against the live NP API.
+- Tests are tsx scripts (not vitest). They need a LOCAL Postgres + Redis (`DATABASE_URL`, `REDIS_URL` in `server/.env`);
+  never point them at production.
+- `infrastructure/parser/parser.ts` (production text-order parser) and `legacy/parser.ts` have diverged — the legacy one
+  has the payment classifier and the extended city list. Porting is a separate, behaviour-changing decision.
 
----
+## 11. `docs/` — storefront (live site)
 
-## Conventions & guardrails
-- **Secrets: never commit real tokens.** Only `*.env.example` with placeholders. If a real token appears,
-  redact it and tell the user to revoke it.
-- `.gitignore` excludes `node_modules/`, `dist/`, `.env`, `logs/`. Don't commit them.
-- Match the existing style: server = clean architecture + `.js` ESM imports + `Result` type;
-  site = patch files, not base rewrites.
+Static, no build: `cd docs && python3 -m http.server 8000`. SPA = `index.html` + `app.js` (catalog, cart, checkout,
+hash routes); `shop.html`, `catalog.html`, `product.html` are redirect stubs kept for old links. Landing `go/` (own
+`config.js`). `site-config.js` — hub URL (`STANLEY_API_BASE`), brand, pixels. `order-api.js` posts orders to the hub
+(retry queue) and adds NP autocomplete; `catalog-sync.js` pulls prices/stock from `/api/public/catalog`; `track.js` —
+funnel analytics. Images: `img/` (AVIF variants via `scripts/make-avif.mjs`). Probably unused (verify before deleting,
+needs the owner's yes): `account-v3-patch.{js,css}`, part of `img/IMG_*.webp`, `img/cases/*`.
 
-## Git workflow
-Default branch (and GitHub Pages source): `claude/claude-md-docs-tkeav6`. Work on a feature branch,
-push with `git push -u origin <branch>`. No PRs unless asked.
+## 12. Git & deploy
+
+- Work branch: `dev/stansmay-crm`. **Live branch** (Railway auto-deploys it; the site is published from it):
+  `claude/pensive-wozniak-n1yc27` — push there only with the owner's «да» (see §7).
+  `origin/HEAD` still points to the old `claude/claude-md-docs-tkeav6` (stale layout `tg-ttn-bot/`).
+- Commits end with the attribution line from the session instructions. No PRs unless asked.
+- Secrets: never commit real tokens; only `*.env.example`. `.gitignore` covers `node_modules/`, `dist/`, `.env`, `logs/`,
+  `tsconfig.tsbuildinfo`.
+
+## 13. Other docs
+
+Owner-facing: root `README.md`, `server/INTEGRATIONS.md`, `server/MARKETING.md`, `notes/social-browser/README.md`.
+Business: `notes/sales-playbook.md`, `notes/site-payment-first.md`, `notes/crm/*` (architecture/audit/changelog/roadmap).
+**Outdated (describe the old `tg-ttn-bot/` bot):** `server/README.md`, `server/QUICK-START.md`, `server/DEPLOY-LOCAL.md`,
+`server/PRODUCTION-AUDIT.md`, `notes/PROJECT_HANDOVER.md`, `notes/crm/TESTING.md` — trust this file and the code first.

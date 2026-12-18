@@ -1,3 +1,5 @@
+> ⚠️ **Застарілий документ** (позначено 18.12.2026): описує старий бот `tg-ttn-bot/` / старий порядок. Актуальне устройство й команди — у `CLAUDE.md` у корені репозиторію.
+
 # Production Audit — tg-ttn-bot v2
 
 **Auditor:** principal engineer review
