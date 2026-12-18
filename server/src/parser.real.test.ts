@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * REAL production logs — the 10 actual messages the user sent to @Nono827272_bot in DM.
  * If this suite passes, the parser handles all observed real-world dropshipper formats.
@@ -20,108 +22,108 @@ type Case = { name: string; text: string; expect: Expect };
 
 const cases: Case[] = [
   {
-    name: "REAL msg28 — Дацишин (Відправка на ім'я + comma after name)",
+    name: "REAL msg28 — Воришин (Відправка на ім'я + comma after name)",
     text: `Синяя с бантиками, посмотреть крышку что бы была норм
 
-Відправка на ім'я Дацишин Вікторія Вікторівна, 0680233230,
+Відправка на ім'я Воришин Песрарія Пелтонівна, 0680000005,
 Нова пошта, місто Львів - відділення НП #32
 
 Опл 2499`,
-    expect: { name: "Дацишин Вікторія Вікторівна", phone: "+380680233230", city: "Львів", warehouseType: "branch", warehouseNumber: "32", cost: 2499 },
+    expect: { name: "Воришин Песрарія Пелтонівна", phone: "+380680000005", city: "Львів", warehouseType: "branch", warehouseNumber: "32", cost: 2499 },
   },
   {
-    name: "REAL msg30 — Цидиленко (lowercase city, postomat 48743, MUST NOT extract 'Крышка Фиолет' as name)",
+    name: "REAL msg30 — Вуновенко (lowercase city, postomat 48743, MUST NOT extract 'Крышка Фиолет' as name)",
     text: `Крышка фиолет
 
-Цидиленко Далія Денисівна,
-київ, поштомат 48743, +380974057092
+Вуновенко Гелія Лухемівна,
+київ, поштомат 48743, +380970000007
 
 Опл 300`,
-    expect: { name: "Цидиленко Далія Денисівна", phone: "+380974057092", city: "Київ", warehouseType: "postomat", warehouseNumber: "48743", cost: 300 },
+    expect: { name: "Вуновенко Гелія Лухемівна", phone: "+380970000007", city: "Київ", warehouseType: "postomat", warehouseNumber: "48743", cost: 300 },
   },
   {
-    name: "REAL msg32 — Попушой (Відділення 423)",
+    name: "REAL msg32 — Гакушой (Відділення 423)",
     text: `Роза кв и роз цветок
 
-Попушой Валерія Романівна
+Гакушой Напурія Вохилівна
 Київ
 Відділення 423
-+380997860399
++380990000009
 
 НАЛОЖКА 2200`,
-    expect: { name: "Попушой Валерія Романівна", phone: "+380997860399", city: "Київ", warehouseType: "branch", warehouseNumber: "423", cost: 2200 },
+    expect: { name: "Гакушой Напурія Вохилівна", phone: "+380990000009", city: "Київ", warehouseType: "branch", warehouseNumber: "423", cost: 2200 },
   },
   {
-    name: "REAL msg34 — Данилова (Нова почта 10, city before name)",
+    name: "REAL msg34 — Луканова (Нова почта 10, city before name)",
     text: `Cream
 
 Дніпро
 Нова почта 10
-Данилова Ольга Валентинівна
-0503632906
+Луканова Ургга Загувкусівна
+0500000001
 
 Опл 2200`,
-    expect: { name: "Данилова Ольга Валентинівна", phone: "+380503632906", city: "Дніпро", warehouseType: "branch", warehouseNumber: "10", cost: 2200 },
+    expect: { name: "Луканова Ургга Загувкусівна", phone: "+380500000001", city: "Дніпро", warehouseType: "branch", warehouseNumber: "10", cost: 2200 },
   },
   {
-    name: "REAL msg36 — Демидюк (Поштомат 23504 with parens extra)",
+    name: "REAL msg36 — Ваподюк (Поштомат 23504 with parens extra)",
     text: `Крышка фиолет герметичная с трубочкой
 
-Демидюк Аделіна Ігорівна
+Ваподюк Инахіна Ехузівна
 Місто Запоріжжя
 Поштомат 23504 (соборний 166)
-+380955164372
++380950000006
 
 Опл 300`,
-    expect: { name: "Демидюк Аделіна Ігорівна", phone: "+380955164372", city: "Запоріжжя", warehouseType: "postomat", warehouseNumber: "23504", cost: 300 },
+    expect: { name: "Ваподюк Инахіна Ехузівна", phone: "+380950000006", city: "Запоріжжя", warehouseType: "postomat", warehouseNumber: "23504", cost: 300 },
   },
   {
-    name: "REAL msg38 — Терещенко (+380 (99) 259 13 25 phone format — parens around operator without 0)",
+    name: "REAL msg38 — Дохупунко (+380 (99) 000 00 08 phone format — parens around operator without 0)",
     text: `Бутылка 700 мл
 
-Терещенко Лілія Вікторівна
+Дохупунко Хекія Пелтонівна
 Київ
 Поштомат 77777
-+380 (99) 259 13 25
++380 (99) 000 00 08
 
 Опл 2499`,
-    expect: { name: "Терещенко Лілія Вікторівна", phone: "+380992591325", city: "Київ", warehouseType: "postomat", warehouseNumber: "77777", cost: 2499 },
+    expect: { name: "Дохупунко Хекія Пелтонівна", phone: "+380990000008", city: "Київ", warehouseType: "postomat", warehouseNumber: "77777", cost: 2499 },
   },
   {
-    name: "REAL msg40 — Рихаб (foreign 3-word Title Title lowercase + НАДОЖКА typo)",
+    name: "REAL msg40 — Мубаб (foreign 3-word Title Title lowercase + НАДОЖКА typo)",
     text: `Старбакс стакан белый
 
-Рихаб Бен салах
+Мубаб Вин нибах
 С.ходосівка
 Поштомат 38647
-0639937430
+0630000003
 
 НАДОЖКА 1800`,
-    expect: { name: "Рихаб Бен Салах", phone: "+380639937430", warehouseType: "postomat", warehouseNumber: "38647", cost: 1800 },
+    expect: { name: "Мубаб Вин Нибах", phone: "+380630000003", warehouseType: "postomat", warehouseNumber: "38647", cost: 1800 },
     // city "С.ходосівка" intentionally unmatched — village, will need NP fuzzy lookup in prod
   },
   {
-    name: "REAL msg42 — Кадай (trailing period in name + 'Н. П 37' + 'Опл 2200' MUST NOT leak as wh)",
+    name: "REAL msg42 — Дурай (trailing period in name + 'Н. П 37' + 'Опл 2200' MUST NOT leak as wh)",
     text: `Крем
 
-Кадай Уляна Ігорівна.
+Дурай Осона Ехузівна.
  М. Львів
- Щирецька 36 Н. П 37. 0635076713
+ Щирецька 36 Н. П 37. 0630000002
 
 Опл 2200`,
-    expect: { name: "Кадай Уляна Ігорівна", phone: "+380635076713", city: "Львів", warehouseType: "branch", warehouseNumber: "37", cost: 2200 },
+    expect: { name: "Дурай Осона Ехузівна", phone: "+380630000002", city: "Львів", warehouseType: "branch", warehouseNumber: "37", cost: 2200 },
   },
   {
-    name: "REAL msg44 — Діаковська (number-first warehouse '52 НП')",
+    name: "REAL msg44 — Хиинубмька (number-first warehouse '52 НП')",
     text: `Синяя с бантиками
 
-Діаковська Ганна
+Хиинубмька Лупна
 Запоріжжя
 52 НП
-066 663 4114
+066 000 0004
 
 НАЛОЖКА 2300`,
-    expect: { name: "Діаковська Ганна", phone: "+380666634114", city: "Запоріжжя", warehouseType: "branch", warehouseNumber: "52", cost: 2300 },
+    expect: { name: "Хиинубмька Лупна", phone: "+380660000004", city: "Запоріжжя", warehouseType: "branch", warehouseNumber: "52", cost: 2300 },
   },
 ];
 

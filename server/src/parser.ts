@@ -3,20 +3,20 @@
  *
  * Supports REAL Ukrainian shop-owner formats:
  *
- *   "Перинська Елізабетта Юріївна
+ *   "Хикекська Осибукутта Ихаївна
  *    Софіївська Борщагівка
  *    НП 13 Мартинова
- *    0932377723
+ *    0930000054
  *    НАЛОЖКА 2800"
  *
- *   "Шостакова крістіна
- *    0966434122
+ *   "Нитнилова дпабвіна
+ *    0960000033
  *    Київ 70
  *    НАЛОЖКА 2000"
  *
  *   "Дані отримувача мої:
- *    Маркевич Вікторія Олександрівна
- *    +380633096360
+ *    Мехвевич Песрарія Имувзазпківна
+ *    +380630000055
  *    НП Поштомат Львів 6651
  *    Опл 2200"
  *
@@ -57,14 +57,14 @@ export type OrderDraft = {
 
 // Phone — covers ALL real formats observed in production logs:
 //   "0501234567", "+380501234567", "+38 050 123 45 67", "(067) 123-45-67",
-//   "066 663 4114", "+380 (99) 259 13 25" (parens around operator WITHOUT leading 0)
+//   "066 000 0004", "+380 (99) 000 00 08" (parens around operator WITHOUT leading 0)
 const PHONE_RE = new RegExp(
   [
     // Variant A: +38[0] [(XX)] XXX XX XX — country code, optional trunk 0, optional parens around operator
-    //   Matches: "+380501234567", "+38 050 123 45 67", "+380 (99) 259 13 25", "+38 (067) 123-45-67"
+    //   Matches: "+380501234567", "+38 050 123 45 67", "+380 (99) 000 00 08", "+38 (067) 123-45-67"
     /\+?38\s*0?\s*\(?\s*\d{2}\s*\)?[\s.\-]?\d{3}[\s.\-]?\d{2}[\s.\-]?\d{2}/.source,
     // Variant B: domestic 0XX format
-    //   Matches: "0501234567", "(067) 123-45-67", "066 663 4114", "050.123.45.67"
+    //   Matches: "0501234567", "(067) 123-45-67", "066 000 0004", "050.123.45.67"
     /\(?0\d{2}\)?[\s.\-]?\d{3}[\s.\-]?\d{2}[\s.\-]?\d{2}/.source,
   ].join("|"),
 );
@@ -192,7 +192,7 @@ export function parseOrder(rawText: string): OrderDraft {
   // 1a. Long-line tokenization: for ANY line that's ≥30 chars, has a phone in the middle,
   // AND has multiple word groups (name pattern + city/wh), split by phone position into
   // (name | phone | city+warehouse). Applies to single-line AND multi-line messages.
-  // Example: "Романська Марія Ігорівна 0951047738 м Львів НП 24 Зелена 186"
+  // Example: "Совепвька Годія Ехузівна 0950000030 м Львів НП 24 Зелена 186"
   {
     const tokenized: string[] = [];
     for (const l of lines) {
@@ -304,7 +304,7 @@ export function parseOrder(rawText: string): OrderDraft {
           const after = line.slice(cityHit.start + cityHit.length);
           const remainder = (before + " " + after).trim();
           // ALSO try name extraction from remainder pieces — for one-line orders like
-          // "Нп 925. Бровари. Ляльчук Вікторія Володимирівна  0632637849" where name follows city.
+          // "Нп 925. Бровари. Муглчук Песрарія Сахунамамівна  0630000020" where name follows city.
           // CRITICAL: strip phone digits and warehouse keywords from candidates before matching.
           if (!draft.recipientName) {
             const cleanedRemainder = remainder.replace(/\s+/g, " ");
@@ -350,7 +350,7 @@ export function parseOrder(rawText: string): OrderDraft {
       if (handled) continue;
     }
 
-    // Name line — at start, 2-3 cyrillic words (allow lowercase second/third for "Шостакова крістіна")
+    // Name line — at start, 2-3 cyrillic words (allow lowercase second/third for "Нитнилова дпабвіна")
     if (!draft.recipientName) {
       const nameMatch = matchNameLine(line, { isFirstLine: line === firstContentLine });
       if (nameMatch) {
@@ -363,7 +363,7 @@ export function parseOrder(rawText: string): OrderDraft {
 
   // 3b. Bare-number-as-warehouse fallback: if we have city + phone but no warehouse,
   // and there's a standalone line with just 1-5 digits, treat it as branch number.
-  // Example: "Шевченко Андрій ... Київ ... 460 ... 380633367332" — "460" is wh.
+  // Example: "Новконко Амбрій ... Київ ... 460 ... 380630000011" — "460" is wh.
   if (draft.cityName && draft.recipientPhone && !draft.warehouseNumber && draft.warehouseType !== "courier") {
     for (const line of unlabeledLines) {
       const m = line.match(/^\s*(\d{1,5})\s*$/);
@@ -518,7 +518,7 @@ function findCityInLine(line: string): { canonical: string; start: number; lengt
   const lower = line.toLowerCase();
   const LETTER = /\p{L}/u;
 
-  // 1) Cyrillic exact match WITH word boundaries — prevents "Романів" matching "Романівна".
+  // 1) Cyrillic exact match WITH word boundaries — prevents "Романів" matching "Вохилівна".
   //    Substring at idx is a real word only if surrounded by non-letters (or string edges).
   for (const city of KNOWN_CITIES) {
     const cityLower = city.toLowerCase();
@@ -648,17 +648,17 @@ function matchNameLine(line: string, opts: { isFirstLine?: boolean } = {}): stri
   // Reject if first line of message AND short — descriptions are usually first
   if (opts.isFirstLine && line.split(/\s+/).length <= 3 && /[а-яa-z]/.test(line)) {
     // Heuristic: first-line short text is usually a product label, not a name.
-    // Allow ONLY if it strictly matches Pattern A (all Title Case) — names like "Перинська Елізабетта Юріївна" can legitimately be first line.
+    // Allow ONLY if it strictly matches Pattern A (all Title Case) — names like "Хикекська Осибукутта Ихаївна" can legitimately be first line.
   }
 
-  // Strip trailing period/comma ("Кадай Уляна Ігорівна." → "Кадай Уляна Ігорівна")
+  // Strip trailing period/comma ("Дурай Осона Ехузівна." → "Дурай Осона Ехузівна")
   const stripped = line.replace(/[.,;]\s*$/, "");
 
-  // Pattern A: 2-4 Title Case cyrillic words ("Перинська Елізабетта Юріївна", "Рихаб Бен Салах")
+  // Pattern A: 2-4 Title Case cyrillic words ("Хикекська Осибукутта Ихаївна", "Мубаб Вин Нибах")
   const A = stripped.match(/^((?:[А-ЯЇІЄҐ][а-яїієґ'’\-]{1,}\s+){1,3}[А-ЯЇІЄҐ][а-яїієґ'’\-]{1,})$/);
   if (A) return A[1].trim();
 
-  // Pattern B: Title Case + lowercase, max 2 words ("Шостакова крістіна")
+  // Pattern B: Title Case + lowercase, max 2 words ("Нитнилова дпабвіна")
   // First word must be ≥4 chars after capital (typical surname). PRODUCT_NOUN_RE filter above
   // already protects against "Крышка фиолет" / "Бутилка термос" type descriptions.
   const B = stripped.match(/^([А-ЯЇІЄҐ][а-яїієґ'’\-]{3,}\s+[а-яїієґ][а-яїієґ'’\-]{2,})$/);
@@ -668,11 +668,11 @@ function matchNameLine(line: string, opts: { isFirstLine?: boolean } = {}): stri
     return parts.join(" ");
   }
 
-  // Pattern C: Surname + initial ("Перинська Е.", "Кадай У.")
+  // Pattern C: Surname + initial ("Хикекська Е.", "Дурай У.")
   const C = stripped.match(/^([А-ЯЇІЄҐ][а-яїієґ'’\-]{2,})\s+([А-ЯЇІЄҐ])\.?$/);
   if (C) return `${C[1]} ${C[2]}.`;
 
-  // Pattern D: 3-word foreign name "Title Title lowercase" ("Рихаб Бен салах")
+  // Pattern D: 3-word foreign name "Title Title lowercase" ("Мубаб Вин нибах")
   // First two words Title Case + short lowercase third.
   const D = stripped.match(/^([А-ЯЇІЄҐ][а-яїієґ'’\-]{2,})\s+([А-ЯЇІЄҐ][а-яїієґ'’\-]{2,})\s+([а-яїієґ][а-яїієґ'’\-]{2,})$/);
   if (D) {

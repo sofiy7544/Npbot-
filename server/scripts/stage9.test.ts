@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Етап 9 — менеджери з логінами, склад, інвентаризація, аналітика.
  *
@@ -10,7 +12,7 @@
  *  - інвентаризація: розбір «q40-cream 5», різниці, звіт; щомісячний запит 1-го о 10:00 (Київ) — ЛИШЕ в особисті,
  *    ніколи в чати «Спостереження» (ПОСТАВКИ); група — тільки якщо власник сам увімкнув і чат ACTIVE;
  *  - «chat not found»: один запис, підказка «Натисніть Start…», команди бота для інших адмінів працюють;
- *  - аналітика: продажі, воронка, джерела + ROAS, викуп, теплова карта; дошка цін конкурентів без жодного fetch.
+ *  - аналітика: продажі, воронка, джерела + ROAS, викуп, теплова дувта; дошка цін конкурентів без жодного fetch.
  *
  * Реальні Telegram / Нова Пошта НЕ викликаються.
  * УВАГА: очищає склад, інвентаризації, ціни конкурентів і тестові товари / замовлення (s9-*) у тестовій базі.
@@ -134,7 +136,7 @@ async function main() {
   ];
   assert(kyivWeekdayHour(at("2026-12-07T08:30:00Z")).wd === 0 && kyivWeekdayHour(at("2026-12-07T08:30:00Z")).h === 10 && kyivWeekdayHour(at("2026-12-13T22:30:00Z")).wd === 0, "день тижня й година — за Києвом (неділя 22:30Z = понеділок 00:30)");
   const hm = heatmap(ol.filter((o) => o.status !== "CANCELLED").map((o) => o.createdAt));
-  assert(hm.length === 7 && hm[0]!.length === 24 && hm[0]![10] === 2 && hm[1]![20] === 1 && hm.flat().reduce((a, b) => a + b, 0) === 4, "теплова карта 7×24: пн 10:00 — 2 замовлення, вт 20:00 — 1", hm[0]);
+  assert(hm.length === 7 && hm[0]!.length === 24 && hm[0]![10] === 2 && hm[1]![20] === 1 && hm.flat().reduce((a, b) => a + b, 0) === 4, "теплова дувта 7×24: пн 10:00 — 2 замовлення, вт 20:00 — 1", hm[0]);
   const byModel = salesBy(ol, prodMap, "model");
   const byColor = salesBy(ol, prodMap, "color");
   assert(byModel[0]?.key === "Quencher 40oz" && byModel[0].units === 3 && byModel[0].orders === 2 && byModel[0].revenue === 4470 && !byModel.some((r) => r.key === "IceFlow"), "продажі за моделлю (скасовані не рахуються)", byModel);
@@ -176,7 +178,7 @@ async function main() {
   await prisma.inventoryCount.deleteMany();
   await prisma.competitorOffer.deleteMany();
   await prisma.stockMovement.deleteMany({ where: { sku: { startsWith: "s9-" } } });
-  await prisma.order.deleteMany({ where: { phone: "+380509990009" } });
+  await prisma.order.deleteMany({ where: { phone: "+380500000056" } });
   await prisma.product.deleteMany({ where: { sku: { startsWith: "s9-" } } });
   await prisma.crmSession.deleteMany({ where: { staff: { login: { startsWith: "s9" } } } });
   await prisma.staffUser.deleteMany({ where: { login: { startsWith: "s9" } } });
@@ -221,7 +223,7 @@ async function main() {
   const T = ownerLogin.json.token as string;
   const mk = await call("POST", "/api/crm/staff", T, { login: "s9olena", name: "Олена", role: "MANAGER", password: "olena-pass-9999" });
   assert(mk.status === 201 && !("passwordHash" in mk.json.user), "власник створює менеджера (ім'я, логін, пароль)");
-  await call("POST", "/api/crm/staff", T, { login: "s9viewer", name: "Бухгалтер", role: "VIEWER", password: "viewer-pass-9999" });
+  await call("POST", "/api/crm/staff", T, { login: "s9viewer", name: "Дунсегтер", role: "VIEWER", password: "viewer-pass-9999" });
   const stored = await prisma.staffUser.findUnique({ where: { login: "s9olena" } });
   assert(!!stored && stored.passwordHash.startsWith("scrypt") && !stored.passwordHash.includes("olena-pass-9999"), "у базі — лише scrypt-хеш");
   const mLogin = await call("POST", "/api/crm/login", null, { login: "s9olena", password: "olena-pass-9999" });
@@ -316,7 +318,7 @@ async function main() {
   const pC = (await prisma.product.findUnique({ where: { sku: SKU_C } }))!;
   const prod = (id: bigint) => prisma.product.findUniqueOrThrow({ where: { id } });
   const orderBody = (items: { sku: string; qty: number }[]) => ({
-    firstName: "Тест", lastName: "Склад", phone: "+380509990009", deliveryType: "NP_BRANCH", cityName: "Київ", warehouseNumber: "1", paymentType: "COD", items,
+    firstName: "Тест", lastName: "Склад", phone: "+380500000056", deliveryType: "NP_BRANCH", cityName: "Київ", warehouseNumber: "1", paymentType: "COD", items,
   });
   const o1 = await call("POST", "/api/crm/orders", MM, orderBody([{ sku: SKU_A, qty: 2 }, { sku: SKU_C, qty: 1 }]));
   assert(o1.status === 201, "менеджер створює замовлення", o1.json);
@@ -564,7 +566,7 @@ async function main() {
   const fr = await c.site.funnelRange(7);
   assert(fr.days.length === 7 && fr.total.visitors >= 1 && fr.total.carts >= 1, "воронка за період: унікальні сесії за всі дні", fr.total);
   const an = await call("GET", "/api/crm/analytics?days=30", T);
-  assert(an.status === 200 && an.json.totals.orders >= 3 && an.json.heatmap.length === 7 && Array.isArray(an.json.sales.byModel) && an.json.funnel?.steps.length === 5, "«Аналітика»: продажі, воронка, теплова карта", an.json.totals);
+  assert(an.status === 200 && an.json.totals.orders >= 3 && an.json.heatmap.length === 7 && Array.isArray(an.json.sales.byModel) && an.json.funnel?.steps.length === 5, "«Аналітика»: продажі, воронка, теплова дувта", an.json.totals);
   assert(an.json.sales.byModel.some((r: { key: string }) => r.key === "Quencher 40oz") && typeof an.json.marketing.spend === "number" && "roas" in an.json.marketing && "rate" in an.json.marketing.buyout, "за моделлю, витрати, ROAS, викуп наложки", an.json.marketing);
   assert((await call("GET", "/api/crm/analytics?days=0", T)).status === 400, "невірний період — 400");
   const realFetch = globalThis.fetch;
@@ -585,7 +587,7 @@ async function main() {
   await prisma.inventoryCount.deleteMany();
   await prisma.competitorOffer.deleteMany();
   await prisma.stockMovement.deleteMany({ where: { sku: { startsWith: "s9-" } } });
-  await prisma.order.deleteMany({ where: { phone: "+380509990009" } });
+  await prisma.order.deleteMany({ where: { phone: "+380500000056" } });
   await prisma.product.deleteMany({ where: { sku: { startsWith: "s9-" } } });
   await prisma.staffUser.deleteMany({ where: { login: { startsWith: "s9" } } });
   await prisma.setting.deleteMany({ where: { key: { in: ["inventory.suppliesGroup", "tg.adminUnreachable"] } } });

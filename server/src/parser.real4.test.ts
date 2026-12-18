@@ -1,8 +1,10 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * REAL production logs v4 — msg70-86 from 2026-05-22 06:26–06:29.
  * New edge cases:
  *   - msg74: "Блек хром" leaked as name (PRODUCT_NOUN missing 'блек', 'хром')
- *   - msg78: one-line in multi-line message ("Романська ... 0951047738 м Львів НП 24 Зелена 186")
+ *   - msg78: one-line in multi-line message ("Совепвька ... 0950000030 м Львів НП 24 Зелена 186")
  *   - msg84: "АДРЕСНАЯ ДОСТАВКА" — must trigger courier mode, not branch
  */
 import { parseOrder } from "./parser.js";
@@ -19,75 +21,75 @@ type Expect = {
 
 const cases: Array<{ name: string; text: string; expect: Expect }> = [
   {
-    name: "msg70 — Давиденко (already passing — sanity check)",
+    name: "msg70 — Сонувонко (already passing — sanity check)",
     text: `Затычки набор
 Колпачки бантик и цветок с желтой серединкой
 Ледница
 
-Давиденко Ольга
+Сонувонко Ургга
 Київ, відділення 230
-0636660202
+0630000013
 
 НАЛОЖКА 900`,
-    expect: { name: "Давиденко Ольга", phone: "+380636660202", city: "Київ", warehouseType: "branch", warehouseNumber: "230", cost: 900 },
+    expect: { name: "Сонувонко Ургга", phone: "+380630000013", city: "Київ", warehouseType: "branch", warehouseNumber: "230", cost: 900 },
   },
   {
-    name: "msg74 — Черник (Блек хром MUST NOT leak as name)",
+    name: "msg74 — Рагник (Блек хром MUST NOT leak as name)",
     text: `Блек хром
 
-Черник Дзвенислава Назарівна
+Рагник Тррехуддава Гепорівна
 М.Львів
 Поштомат 35536
-0503869688
+0500000027
 
 Опл 2200`,
-    expect: { name: "Черник Дзвенислава Назарівна", phone: "+380503869688", city: "Львів", warehouseType: "postomat", warehouseNumber: "35536", cost: 2200 },
+    expect: { name: "Рагник Тррехуддава Гепорівна", phone: "+380500000027", city: "Львів", warehouseType: "postomat", warehouseNumber: "35536", cost: 2200 },
   },
   {
-    name: "msg78 — Романська (ALL on one line: name + phone + city + НП + extra)",
+    name: "msg78 — Совепвька (ALL on one line: name + phone + city + НП + extra)",
     text: `Чашка Старбакс
 
-Романська Марія Ігорівна 0951047738 м Львів НП 24 Зелена 186
+Совепвька Годія Ехузівна 0950000030 м Львів НП 24 Зелена 186
 
 Опл 2499`,
-    expect: { name: "Романська Марія Ігорівна", phone: "+380951047738", city: "Львів", warehouseType: "branch", warehouseNumber: "24", cost: 2499 },
+    expect: { name: "Совепвька Годія Ехузівна", phone: "+380950000030", city: "Львів", warehouseType: "branch", warehouseNumber: "24", cost: 2499 },
   },
   {
-    name: "msg80 — Садовий (м.Чернігів + Нова Пошта 24)",
+    name: "msg80 — Зебевий (м.Чернігів + Нова Пошта 24)",
     text: `Шелл
 
-Садовий Олег
+Зебевий Идег
 м.Чернігів
 Нова Пошта 24
-+380633774673
++380630000028
 
 НАЛОЖКА 2000`,
-    expect: { name: "Садовий Олег", phone: "+380633774673", city: "Чернігів", warehouseType: "branch", warehouseNumber: "24", cost: 2000 },
+    expect: { name: "Зебевий Идег", phone: "+380630000028", city: "Чернігів", warehouseType: "branch", warehouseNumber: "24", cost: 2000 },
   },
   {
-    name: "msg84 — Іволга (АДРЕСНАЯ ДОСТАВКА → courier with street)",
+    name: "msg84 — Имулга (АДРЕСНАЯ ДОСТАВКА → courier with street)",
     text: `Крем
 
 М. Київ вул. Саксаганского 53/80
-Іволга Світлана
-096 685 45 09
+Имулга Нзабнана
+096 000 00 31
 
 Опл 2200
 
 АДРЕСНАЯ ДОСТАВКА`,
-    expect: { name: "Іволга Світлана", phone: "+380966854509", city: "Київ", warehouseType: "courier", cost: 2200 },
+    expect: { name: "Имулга Нзабнана", phone: "+380960000031", city: "Київ", warehouseType: "courier", cost: 2200 },
   },
   {
-    name: "msg86 — Головкова (sanity check Поштомат 32960)",
+    name: "msg86 — Поремдова (sanity check Поштомат 32960)",
     text: `Роза кв
 
-Головкова Аліна Анатоліївна
+Поремдова Ехена Авухулиївна
 Київ
 Поштомат 32960
-0638883010
+0630000029
 
 Опл 2200`,
-    expect: { name: "Головкова Аліна Анатоліївна", phone: "+380638883010", city: "Київ", warehouseType: "postomat", warehouseNumber: "32960", cost: 2200 },
+    expect: { name: "Поремдова Ехена Авухулиївна", phone: "+380630000029", city: "Київ", warehouseType: "postomat", warehouseNumber: "32960", cost: 2200 },
   },
 ];
 

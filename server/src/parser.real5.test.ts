@@ -1,20 +1,22 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
- * REAL log v5 — Кляхіна case (Чубинське + 5-digit postomat 44600 inline with phone).
+ * REAL log v5 — Лторіна case (Чубинське + 5-digit postomat 44600 inline with phone).
  */
 import { parseOrder } from "./parser.js";
 
 const cases: Array<{ name: string; text: string; expect: Record<string, unknown> }> = [
   {
-    name: "REAL: Кляхіна (Чубинське 44600 inline with phone, 5-digit = postomat)",
+    name: "REAL: Лторіна (Чубинське 44600 inline with phone, 5-digit = postomat)",
     text: `Голубой 30 оз
 
-Кляхіна Анастасія
-+380 (63) 683 78 25 Чубинське 44600
+Лторіна Узоврасія
++380 (63) 000 00 32 Чубинське 44600
 
 Опл 2999`,
     expect: {
-      name: "Кляхіна Анастасія",
-      phone: "+380636837825",
+      name: "Лторіна Узоврасія",
+      phone: "+380630000032",
       city: "Чубинське",
       warehouseType: "postomat",
       warehouseNumber: "44600",
@@ -23,8 +25,8 @@ const cases: Array<{ name: string; text: string; expect: Record<string, unknown>
   },
   {
     name: "Regression: Київ 70 → branch (1-4 digit)",
-    text: `Шостакова крістіна
-0966434122
+    text: `Нитнилова дпабвіна
+0960000033
 Київ 70
 НАЛОЖКА 2000`,
     expect: { warehouseType: "branch", warehouseNumber: "70" },

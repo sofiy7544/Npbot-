@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Phone value object — unit tests.
  * Run: npx tsx src/domain/Phone.test.ts
@@ -13,11 +15,11 @@ const cases: Case[] = [
   { name: "380 no plus", input: "380501234567", expectValue: "+380501234567" },
   { name: "0380XX (with leading 0)", input: "+3800501234567", expectValue: "+380501234567" },
   { name: "spaced +380 050", input: "+380 050 123 45 67", expectValue: "+380501234567" },
-  { name: "spaced +380 (99)", input: "+380 (99) 259 13 25", expectValue: "+380992591325" },
+  { name: "spaced +380 (99)", input: "+380 (99) 000 00 08", expectValue: "+380990000008" },
   { name: "parens (067)", input: "(067) 123-45-67", expectValue: "+380671234567" },
   { name: "dashes", input: "067-123-45-67", expectValue: "+380671234567" },
   { name: "dots", input: "050.123.45.67", expectValue: "+380501234567" },
-  { name: "spaced 066", input: "066 663 4114", expectValue: "+380666634114" },
+  { name: "spaced 066", input: "066 000 0004", expectValue: "+380660000004" },
 
   // ── All UA operators ──────────────────────────────────────
   { name: "operator 39", input: "0391234567", expectValue: "+380391234567" },

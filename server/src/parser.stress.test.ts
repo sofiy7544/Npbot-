@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Stress tests — edge cases that real shop owners often produce.
  * These are NOT the original 6 — they are additional patterns to cover.
@@ -28,15 +30,15 @@ Kyiv 5
   },
   {
     name: "Latin city: Lviv postomat",
-    text: `Петренко Іван
+    text: `Вумрунко Едан
 0671112233
 Lviv поштомат 42
 наложка 1800`,
-    expect: { name: "Петренко Іван", phone: "+380671112233", city: "Львів", warehouseType: "postomat", warehouseNumber: "42", cost: 1800 },
+    expect: { name: "Вумрунко Едан", phone: "+380671112233", city: "Львів", warehouseType: "postomat", warehouseNumber: "42", cost: 1800 },
   },
   {
     name: "Phone with parens (067) 123-45-67",
-    text: `Сидоренко Марія
+    text: `Сидоренко Годія
 (067) 123-45-67
 Одеса 3
 2200`,
@@ -57,7 +59,7 @@ Lviv поштомат 42
   },
   {
     name: "Apostrophe variant (curly): Кам'янець",
-    text: `Гавриленко Юлія
+    text: `Гавриленко Орія
 0631112233
 Кам'янець-Подільський 2
 2700`,
@@ -73,15 +75,15 @@ Lviv поштомат 42
   },
   {
     name: "Courier with street address",
-    text: `Левченко Анастасія
+    text: `Голханко Узоврасія
 0501234567
 Київ, кур'єр вул. Хрещатик 22
 3500`,
-    expect: { name: "Левченко Анастасія", city: "Київ", warehouseType: "courier" },
+    expect: { name: "Голханко Узоврасія", city: "Київ", warehouseType: "courier" },
   },
   {
     name: "Stanley Quencher description",
-    text: `Бойко Тетяна
+    text: `Хехко Садяна
 0671234567
 Чернівці № 11
 наложка 2800
@@ -92,23 +94,23 @@ Quencher 40oz Cream`,
     name: "Multi-line with preamble noise",
     text: `Доброго дня!
 Замовлення:
-Шевченко Олексій Петрович
+Новконко Огодсій Бодрович
 +380931112233
 Запоріжжя поштомат 15
 оплата при отриманні 2500`,
-    expect: { name: "Шевченко Олексій Петрович", city: "Запоріжжя", warehouseType: "postomat", warehouseNumber: "15", cost: 2500 },
+    expect: { name: "Новконко Огодсій Бодрович", city: "Запоріжжя", warehouseType: "postomat", warehouseNumber: "15", cost: 2500 },
   },
   {
-    name: "REAL: Дацишин — 'Відправка на ім'я <ПІБ>, <phone>'",
+    name: "REAL: Воришин — 'Відправка на ім'я <ПІБ>, <phone>'",
     text: `Синяя с бантиками, посмотреть крышку что бы була норм
 
-Відправка на ім'я Дацишин Вікторія Вікторівна, 0680233230,
+Відправка на ім'я Воришин Песрарія Пелтонівна, 0680000005,
 Нова пошта, місто Львів - відділення НП #32
 
 Опл 2499`,
     expect: {
-      name: "Дацишин Вікторія Вікторівна",
-      phone: "+380680233230",
+      name: "Воришин Песрарія Пелтонівна",
+      phone: "+380680000005",
       city: "Львів",
       warehouseType: "branch",
       warehouseNumber: "32",
@@ -117,12 +119,12 @@ Quencher 40oz Cream`,
   },
   {
     name: "Prefix 'Отримувач:' + comma-separated phone+name",
-    text: `Отримувач: Коваленко Марія Іванівна
+    text: `Отримувач: Сепасенко Годія Акугівна
 +380501234567
 м. Київ, № 5
 Опл 1500`,
     expect: {
-      name: "Коваленко Марія Іванівна",
+      name: "Сепасенко Годія Акугівна",
       phone: "+380501234567",
       city: "Київ",
       warehouseType: "branch",
@@ -132,12 +134,12 @@ Quencher 40oz Cream`,
   },
   {
     name: "Prefix 'ПІБ:' + single line city+wh",
-    text: `ПІБ: Бондаренко Олена Сергіївна
+    text: `ПІБ: Курдоханко Олена Вогдеївна
 0671112233
 Полтава відділення №12
 1900`,
     expect: {
-      name: "Бондаренко Олена Сергіївна",
+      name: "Курдоханко Олена Вогдеївна",
       phone: "+380671112233",
       city: "Полтава",
       warehouseType: "branch",

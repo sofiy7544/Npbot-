@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Тіла POST /api/orders у тому вигляді, як їх будує сайт (зняті з коду, етап 7):
  *  - docs/app.js placeOrder() → docs/order-api.js buildBody(): оформлення в магазині, звичайне й «Передзвонити»;
@@ -13,7 +15,7 @@ export const checkoutCallback = () => ({
     createdAt: now,
     items: [{ id: "q40-rose", siteId: "quencher-40", colorKey: "rose", qty: 1, color: "Rose", name: "Stanley Quencher H2.0 FlowState", price: 1890, volume: "1.18 л" }],
     contact: { email: null, phone: "+380671112233" },
-    shipping: { method: "callback", firstName: "Марія", lastName: "", city: "", locker: "" },
+    shipping: { method: "callback", firstName: "Годія", lastName: "", city: "", locker: "" },
     payment: "cod",
     subtotal: 1890, discount: 0, shippingCost: 0, codFee: 0, total: 1890,
     lang: "uk",
@@ -31,8 +33,8 @@ export const checkoutOrder = () => ({
     id: `SSM-${Date.now().toString(36).toUpperCase()}-OR01`,
     createdAt: now,
     items: [{ id: "q40-rose", siteId: "quencher-40", colorKey: "rose", qty: 2, color: "Rose", name: "Stanley Quencher H2.0 FlowState", price: 1890 }],
-    contact: { email: null, phone: "+380671112244" },
-    shipping: { method: "np-branch", firstName: "Андрій", lastName: "Мельник", city: "Київ", locker: "Відділення №12: вул. Хрещатик, 1" },
+    contact: { email: null, phone: "+380670000059" },
+    shipping: { method: "np-branch", firstName: "Амбрій", lastName: "Вутхник", city: "Київ", locker: "Відділення №12: вул. Хрещатик, 1" },
     payment: "card",
     subtotal: 3780, discount: 0, shippingCost: 0, codFee: 0, total: 3780,
     lang: "uk",
@@ -50,7 +52,7 @@ export const landingCallback = () => ({
     createdAt: now,
     mode: "callback",
     items: [{ id: "stanley-quencher-30", siteId: "quencher-30", colorKey: "cream", color: "Cream", name: "Quencher 30oz", qty: 1, price: 1490 }],
-    contact: { phone: "+380501112255" },
+    contact: { phone: "+380500000057" },
     shipping: { method: "callback", firstName: "Олена", lastName: "—", city: "Уточнити під час дзвінка", locker: "" },
     payment: "cod",
     subtotal: 1490, shippingCost: 80, codFee: 20, total: 1590,
@@ -70,8 +72,8 @@ export const landingOrder = () => ({
     createdAt: now,
     mode: "order",
     items: [{ id: "q40-rose", siteId: "quencher-40", colorKey: "rose", color: "Rose", name: "Quencher 40oz", qty: 1, price: 1890 }],
-    contact: { phone: "+380501112266" },
-    shipping: { method: "np-branch", firstName: "Тарас", lastName: "Бойко", city: "Львів", locker: "Відділення №3" },
+    contact: { phone: "+380500000058" },
+    shipping: { method: "np-branch", firstName: "Хабас", lastName: "Хехко", city: "Львів", locker: "Відділення №3" },
     payment: "cod",
     subtotal: 1890, shippingCost: 80, codFee: 20, total: 1990,
     lang: "uk",

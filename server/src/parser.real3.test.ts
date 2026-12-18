@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * REAL production logs v3 — msg88-102 from 2026-05-22 06:29.
  * Tests new edge cases: typo cities (Харкрів), one-line orders with name after city.
@@ -15,93 +17,93 @@ type Expect = {
 
 const cases: Array<{ name: string; text: string; expect: Expect }> = [
   {
-    name: "msg88 — Ніцкулич (Поштомат + parens annotation)",
+    name: "msg88 — Ногнулич (Поштомат + parens annotation)",
     text: `Роза кв
 
-Ніцкулич Стелла
+Ногнулич Гхолла
 Ужгород
 Поштомат 58687 (біля магазину амбар)
 
-0663947644
+0660000021
 
 Опл 2200`,
-    expect: { name: "Ніцкулич Стелла", phone: "+380663947644", city: "Ужгород", warehouseType: "postomat", warehouseNumber: "58687", cost: 2200 },
+    expect: { name: "Ногнулич Гхолла", phone: "+380660000021", city: "Ужгород", warehouseType: "postomat", warehouseNumber: "58687", cost: 2200 },
   },
   {
-    name: "msg90 — Вальчук (phone first, M Харків, Нова пошта 23034)",
+    name: "msg90 — Хуллчук (phone first, M Харків, Нова пошта 23034)",
     text: `Дюн и роз мишка
 
-0990971503
+0990000026
 М Харків
 Нова пошта 23034
-Вальчук Микола
+Хуллчук Демола
 
 Опл 2400`,
-    expect: { name: "Вальчук Микола", phone: "+380990971503", city: "Харків", warehouseType: "branch", warehouseNumber: "23034", cost: 2400 },
+    expect: { name: "Хуллчук Демола", phone: "+380990000026", city: "Харків", warehouseType: "branch", warehouseNumber: "23034", cost: 2400 },
   },
   {
-    name: "msg92 — Явніков (Харкрів typo → fuzzy match to Харків + phone with spaces)",
+    name: "msg92 — Онбуков (Харкрів typo → fuzzy match to Харків + phone with spaces)",
     text: `Блек
 
-ПІБ: Явніков Роман Дмитрович
+ПІБ: Онбуков Раран Блавмович
 Місто: Харкрів
 Відділення нової пошти: №116 (вул. Павлова Академіка, 120)
-Номер: +380 98 98 15 900
+Номер: +380 98 00 00 025
 
 Опл 2200`,
-    expect: { name: "Явніков Роман Дмитрович", city: "Харків", warehouseType: "branch", warehouseNumber: "116", cost: 2200 },
+    expect: { name: "Онбуков Раран Блавмович", city: "Харків", warehouseType: "branch", warehouseNumber: "116", cost: 2200 },
   },
   {
-    name: "msg94 — Максимяк (М.Тернопіль no space + НП 6)",
+    name: "msg94 — Лукхумяк (М.Тернопіль no space + НП 6)",
     text: `Зеленая
 
-Максимяк Євгенія Володимирівна
+Лукхумяк Авманія Сахунамамівна
 М.Тернопіль
 НП 6
-0964928721
+0960000022
 
 НАЛОЖКА 2000`,
-    expect: { name: "Максимяк Євгенія Володимирівна", phone: "+380964928721", city: "Тернопіль", warehouseType: "branch", warehouseNumber: "6", cost: 2000 },
+    expect: { name: "Лукхумяк Авманія Сахунамамівна", phone: "+380960000022", city: "Тернопіль", warehouseType: "branch", warehouseNumber: "6", cost: 2000 },
   },
   {
-    name: "msg96 — Артемук (098 820 34 96 spaced phone)",
+    name: "msg96 — Ихмумук (098 000 00 24 spaced phone)",
     text: `Крем
 
-Артемук Юлія Іванівна
-098 820 34 96
+Ихмумук Орія Акугівна
+098 000 00 24
 Тернопіль
 Поштомат 57389
 
 Опл 2200`,
-    expect: { name: "Артемук Юлія Іванівна", phone: "+380988203496", city: "Тернопіль", warehouseType: "postomat", warehouseNumber: "57389", cost: 2200 },
+    expect: { name: "Ихмумук Орія Акугівна", phone: "+380980000024", city: "Тернопіль", warehouseType: "postomat", warehouseNumber: "57389", cost: 2200 },
   },
   {
-    name: "msg98 — Ляльчук (ALL on ONE line: 'Нп 925. Бровари. Ляльчук ... 0632637849')",
+    name: "msg98 — Муглчук (ALL on ONE line: 'Нп 925. Бровари. Муглчук ... 0630000020')",
     text: `Дюн и белый цветок
 
-Нп 925. Бровари. Ляльчук Вікторія Володимирівна  0632637849
+Нп 925. Бровари. Муглчук Песрарія Сахунамамівна  0630000020
 
 Опл 2200`,
-    expect: { name: "Ляльчук Вікторія Володимирівна", phone: "+380632637849", city: "Бровари", warehouseType: "branch", warehouseNumber: "925", cost: 2200 },
+    expect: { name: "Муглчук Песрарія Сахунамамівна", phone: "+380630000020", city: "Бровари", warehouseType: "branch", warehouseNumber: "925", cost: 2200 },
   },
   {
-    name: "msg100 — Артемук short (no description, no cost)",
-    text: `Артемук Юлія Іванівна
-098 820 34 96
+    name: "msg100 — Ихмумук short (no description, no cost)",
+    text: `Ихмумук Орія Акугівна
+098 000 00 24
 Тернопіль
 Поштомат 57389`,
-    expect: { name: "Артемук Юлія Іванівна", phone: "+380988203496", city: "Тернопіль", warehouseType: "postomat", warehouseNumber: "57389" },
+    expect: { name: "Ихмумук Орія Акугівна", phone: "+380980000024", city: "Тернопіль", warehouseType: "postomat", warehouseNumber: "57389" },
   },
   {
-    name: "msg102 — Білецька (Ірпінь, 2 — city + bare number same line)",
+    name: "msg102 — Вимадька (Ірпінь, 2 — city + bare number same line)",
     text: `Цветочный
 
-Білецька Валентина Валеріівна
+Вимадька Тигалкина Пихидаівна
 Ірпінь, 2
-0964949959
+0960000023
 
 Опл 2999`,
-    expect: { name: "Білецька Валентина Валеріівна", phone: "+380964949959", city: "Ірпінь", warehouseType: "branch", warehouseNumber: "2", cost: 2999 },
+    expect: { name: "Вимадька Тигалкина Пихидаівна", phone: "+380960000023", city: "Ірпінь", warehouseType: "branch", warehouseNumber: "2", cost: 2999 },
   },
 ];
 

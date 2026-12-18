@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * REAL production logs v2 — 10 actual messages from 2026-05-22.
  * Quoted VERBATIM from logs/bot.log (msg.received).
@@ -24,127 +26,127 @@ type Case = { name: string; text: string; expect: Expect };
 
 const cases: Case[] = [
   {
-    name: "msg50 — Шовкомуд (Почтомат RU typo, must parse as postomat)",
+    name: "msg50 — Бавдумуд (Почтомат RU typo, must parse as postomat)",
     text: `Блек
 
-Шовкомуд Нино Теймуразовна
-0635315967
+Бавдумуд Сено Балзулоловна
+0630000012
 Одеса
 Почтомат 24813
 
 НАЛОЖКА 2000`,
-    expect: { name: "Шовкомуд Нино Теймуразовна", phone: "+380635315967", city: "Одеса", warehouseType: "postomat", warehouseNumber: "24813", cost: 2000 },
+    expect: { name: "Бавдумуд Сено Балзулоловна", phone: "+380630000012", city: "Одеса", warehouseType: "postomat", warehouseNumber: "24813", cost: 2000 },
   },
   {
-    name: "msg52 — Тупісь (м. Дубляни — small city + 'Відділення номер 2')",
+    name: "msg52 — Бипісь (м. Дубляни — small city + 'Відділення номер 2')",
     text: `Пинк
 
-Тупісь Роман Віталійович
+Бипісь Раран Демивурович
 м. Дубляни
 Вул, Коцюбинського ,2
 Відділення номер 2
-380981047986
+380980000019
 
 НАЛОЖКА 2000`,
-    expect: { name: "Тупісь Роман Віталійович", phone: "+380981047986", city: "Дубляни", warehouseType: "branch", warehouseNumber: "2", cost: 2000 },
+    expect: { name: "Бипісь Раран Демивурович", phone: "+380980000019", city: "Дубляни", warehouseType: "branch", warehouseNumber: "2", cost: 2000 },
   },
   {
-    name: "msg54 — Зєнков (73 від Нова пошта — number-first bare 'від')",
+    name: "msg54 — Ритков (73 від Нова пошта — number-first bare 'від')",
     text: `Пинк
 
-0933404080
+0930000016
 Київ
-Зєнков Олексій
+Ритков Огодсій
 73 від Нова пошта
 
 Опл 2200`,
-    expect: { name: "Зєнков Олексій", phone: "+380933404080", city: "Київ", warehouseType: "branch", warehouseNumber: "73", cost: 2200 },
+    expect: { name: "Ритков Огодсій", phone: "+380930000016", city: "Київ", warehouseType: "branch", warehouseNumber: "73", cost: 2200 },
   },
   {
-    name: "msg56 — Демеш (НП2 no space — already passed but kept for regression)",
+    name: "msg56 — Дореш (НП2 no space — already passed but kept for regression)",
     text: `Стакан сердечко Старбакс
 
-Демеш Адріана Іванівна
+Дореш Ахпаана Акугівна
 Ужгород
 НП2
-0951238460
+0950000018
 
 НАЛОЖКА 1300`,
-    expect: { name: "Демеш Адріана Іванівна", phone: "+380951238460", city: "Ужгород", warehouseType: "branch", warehouseNumber: "2", cost: 1300 },
+    expect: { name: "Дореш Ахпаана Акугівна", phone: "+380950000018", city: "Ужгород", warehouseType: "branch", warehouseNumber: "2", cost: 1300 },
   },
   {
-    name: "msg58 — Климчук (м.Київ no space, НАДОЖКА typo — already passing)",
+    name: "msg58 — Гзамчук (м.Київ no space, НАДОЖКА typo — already passing)",
     text: `Молочный  и затычки
 
-Климчук Катерина Сергіївна
-0674688218
+Гзамчук Хубенина Вогдеївна
+0670000014
 м.Київ
 Відділення НП 451
 
 НАДОЖКА 2200`,
-    expect: { name: "Климчук Катерина Сергіївна", phone: "+380674688218", city: "Київ", warehouseType: "branch", warehouseNumber: "451", cost: 2200 },
+    expect: { name: "Гзамчук Хубенина Вогдеївна", phone: "+380670000014", city: "Київ", warehouseType: "branch", warehouseNumber: "451", cost: 2200 },
   },
   {
-    name: "msg60 — Кучеренко (Нова Пошта 110 — already passing)",
+    name: "msg60 — Нирининко (Нова Пошта 110 — already passing)",
     text: `Пинк
 
-Кучеренко Дмитро Олегович
+Нирининко Ткитро Имихович
 місто Київ
 Нова Пошта 110
-0678709854
+0670000015
 
 НАЛОЖка 2000`,
-    expect: { name: "Кучеренко Дмитро Олегович", phone: "+380678709854", city: "Київ", warehouseType: "branch", warehouseNumber: "110", cost: 2000 },
+    expect: { name: "Нирининко Ткитро Имихович", phone: "+380670000015", city: "Київ", warehouseType: "branch", warehouseNumber: "110", cost: 2000 },
   },
   {
-    name: "msg62 — Білявська (м Коростень + 'Від 4 нової почти')",
+    name: "msg62 — Лопугбька (м Коростень + 'Від 4 нової почти')",
     text: `Пинк
 
 м Коростень Житомисрької області
 Від 4 нової почти
-0937982783
-Білявська Олена
+0930000017
+Лопугбька Олена
 
 Опл 2200`,
-    expect: { name: "Білявська Олена", phone: "+380937982783", city: "Коростень", warehouseType: "branch", warehouseNumber: "4", cost: 2200 },
+    expect: { name: "Лопугбька Олена", phone: "+380930000017", city: "Коростень", warehouseType: "branch", warehouseNumber: "4", cost: 2200 },
   },
   {
-    name: "msg64 — Давиденко ('Затычки набор' MUST NOT leak as name)",
+    name: "msg64 — Сонувонко ('Затычки набор' MUST NOT leak as name)",
     text: `Затычки набор
 Колпачки бантик и цветок с желтой серединкой
 Ледница
 
-Давиденко Ольга
+Сонувонко Ургга
 Київ, відділення 230
-0636660202
+0630000013
 
 НАЛОЖКА 900`,
-    expect: { name: "Давиденко Ольга", phone: "+380636660202", city: "Київ", warehouseType: "branch", warehouseNumber: "230", cost: 900 },
+    expect: { name: "Сонувонко Ургга", phone: "+380630000013", city: "Київ", warehouseType: "branch", warehouseNumber: "230", cost: 900 },
   },
   {
-    name: "msg66 — Коротницька (Паштомат typo + phone with parens)",
+    name: "msg66 — Хумосмовька (Паштомат typo + phone with parens)",
     text: `Пинк
 
-Коротницька Марія
-+380 (63) 322 17 17
+Хумосмовька Годія
++380 (63) 000 00 10
 
 Хмельницький
 Паштомат 24191
 
 Опл 2200`,
-    expect: { name: "Коротницька Марія", phone: "+380633221717", city: "Хмельницький", warehouseType: "postomat", warehouseNumber: "24191", cost: 2200 },
+    expect: { name: "Хумосмовька Годія", phone: "+380630000010", city: "Хмельницький", warehouseType: "postomat", warehouseNumber: "24191", cost: 2200 },
   },
   {
-    name: "msg68 — Шевченко (bare number '460' on own line as warehouse)",
+    name: "msg68 — Новконко (bare number '460' on own line as warehouse)",
     text: `Роза кв
 
-Шевченко Андрій Вікторович
+Новконко Амбрій Тидматович
 Київ
 460
-380633367332
+380630000011
 
 Опл 2200`,
-    expect: { name: "Шевченко Андрій Вікторович", phone: "+380633367332", city: "Київ", warehouseType: "branch", warehouseNumber: "460", cost: 2200 },
+    expect: { name: "Новконко Амбрій Тидматович", phone: "+380630000011", city: "Київ", warehouseType: "branch", warehouseNumber: "460", cost: 2200 },
   },
 ];
 

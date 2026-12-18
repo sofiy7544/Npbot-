@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Етап 10 — ІІ-продавець голосом магазину, умови як в Instagram, клієнти, лист очікування, нагадування, медіатека.
  *
@@ -214,8 +216,8 @@ async function main() {
   assert(s2.segments.includes("для себе") && s2.segments.includes("опт") && s2.segments.includes("повторний"), "сегменти: для себе, опт (10+ шт), повторний", s2);
   const s3 = computeSegments({ tags: [], texts: ["Я подумаю"], qtys: [], orders: 0, colors: [] });
   assert(s3.lossReason === "think" && computeSegments({ tags: [], texts: ["Я подумаю"], qtys: [1], orders: 1, colors: [] }).lossReason === null, "причина втрати — лише для тих, хто не купив");
-  const ar = audienceRow({ phone: "+380501234567", fullName: "Коваленко Олена Петрівна", cityName: "м. Київ" });
-  assert(!!ar && ar.phone === "380501234567" && ar.fn === "олена" && ar.ln === "коваленко" && ar.ct === "київ" && ar.country === "UA", "аудиторія Meta: 380…, ім'я/прізвище з ПІБ, місто, UA", ar);
+  const ar = audienceRow({ phone: "+380501234567", fullName: "Сепасенко Олена Петрівна", cityName: "м. Київ" });
+  assert(!!ar && ar.phone === "380501234567" && ar.fn === "олена" && ar.ln === "сепасенко" && ar.ct === "київ" && ar.country === "UA", "аудиторія Meta: 380…, ім'я/прізвище з ПІБ, місто, UA", ar);
   assert(audienceRow({ phone: "12345", fullName: "X", cityName: null }) === null, "невалідний телефон не вивантажується");
   let bigStatus = 0;
   try {
@@ -287,7 +289,7 @@ async function main() {
   {
     const th = thread();
     const orderInput = {
-      first_name: "Олена", last_name: "Коваленко", phone: PH(1), city_name: "Київ", city_ref: "CITY-KYIV", delivery_type: "NP_BRANCH",
+      first_name: "Олена", last_name: "Сепасенко", phone: PH(1), city_name: "Київ", city_ref: "CITY-KYIV", delivery_type: "NP_BRANCH",
       warehouse_number: "5", warehouse_ref: "WH-5", warehouse_text: "Відділення №5: вул. Федорова, 32", courier_address: null, payment_type: "COD",
       items: [{ sku: "S10-Q40-ROSE", qty: 2 }], comment: null,
     };
@@ -313,7 +315,7 @@ async function main() {
     assert(sentTo(th).at(-1) === "Доброго дня, ціна 2200 гривень 🤍 Бажаєте замовити?", "golden: ціна з каталогу + «Бажаєте замовити?»");
     await say(h, th, "Так, хочу дві");
     assert(sentTo(th).at(-1) === ORDER_FORM && (await conv(th)).funnelStage === "form", "golden: форма замовлення дослівно; воронка «form»");
-    await say(h, th, "Коваленко Олена, Київ, відділення 5, 0507770001");
+    await say(h, th, "Сепасенко Олена, Київ, відділення 5, 0507770001");
     assert(/До сплати 4400 гривень/.test(quoted) && sentTo(th).at(-1) === totalMessage(4400) && (await conv(th)).funnelStage === "total", "golden: «До сплати 4400 гривень» + умови дослівно; воронка «total»", sentTo(th).at(-1));
     requisites = "";
     await say(h, th, "Накладений платіж");
@@ -340,7 +342,7 @@ async function main() {
       () => msg([text("Дякуємо! Після оплати надішліть, будь ласка, чек 🫶🏼")], "end_turn"),
     ]);
     const h2 = handler(s2.llm);
-    await say(h2, th2, "Коваленко Олена, Київ, 5, 0507770002, накладений платіж, рожевий 2 шт");
+    await say(h2, th2, "Сепасенко Олена, Київ, 5, 0507770002, накладений платіж, рожевий 2 шт");
     const sys2 = s2.calls.map(systemText).join("\n");
     assert(!sys2.includes("UA00") && !sys2.includes("ФОП Тестовий") && JSON.stringify(s2.calls).split("UA00").length <= 2, "реквізитів немає в промпті ІІ (лише сервер надсилає їх клієнту)");
     const reqMsg = sentTo(th2).find((t) => t.includes(FAKE_REQ));
@@ -487,7 +489,7 @@ async function main() {
     await c.catalog.load();
     const item = { id: "s10-q40-rose", qty: 2, color: "Rose", name: "Quencher", price: 1 };
     const withItems = <T extends { order: Record<string, unknown> }>(b: T, phone: string, extra: Record<string, unknown> = {}) => ({ ...b, order: { ...b.order, items: [item], contact: { phone }, ...extra } });
-    const free = withItems(site.landingOrder() as never, PH(10), { shipping: { method: "np-branch", firstName: "Тарас", lastName: "Бойко", city: "Якесь село Одеської обл.", locker: "біля школи, відділення 1" } });
+    const free = withItems(site.landingOrder() as never, PH(10), { shipping: { method: "np-branch", firstName: "Хабас", lastName: "Хехко", city: "Якесь село Одеської обл.", locker: "біля школи, відділення 1" } });
     const r1 = await call("POST", "/api/orders", null, free);
     const o1 = r1.json?.number ? await prisma.order.findFirst({ where: { number: r1.json.number } }) : null;
     assert(r1.status === 201 && !!o1 && o1.cityName === "Якесь село Одеської обл." && !o1.cityRef && o1.paymentType === "COD", "замовлення з довільним текстом міста й відділення (без довідника НП) — приймається", r1.json);
@@ -575,23 +577,23 @@ async function main() {
   // 9.4 Клієнти: імпорт, сегменти, аналітика, аудиторія
   {
     const rows = [
-      { name: "Коваленко Олена", phones: ["0507770101"], igLogin: "s10_olena", city: "Київ", orderCount: 2, tags: ["подарунок"], firstContact: "2025-08-01", lastContact: "2026-05-01" },
+      { name: "Сепасенко Олена", phones: ["0507770101"], igLogin: "s10_olena", city: "Київ", orderCount: 2, tags: ["подарунок"], firstContact: "2025-08-01", lastContact: "2026-05-01" },
       { name: "Олена К.", phone: "+380507770101", igName: "Олена", orderCount: 1, tags: ["рожевий"], firstContact: "2025-07-15" },
-      { name: "Мельник Андрій", phone: "0507770102", city: "Львів", orderCount: 0 },
-      { name: "Без контакту" },
-      { name: "Бондар Ірина", phone: "0507770103", city: "Одеса", orderCount: 1 },
+      { name: "Вутхник Амбрій", phone: "0507770102", city: "Львів", orderCount: 0 },
+      { name: "Без буркакту" },
+      { name: "Декдар Упона", phone: "0507770103", city: "Одеса", orderCount: 1 },
       { name: "Bad", phone: 12345 },
     ];
     assert((await call("POST", "/api/crm/clients/import", M, rows)).status === 403, "імпорт — лише власник");
     const i1 = await call("POST", "/api/crm/clients/import", OWNER, rows);
-    assert(i1.status === 200 && i1.json.created === 3 && i1.json.invalid === 1 && i1.json.mergedRows === 1 && i1.json.skippedNoContact === 1, "імпорт: 3 нових, 1 невалідний, 2 рядки одного клієнта злито, без контакту — пропущено", i1.json);
+    assert(i1.status === 200 && i1.json.created === 3 && i1.json.invalid === 1 && i1.json.mergedRows === 1 && i1.json.skippedNoContact === 1, "імпорт: 3 нових, 1 невалідний, 2 рядки одного клієнта злито, без буркакту — пропущено", i1.json);
     const i2 = await call("POST", "/api/crm/clients/import", OWNER, { items: rows });
     assert(i2.status === 200 && i2.json.created === 0 && i2.json.updated === 0, "повторний імпорт — ідемпотентний (за телефоном)", i2.json);
     const k = await prisma.customer.findFirstOrThrow({ where: { phone: "+380507770101" } });
     assert(k.igLogin === "s10_olena" && k.archiveOrders === 2 && k.tags.includes("рожевий") && k.segments.includes("подарунок") && k.segments.includes("повторний") && k.source === "Instagram-архів 2025-2026", "профіль: Instagram, архівні замовлення, теги, сегменти, джерело", k);
     assert(k.firstContactAt?.toISOString().startsWith("2025-07-15") === true, "перший контакт — найраніший");
     const audit = await prisma.auditLog.findFirst({ where: { action: "clients.import" }, orderBy: { id: "desc" } });
-    assert(!!audit && !JSON.stringify(audit.after).includes("Коваленко") && !JSON.stringify(audit.after).includes("0507770101"), "журнал імпорту — лише кількості, без персональних даних");
+    assert(!!audit && !JSON.stringify(audit.after).includes("Сепасенко") && !JSON.stringify(audit.after).includes("0507770101"), "журнал імпорту — лише кількості, без персональних даних");
     const l = await call("GET", "/api/crm/clients?segment=%D0%BF%D0%BE%D0%B4%D0%B0%D1%80%D1%83%D0%BD%D0%BE%D0%BA&q=s10_olena", M);
     assert(l.status === 200 && l.json.items?.length === 1, "фільтр за сегментом і пошук", l.json);
     const an = await call("GET", "/api/crm/clients/analytics", OWNER);
@@ -602,7 +604,7 @@ async function main() {
     assert((await call("POST", "/api/crm/clients/audience", M, { confirm: true })).status === 403, "аудиторія Meta — лише власник");
     assert((await call("POST", "/api/crm/clients/audience", OWNER, {})).status === 400, "аудиторія — лише з підтвердженням");
     const au = await call("POST", "/api/crm/clients/audience", OWNER, { confirm: true });
-    assert(au.status === 200 && au.body.startsWith("phone,fn,ln,ct,country\n") && /380507770101,олена,коваленко,київ,UA/.test(au.body), "CSV: phone, fn, ln, ct, country (покупці)", au.body.slice(0, 200));
+    assert(au.status === 200 && au.body.startsWith("phone,fn,ln,ct,country\n") && /380507770101,олена,сепасенко,київ,UA/.test(au.body), "CSV: phone, fn, ln, ct, country (покупці)", au.body.slice(0, 200));
     assert(!au.body.includes("380507770103") && !au.body.includes("380507770102"), "без «не писати» і без тих, хто не купував (за замовчуванням)");
     const all = await call("POST", "/api/crm/clients/audience", OWNER, { confirm: true, all: true });
     assert(all.body.includes("380507770102") && !all.body.includes("380507770103"), "«усі» — з тими, хто не купував, але без «не писати»");

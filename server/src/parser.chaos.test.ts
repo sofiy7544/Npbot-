@@ -1,3 +1,5 @@
+// Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
+// 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
  * Chaos tests — parser must NOT crash, hang, leak data, or produce garbage
  * on malicious or malformed input.
@@ -69,7 +71,7 @@ function assert(name: string, cond: boolean, detail?: string) {
 // ── XSS-like ─────────────────────────────────────────────
 {
   const xss = `<script>alert(1)</script>
-Петренко І.
+Вумрунко І.
 0501234567
 Київ 5`;
   const d = parseOrder(xss);
