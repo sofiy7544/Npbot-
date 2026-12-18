@@ -725,6 +725,45 @@ async function main() {
       process.env.NP_MOCK_MODE = prevMock;
       process.env.NP_API_KEY = prevKey;
     }
+    // 18.12.2026: живий сервер — НП відповідала «To many requests» на 8 паралельних сторінок Києва.
+    {
+      const store2 = new Map<string, unknown>();
+      const cache2: NpCacheRepository = { get: async (k) => store2.get(k) ?? null, set: async (k, _m, _a, v) => void store2.set(k, v), delete: async (k) => void store2.delete(k), sweepExpired: async () => 0 };
+      const cfg2 = { ...c.config, NODE_ENV: "production", NP_API_KEY: "", NP_API_MAX_RETRIES: 2 } as typeof c.config;
+      const prevMock2 = process.env.NP_MOCK_MODE;
+      process.env.NP_MOCK_MODE = "";
+      const realFetch2 = globalThis.fetch;
+      let inFlight = 0, maxInFlight = 0, throttledOnce = false, calls = 0;
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+      globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+        const b = JSON.parse(String(init?.body ?? "{}"));
+        calls++;
+        inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await new Promise((r) => setTimeout(r, 5));
+          if (inFlight > 1) return json({ success: false, data: [], errors: ["To many requests"], warnings: [] });
+          const page = Number(b.methodProperties.Page);
+          if (page === 2 && !throttledOnce) { throttledOnce = true; return json({ success: false, data: [], errors: ["To many requests"], warnings: [] }); }
+          const total = 2500, size = Number(b.methodProperties.Limit);
+          const n = Math.max(0, Math.min(size, total - (page - 1) * size));
+          const data = Array.from({ length: n }, (_, i) => {
+            const num = (page - 1) * size + i + 1;
+            return { Ref: `w${num}`, Number: String(num), Description: `Відділення №${num}`, ShortAddress: "вул. Тестова", CityRef: "big", TypeOfWarehouse: "t" };
+          });
+          return json({ success: true, data, errors: [], warnings: [], info: { totalCount: total } });
+        } finally { inFlight--; }
+      }) as typeof fetch;
+      try {
+        const np2 = new NovaPoshtaHttpClient(cfg2, cache2, { log: async () => undefined } as unknown as FailedRequestRepository);
+        const r = await np2.listWarehouses({ cityRef: "big", kind: "branch", query: "2500", limit: 5 });
+        assert(r.ok && r.value.some((w) => w.number === "2500"), "НП: велике місто (3 сторінки) — останнє відділення знайдено", r);
+        assert(maxInFlight === 1, "НП: сторінки довідника — по черзі, не паралельно", { maxInFlight });
+        assert(throttledOnce && calls === 4, "НП: «To many requests» — пауза й повтор, а не помилка", { calls });
+      } finally {
+        globalThis.fetch = realFetch2;
+        process.env.NP_MOCK_MODE = prevMock2;
+      }
+    }
     const devCities = await c.np.searchCities("Київ", 5);
     assert(devCities.ok, "поза продакшеном (тести) — тестовий режим НП як і раніше");
   }

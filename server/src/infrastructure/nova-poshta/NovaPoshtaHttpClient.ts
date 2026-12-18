@@ -42,6 +42,11 @@ const BRANCH_TYPE_REF = "841339c7-591a-42e2-8233-7a0a00f0ed6f";
 const DIR_FRESH_MS = 12 * 3600_000;
 const DIR_KEEP_S = 7 * 86_400;
 const DIR_MEMORY_MAX = 300;
+
+/** НП обмежує частоту запитів і відповідає success:false «To many requests» — це варто повторити. */
+export function isThrottled(json: { errors?: string[]; warnings?: string[] }): boolean {
+  return [...(json.errors ?? []), ...(json.warnings ?? [])].some((m) => /many requests/i.test(m));
+}
 type NpRawWarehouse = { Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string };
 type NpRawCity = { Ref: string; Description: string; DescriptionRu: string; Area: string; AreaDescription: string; SettlementTypeDescription?: string };
 
@@ -250,19 +255,18 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     });
   }
 
-  /** Address.<method> з усіма сторінками: перша — щоб дізнатися totalCount, решта паралельно (до 20 сторінок). */
+  /**
+   * Address.<method> з усіма сторінками (до 20): перша — щоб дізнатися totalCount, решта ПО ЧЕРЗІ.
+   * Паралельно не можна: НП відповідає «To many requests» (Київ — 8 сторінок одразу не віддає).
+   */
   private async allPages<T>(method: string, props: Record<string, unknown>, pageSize: number): Promise<Result<T[]>> {
     const first = await this.call<T>("Address", method, { ...props, Limit: String(pageSize), Page: "1" }, this.lookupKey());
     if (!first.ok) return err(first.error);
     const total = Number((first.value.info as { totalCount?: unknown } | undefined)?.totalCount ?? 0);
     const pages = Math.min(20, Math.max(1, Math.ceil(total / pageSize)));
-    const rest = await Promise.all(
-      Array.from({ length: pages - 1 }, (_, i) =>
-        this.call<T>("Address", method, { ...props, Limit: String(pageSize), Page: String(i + 2) }, this.lookupKey()),
-      ),
-    );
     const out = [...first.value.data];
-    for (const r of rest) {
+    for (let page = 2; page <= pages; page++) {
+      const r = await this.call<T>("Address", method, { ...props, Limit: String(pageSize), Page: String(page) }, this.lookupKey());
       if (!r.ok) return err(r.error); // неповний довідник не зберігаємо — спробуємо наступного разу
       out.push(...r.value.data);
     }
@@ -482,8 +486,12 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
             json.errors.join("; ") || json.warnings.join("; ") || "Unknown NP error",
             { modelName, method, errors: json.errors, warnings: json.warnings },
           );
-          // NP business errors usually shouldn't retry
-          break;
+          // NP business errors usually shouldn't retry — except throttling («To many requests»)
+          if (!isThrottled(json) || attempt === maxAttempts) break;
+          const wait = 1_000 * attempt + Math.random() * 500;
+          log.warn({ attempt, wait, method }, "np.throttled");
+          await new Promise((r) => setTimeout(r, wait));
+          continue;
         }
         return ok(json);
       } catch (e) {
