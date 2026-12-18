@@ -30,7 +30,7 @@ export type Button = { text: string; data: string };
 
 export type TtnApprovalDeps = {
   prisma: PrismaClient;
-  createTtn: { execute(orderId: bigint, actor: string): Promise<Result<{ ttn: string }>> };
+  createTtn: { execute(orderId: bigint, actor: string, opts?: { fromPosta?: boolean }): Promise<Result<{ ttn: string }>> };
   /** Chat id групи Posta, якщо вона ACTIVE; інакше null. */
   postaChat: () => Promise<number | null>;
   enabled: () => Promise<boolean>;
@@ -158,7 +158,7 @@ export class TtnApprovalService {
       return "Скасовано — ТТН не створено";
     }
 
-    const r = await this.d.createTtn.execute(orderId, by);
+    const r = await this.d.createTtn.execute(orderId, by, { fromPosta: true });
     if (!r.ok) {
       // Можна спробувати ще раз після виправлення замовлення.
       await this.d.prisma.setting.delete({ where: { key } }).catch(() => {});

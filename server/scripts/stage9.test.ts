@@ -422,7 +422,9 @@ async function main() {
   const reachable: number[] = [];
   const nCmd = await syncBotCommands(tgApi, ADMINS, { onUnreachable: (id) => unreachable.push(id), onReachable: (id) => reachable.push(id) });
   const cmdCalls = tgCalls.filter((x) => x.method === "setMyCommands");
-  assert(nCmd === cmdCalls.length - 1 && unreachable.join() === "6194446543" && reachable.join() === "6967457696", "setMyCommands: «chat not found» в одного адміна — тихо, решта налаштована", { nCmd, n: cmdCalls.length, unreachable, reachable });
+  const menuCalls = tgCalls.filter((x) => x.method === "setChatMenuButton");
+  // + 18.12.2026: кнопка меню «команди» в особистому чаті кожного адміна (недосяжний — теж без помилки).
+  assert(nCmd === cmdCalls.length - 1 + menuCalls.length - 1 && menuCalls.length === 2 && unreachable.join() === "6194446543" && reachable.join() === "6967457696", "setMyCommands: «chat not found» в одного адміна — тихо, решта налаштована", { nCmd, n: cmdCalls.length, unreachable, reachable });
 
   // ── Інвентаризація ──
   console.log("\n— Інвентаризація: щомісяця в особисті");

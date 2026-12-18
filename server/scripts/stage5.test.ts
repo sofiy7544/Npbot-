@@ -521,7 +521,7 @@ async function main() {
   const groups = cmdCalls.find((x) => x.opts.scope.type === "all_group_chats");
   assert(!!groups && names(groups) === ADMIN_COMMANDS.map((c) => c.command).sort().join(), "у групах — службові команди");
   const admins = cmdCalls.filter((x) => x.opts.scope.type === "chat");
-  assert(admins.length === 2 && admins.every((x) => names(x).includes("stats") && names(x).includes("catalog")) && admins.map((x) => x.opts.scope.chat_id).join() === "111111111,222222222", "кожному адміну (ADMIN_TG_IDS) — клієнтські + службові");
+  assert(admins.length === 2 && admins.every((x) => names(x).includes("stats") && !names(x).includes("catalog") && !names(x).includes("start")) && admins.map((x) => x.opts.scope.chat_id).join() === "111111111,222222222", "кожному адміну (ADMIN_TG_IDS) — службові, без команд покупця (18.12.2026)");
   assert(botLang("ru") === "ru" && botLang("en-US") === "en" && botLang("de") === "uk" && botLang(undefined) === "uk", "мова за language_code, типова — українська");
 
   await app.close();

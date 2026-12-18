@@ -48,6 +48,8 @@ export const ADMIN_COMMANDS: Cmd[] = [
   { command: "stats", description: "Замовлення за сьогодні" },
   { command: "register", description: "Підключити групу до сповіщень" },
 ];
+/** Адмінам: лише довідка (без команд покупця). */
+export const ADMIN_HELP: Cmd[] = [{ command: "help", description: "Команди адміна" }];
 /** Етап 8: лише в особистому чаті адміна (не в групах). */
 export const ADMIN_DM_COMMANDS: Cmd[] = [
   { command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" },
@@ -94,7 +96,8 @@ export async function syncBotCommands(api: CommandsApi, adminIds: readonly numbe
   for (const lang of ["uk", "ru", "en"] as const) await call(CUSTOMER_COMMANDS[lang], { scope: { type: "default" }, language_code: lang });
   await call(ADMIN_COMMANDS, { scope: { type: "all_group_chats" } });
   for (const id of adminIds) {
-    if (await call([...CUSTOMER_COMMANDS.uk, ...ADMIN_COMMANDS, ...ADMIN_DM_COMMANDS], { scope: { type: "chat", chat_id: id } })) {
+    // 18.12.2026 (власник): адмінам магазин у боті не потрібен — без /start, /catalog, /order покупця.
+    if (await call([...ADMIN_HELP, ...ADMIN_COMMANDS, ...ADMIN_DM_COMMANDS], { scope: { type: "chat", chat_id: id } })) {
       if (hooks.onReachable) await Promise.resolve(hooks.onReachable(id)).catch(() => undefined);
     }
   }
@@ -106,6 +109,17 @@ export async function syncBotCommands(api: CommandsApi, adminIds: readonly numbe
       log.info({ url: hooks.menuUrl }, "tg.menu_button_synced");
     } catch (e) {
       log.warn({ err: errorText(e) }, "tg.menu_button_failed");
+    }
+  }
+  // У приватних чатах адмінів замість «🛍 Магазин» — звичайне меню команд.
+  if (api.setChatMenuButton) {
+    for (const id of adminIds) {
+      try {
+        await api.setChatMenuButton({ chat_id: id, menu_button: { type: "commands" } });
+        n++;
+      } catch (e) {
+        if (!isChatUnreachable(e)) log.warn({ chatId: id, err: errorText(e) }, "tg.admin_menu_button_failed");
+      }
     }
   }
   return n;

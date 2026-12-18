@@ -32,7 +32,7 @@ import { DeleteTtnForOrderUseCase } from "./application/use-cases/orders/DeleteT
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { TtnApprovalService, type Button as TtnButton } from "./application/use-cases/orders/TtnApprovalService.js";
 import type { Order } from "@prisma/client";
-import { paymentReceivedText, receiptText, suppliesArrivalText } from "./domain/group-posts.js";
+import { paymentReceivedText, receiptText, suppliesArrivalText, ttnDoneText } from "./domain/group-posts.js";
 import { isSiteCheckout } from "./domain/site-payment.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
 import type { OrderNotifier } from "./application/ports/notifier.js";
@@ -299,6 +299,26 @@ export async function buildContainer() {
   });
 
   // Робочі групи: Posta (ТТН з підтвердженням), Чеки, ПОСТАВКИ — лише коли власник увімкнув їм режим ACTIVE.
+  // Правило власника (18.12.2026): кожна створена ТТН — у Posta. Posta не «Активний» → адмінам у приват, щоб номер не загубився.
+  createTtnForOrder.onCreated = async (orderId, ttn, actor) => {
+    const o = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
+    if (!o) return;
+    const view = {
+      number: o.number, firstName: o.firstName, lastName: o.lastName, phone: o.phone, cityName: o.cityName, deliveryType: o.deliveryType,
+      warehouseNumber: o.warehouseNumber, warehouseText: o.warehouseText, courierAddress: o.courierAddress, paymentType: o.paymentType,
+      isPaid: o.isPaid, total: o.total, shippingCost: o.shippingCost, prepaidAmount: o.prepaidAmount,
+      items: o.items.map((it) => ({ name: it.name, color: it.color, qty: it.qty })),
+    };
+    const html = ttnDoneText(view, ttn, (await actorName(actor).catch(() => null)) ?? actor);
+    const chatId = await telegramChats.purposeChat("shipping");
+    const api = tgApi();
+    if (chatId != null && api) {
+      const m = await api.sendMessage(chatId, html, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+      await prisma.orderEvent.create({ data: { orderId, type: "ttn_posted", actor: "system", payload: { chatId, messageId: m.message_id, ttn } } });
+      return;
+    }
+    await adminNotifier.send(`⚠️ Posta не в режимі «Активний» — ТТН надсилаю сюди.\n\n${html}`).catch(() => 0);
+  };
   const kb = (buttons: TtnButton[]) => ({ inline_keyboard: buttons.length ? [buttons.map((b) => ({ text: b.text, callback_data: b.data }))] : [] });
   const ttnApproval = new TtnApprovalService({
     prisma,

@@ -282,6 +282,11 @@ Event `ttn_deleted` / `ttn_delete_failed`. Test: `test:stage10` (7.1e).
 COD on the owner's NP account: sender is a ФОП with «Контроль оплати» (`getCounterpartyOptions`: CanAfterpaymentOnGoodsCost, AfterpaymentType
 PostFinance) — classic `BackwardDeliveryData` Money fails with «Передана послуга Післяплата недоступна»; `NovaPoshtaHttpClient.createTtn` sends
 `AfterpaymentOnGoodsCost` instead when the sender can (option cached 6 h; lookup failure → old BackwardDeliveryData).
+**Every TTN → Posta** (owner's standing rule, 18.12.2026): `CreateTtnForOrderUseCase.onCreated` (wired in `main.container.ts`) posts
+`ttnDoneText` to the "shipping" chat + event `ttn_posted`; Posta not ACTIVE → admin DMs instead. Skipped only for the Posta approval
+flow (`execute(..., { fromPosta: true })`, the card is edited there). **Parcel**: `domain/parcel.ts` — packaged weight + box per SKU
+prefix (q40/lsf/pt30/pt20/acc-*), summed per order → TTN Weight/VolumeGeneral; unknown SKU → NP_DEFAULT_*. **Admins in the bot**:
+`syncBotCommands` sets their private-chat menu button to commands (no «🛍 Магазин») and gives them only help + admin commands.
 
 ---
 

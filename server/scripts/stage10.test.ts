@@ -405,6 +405,17 @@ async function main() {
     assert(r6.ok, "старий запис можна редагувати (нотатки тощо) — перевірка лише при зміні оплати");
   }
 
+  // 18.12.2026: вага й коробка для ТТН за моделлю (замість 0,6 кг / 0,0004 м³).
+  {
+    const pc = await import("../src/domain/parcel.js");
+    const def = { kg: 0.6, m3: 0.0004 };
+    const q = pc.orderParcel([{ sku: "q40-lilac", qty: 1, weightKg: 0.6 }], def);
+    assert(q.kg === 0.8 && q.m3 === 0.0075, "Quencher 40oz: 0,8 кг, коробка 34×17×13 (0,0075 м³) — важливіше за 0,6 кг із сайту", q);
+    const mix = pc.orderParcel([{ sku: "pt20-rose", qty: 2 }, { sku: "acc-straws", qty: 1 }, { sku: "unknown-x", qty: 1, weightKg: null }], def);
+    assert(mix.kg === 1.66 && Math.abs(mix.m3 - (2 * 0.003549 + 0.000512 + 0.0004)) < 0.0002, "кілька товарів: вага й об'єм сумуються; невідомий — стандарт", mix);
+    assert(pc.parcelOf("LSF-pink")?.kg === 0.9 && pc.parcelOf("acc-unknown") === null, "SKU без різниці регістру; невідомий аксесуар — null");
+  }
+
   // 7.1e 18.12.2026: «🗑 Видалити ТТН» — лише поки посилку не передано НП; замовлення повертається, «оплачено» в наложки знімається.
   {
     const { DeleteTtnForOrderUseCase } = await import("../src/application/use-cases/orders/DeleteTtnForOrderUseCase.js");

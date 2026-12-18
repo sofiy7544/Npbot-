@@ -6,6 +6,7 @@
  *   - delivery fee is paid by the recipient per NP tariff (payer from config)
  *   - one TTN at a time per order (in-process lock; the app runs as a single replica)
  */
+import { orderParcel } from "../../../domain/parcel.js";
 import type { PrismaClient, ShipmentStatus, WarehouseType } from "@prisma/client";
 import type { NovaPoshtaClient, CreateTtnInput } from "../../ports/nova-poshta.js";
 import type { OrderNotifier } from "../../ports/notifier.js";
@@ -33,12 +34,20 @@ export class CreateTtnForOrderUseCase {
     private readonly stock?: OrderStockHooks,
   ) {}
 
-  async execute(orderId: bigint, actor: string): Promise<Result<TtnResult>> {
+  /**
+   * 18.12.2026, правило власника «раз і назавжди»: кожна створена ТТН іде в групу Posta.
+   * Викликається після успіху, крім підтвердження в самій Posta (там картку вже редагують на «ТТН створено»).
+   */
+  onCreated: ((orderId: bigint, ttn: string, actor: string) => Promise<void>) | null = null;
+
+  async execute(orderId: bigint, actor: string, opts?: { fromPosta?: boolean }): Promise<Result<TtnResult>> {
     const key = String(orderId);
     if (INFLIGHT.has(key)) return err(new AppError("np.duplicate_ttn", "ТТН для цього замовлення вже створюється"));
     INFLIGHT.add(key);
     try {
-      return await this.run(orderId, actor);
+      const r = await this.run(orderId, actor);
+      if (r.ok && !opts?.fromPosta && this.onCreated) await this.onCreated(orderId, r.value.ttn, actor).catch((e) => log.warn({ err: String(e) }, "ttn.posta_post_failed"));
+      return r;
     } finally {
       INFLIGHT.delete(key);
     }
@@ -98,11 +107,12 @@ export class CreateTtnForOrderUseCase {
     if (isCourier && !courierAddress) return fail(new AppError("validation.missing_field", "Не вказано адресу для кур'єра."));
 
     // ── Вантаж і гроші ──────────────────────────────────────
-    const qty = order.items.reduce((s, it) => s + it.qty, 0) || 1;
-    const weightKg = Math.max(
-      0.1,
-      order.items.reduce((s, it) => s + (it.weightKg ? Number(it.weightKg) : this.cfg.NP_DEFAULT_WEIGHT_KG) * it.qty, 0),
+    // 18.12.2026: вага й коробка за моделлю (domain/parcel.ts), а не 0,6 кг / 0,0004 м³ на все.
+    const parcel = orderParcel(
+      order.items.map((it) => ({ sku: it.sku, qty: it.qty, weightKg: it.weightKg != null ? Number(it.weightKg) : null })),
+      { kg: this.cfg.NP_DEFAULT_WEIGHT_KG, m3: this.cfg.NP_DEFAULT_VOLUME_M3 },
     );
+    const weightKg = parcel.kg;
     const goodsValue = Math.max(1, order.subtotal - order.discount);
     const codAmount =
       order.paymentType === "COD" && !order.isPaid
@@ -117,7 +127,7 @@ export class CreateTtnForOrderUseCase {
       warehouseRecipientRef: warehouseRef ?? undefined,
       courierAddress,
       weightKg: Math.round(weightKg * 1000) / 1000,
-      volumeM3: this.cfg.NP_DEFAULT_VOLUME_M3 * qty,
+      volumeM3: parcel.m3,
       cost: goodsValue,
       codAmount: codAmount || undefined,
       description,

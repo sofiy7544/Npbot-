@@ -395,6 +395,14 @@ async function main() {
   const failCalls: Call[] = [];
   const n2 = await syncBotCommands(fakeApi(failCalls, ["setChatMenuButton"]), [], { menuUrl: SHOP });
   assert(n2 === 5, "помилка кнопки меню не зупиняє налаштування команд");
+  // 18.12.2026: адмінам — без «🛍 Магазин» і без команд покупця.
+  const admCalls: Call[] = [];
+  await syncBotCommands(fakeApi(admCalls), [777000111], { menuUrl: SHOP });
+  const admMenu = admCalls.find((x) => x.method === "setChatMenuButton" && x.payload.chat_id === 777000111);
+  const admCmds = admCalls.find((x) => x.method === "setMyCommands" && (x.payload.scope as { chat_id?: number } | undefined)?.chat_id === 777000111);
+  const names = ((admCmds?.payload.commands ?? []) as Array<{ command: string }>).map((c) => c.command);
+  assert((admMenu?.payload.menu_button as { type?: string } | undefined)?.type === "commands" && !names.includes("catalog") && !names.includes("start") && names.includes("stats"),
+    "адмін: кнопка меню — команди (без «Магазин»), у списку немає /start /catalog, є /stats", { menu: admMenu?.payload, names });
   const noUrl: Call[] = [];
   await syncBotCommands(fakeApi(noUrl), [], { menuUrl: "" });
   assert(!noUrl.some((x) => x.method === "setChatMenuButton"), "без https-адреси кнопку меню не чіпаємо");
