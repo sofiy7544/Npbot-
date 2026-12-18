@@ -197,6 +197,7 @@ async function main() {
         threads: container.threadsBot,
         inventory: container.inventory,
         waitlist: container.waitlist,
+        customerOrders: container.customerOrders,
       });
       return b;
     },

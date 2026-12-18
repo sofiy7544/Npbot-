@@ -194,7 +194,7 @@
             </div>
           </details>
 
-          <!-- Етап 13: спосіб оплати — як на основному сайті (cod = наложка з передоплатою, card = повна оплата на ФОП) -->
+          <!-- Етап 13: спосіб оплати — як на основному сайті (cod = наложка з передоплатою, card = повна оплата карткою онлайн) -->
           <fieldset class="field pay" id="payField">
             <legend class="label" id="payLabel"></legend>
             <label class="pay__opt"><input type="radio" name="pay" value="cod" checked>
@@ -240,6 +240,7 @@
           <p class="lead" id="successText"></p>
           <p class="success__no"><span id="orderNoLbl"></span>: <b id="orderNo"></b></p>
           <p class="success__sum" id="successSum"></p>
+          <p><a class="btn btn--primary" id="payBtn" href="#" target="_blank" rel="noopener" hidden></a></p>
           <button type="button" class="btn btn--ghost" id="newOrderBtn"></button>
         </div>
       </div>

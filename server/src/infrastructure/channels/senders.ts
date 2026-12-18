@@ -3,6 +3,7 @@
  */
 import type { Channel } from "@prisma/client";
 import type { Api } from "grammy";
+import type { InlineKeyboardButton } from "grammy/types";
 import type { ChannelSender, ChannelTarget } from "../../application/ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../shared/result.js";
 import { makeLogger } from "../../shared/logger.js";
@@ -33,9 +34,11 @@ export class TelegramCustomerSender implements ChannelSender {
     if (!api) return err(new AppError("channel.send_failed", "Telegram-бот не підключений"));
     try {
       const url = target.shopButton ? this.shopUrl() : "";
+      const rows: InlineKeyboardButton[][] = (target.buttons ?? []).map((row) => row.map((b) => ({ text: b.text, callback_data: b.data })));
+      if (/^https:\/\//.test(url)) rows.push([{ text: SHOP_BUTTON.uk, web_app: { url } }]);
       const m = await api.sendMessage(Number(target.externalThreadId), text, {
         link_preview_options: { is_disabled: true },
-        ...(/^https:\/\//.test(url) ? { reply_markup: { inline_keyboard: [[{ text: SHOP_BUTTON.uk, web_app: { url } }]] } } : {}),
+        ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}),
       });
       return ok({ externalId: String(m.message_id) });
     } catch (e) {

@@ -146,22 +146,22 @@ export const T = {
       ru: "Все модели, цвета и цены — в магазине. Оформление занимает минуту 🤍",
       en: "All models, colours and prices are in the shop. Ordering takes a minute 🤍",
     })[l],
-  // Етап 10: умови — як в Instagram (domain/shop-rules.ts): наложка з передоплатою 200 грн або повна оплата на ФОП.
+  // Етап 10: умови — як в Instagram (domain/shop-rules.ts): наложка з передоплатою 200 грн або повна оплата — карткою онлайн (з 18.12.2026 без переказу на ФОП).
   help: (l: Lang, site: string) =>
     ({
       uk:
         "🚚 <b>Доставка</b> — Новою Поштою з Одеси по всій Україні: відділення, поштомат або курʼєр. Відправка 1–2 дні; доставку оплачує покупець за тарифами НП.\n" +
-        "💳 <b>Оплата</b> — накладений платіж з мінімальною передоплатою 200 грн на рахунок ФОП (НП бере за наложку 20 грн + 2%) або повна оплата на рахунок ФОП (без комісії). Реквізити надсилає менеджер.\n" +
+        "💳 <b>Оплата</b> — накладений платіж з мінімальною передоплатою 200 грн (НП бере за наложку 20 грн + 2%) або повна оплата (без комісії). Оплата карткою онлайн: Apple Pay, Google Pay або картка — посилання надішлемо в чат.\n" +
         "🔁 <b>Обмін</b> — протягом 14 днів, якщо товар не був у використанні; брак чи пошкодження — обмін.\n" +
         `📞 <b>Контакти</b> — ${site}/contacts.html · Instagram Direct · або напишіть сюди.`,
       ru:
         "🚚 <b>Доставка</b> — Новой Почтой из Одессы по всей Украине: отделение, почтомат или курьер. Отправка 1–2 дня; доставку оплачивает покупатель по тарифам НП.\n" +
-        "💳 <b>Оплата</b> — наложенный платёж с минимальной предоплатой 200 грн на счёт ФОП (НП берёт за наложку 20 грн + 2%) или полная оплата на счёт ФОП (без комиссии). Реквизиты присылает менеджер.\n" +
+        "💳 <b>Оплата</b> — наложенный платёж с минимальной предоплатой 200 грн (НП берёт за наложку 20 грн + 2%) или полная оплата (без комиссии). Оплата картой онлайн: Apple Pay, Google Pay или карта — ссылку пришлём в чат.\n" +
         "🔁 <b>Обмен</b> — в течение 14 дней, если товар не был в использовании; брак или повреждение — обмен.\n" +
         `📞 <b>Контакты</b> — ${site}/contacts.html · Instagram Direct · или напишите сюда.`,
       en:
         "🚚 <b>Delivery</b> — Nova Poshta from Odesa across Ukraine: branch, parcel locker or courier. Dispatch in 1–2 days; the buyer pays Nova Poshta delivery rates.\n" +
-        "💳 <b>Payment</b> — cash on delivery with a 200 UAH prepayment to our FOP account (Nova Poshta charges 20 UAH + 2% for COD) or full payment to the FOP account (no fee). A manager sends the account details.\n" +
+        "💳 <b>Payment</b> — cash on delivery with a 200 UAH prepayment (Nova Poshta charges 20 UAH + 2% for COD) or full payment (no fee). Pay by card online: Apple Pay, Google Pay or card — we send the link in the chat.\n" +
         "🔁 <b>Exchange</b> — within 14 days if the item was not used; defects or damage — exchange.\n" +
         `📞 <b>Contacts</b> — ${site}/contacts.html · Instagram Direct · or write here.`,
     })[l],

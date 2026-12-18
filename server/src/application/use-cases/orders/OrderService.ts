@@ -7,7 +7,8 @@
 import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
-import { orderTerms, paymentState, prepayRequired } from "../../../domain/shop-rules.js";
+import { sitePaymentApplies, sitePaymentDue, sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.js";
+import { codPaidShortfall, codPaidShortfallMessage, orderTerms, paymentState, prepayRequired } from "../../../domain/shop-rules.js";
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -128,7 +129,7 @@ export class OrderService {
    * Етап 10: менеджер підтвердив оплату (позначка «оплачено» або передоплата ≥ потрібної) — подяка
    * клієнту в діалог (якщо замовлення з діалогу). Підставляє main.container.ts. Ніколи не автоматично за чеком.
    */
-  onPaymentConfirmed: ((order: Order) => Promise<void>) | null = null;
+  onPaymentConfirmed: ((order: Order, actor: string) => Promise<void>) | null = null;
 
   /** Створює замовлення. Ідемпотентно за externalId: повтор повертає існуюче (created=false). */
   async create(input: OrderInput, actor: string): Promise<Result<{ order: OrderWithItems; created: boolean }>> {
@@ -394,9 +395,50 @@ export class OrderService {
     });
   }
 
+  /**
+   * 18.12.2026: банк (Mono, підпис перевірено) підтвердив оплату замовлення З САЙТУ — записуємо її самі
+   * (наложка: передоплата; повна оплата: «оплачено»), і замовлення підтверджується (див. update).
+   * Інші канали та недоплата — нічого не змінюємо (менеджер звіряє, як і раніше). Повторний вебхук — без змін.
+   */
+  async recordOnlinePayment(id: bigint, amountUah: number, actor: string): Promise<{ recorded: boolean; confirmed: boolean }> {
+    const o = await this.prisma.order.findUnique({ where: { id } });
+    if (!o || !sitePaymentApplies(o) || o.isPaid || o.status === "CANCELLED") return { recorded: false, confirmed: false };
+    const goods = Math.max(0, o.total - o.shippingCost);
+    const due = sitePaymentDue(o);
+    if (!(amountUah >= due) || due <= 0) return { recorded: false, confirmed: false };
+    const patch: OrderUpdate =
+      amountUah >= goods
+        ? { isPaid: true, ...(o.paymentType === "COD" ? { prepaidAmount: goods } : {}) }
+        : { prepaidAmount: Math.max(o.prepaidAmount, Math.min(goods, Math.round(amountUah))) };
+    const r = await this.update(id, patch, actor);
+    if (!r.ok) {
+      log.warn({ orderId: String(id), err: r.error.message }, "order.online_payment_not_recorded");
+      return { recorded: false, confirmed: false };
+    }
+    return { recorded: true, confirmed: o.status === "NEW" && r.value.status === "CONFIRMED" };
+  }
+
   async update(id: bigint, patch: OrderUpdate, actor: string): Promise<Result<Order>> {
     const before = await this.prisma.order.findUnique({ where: { id } });
     if (!before) return err(new AppError("db.not_found", "Замовлення не знайдено", { id: String(id) }));
+
+    // 18.12.2026: замовлення з сайту — спершу оплата. Без неї не підтверджуємо й не відправляємо;
+    // щойно оплату (передоплату) записано — нове замовлення підтверджується саме.
+    if (sitePaymentApplies(before)) {
+      const after = {
+        ...before,
+        isPaid: patch.isPaid ?? before.isPaid,
+        prepaidAmount: patch.prepaidAmount ?? before.prepaidAmount,
+        paymentType: patch.paymentType ?? before.paymentType,
+        prepayRequired: patch.prepayRequired ?? before.prepayRequired,
+      };
+      const target = patch.status && patch.status !== before.status ? patch.status : null;
+      if ((target === "CONFIRMED" || target === "SHIPPED") && !sitePaymentOk(after)) {
+        const what = target === "CONFIRMED" ? "підтвердити" : "позначити відправленим";
+        return err(new AppError("validation.site_unpaid", sitePaymentMessage(after, what), { due: sitePaymentDue(after) }));
+      }
+      if (!target && before.status === "NEW" && !sitePaymentOk(before) && sitePaymentOk(after)) patch = { ...patch, status: "CONFIRMED" };
+    }
 
     const data: Prisma.OrderUpdateInput = {};
     const events: Prisma.OrderEventCreateWithoutOrderInput[] = [];
@@ -428,6 +470,19 @@ export class OrderService {
         changed[k] = patch[k];
       }
     }
+    // 18.12.2026 (SB-1028): наложку не можна позначити «оплачено», поки сплачено лише частину (передоплату) —
+    // інакше ТТН вийде без наложки. Перевіряємо лише коли змінюють оплату, щоб старі записи можна було редагувати.
+    if ("isPaid" in changed || "prepaidAmount" in changed || "paymentType" in changed) {
+      const after = {
+        paymentType: (changed.paymentType ?? before.paymentType) as PaymentType,
+        isPaid: Boolean(changed.isPaid ?? before.isPaid),
+        total: before.total,
+        shippingCost: before.shippingCost,
+        prepaidAmount: Number(changed.prepaidAmount ?? before.prepaidAmount),
+      };
+      const short = codPaidShortfall(after);
+      if (short > 0) return err(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(after, short), { short }));
+    }
     // Етап 7: відповідальний менеджер — окремою подією «assigned».
     if (patch.assigneeId !== undefined && patch.assigneeId !== before.assigneeId) {
       data.assignee = patch.assigneeId == null ? { disconnect: true } : { connect: { id: patch.assigneeId } };
@@ -452,7 +507,7 @@ export class OrderService {
     const order = await this.prisma.order.update({ where: { id }, data });
     const need = before.prepayRequired > 0 ? before.prepayRequired : before.total;
     const paidNow = (changed.isPaid === true && !before.isPaid) || ("prepaidAmount" in changed && order.prepaidAmount >= need && before.prepaidAmount < need && !before.isPaid);
-    if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order).catch(() => {});
+    if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order, actor).catch(() => {});
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";

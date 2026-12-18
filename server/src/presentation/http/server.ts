@@ -18,6 +18,7 @@
  *   Етап 5: /api/crm/integrations/*, /api/crm/live (SSE), /api/integrations/meta/callback,
  *           GET /api/public/catalog, POST /api/public/track — see integration-routes.ts, live-routes.ts
  */
+import { SITE_FAKE_PHONE_MESSAGE, isSiteCheckout, sitePhoneLooksFake } from "../../domain/site-payment.js";
 import type { SocialService } from "../../application/use-cases/social/SocialService.js";
 import type { SocialBrowserService } from "../../application/use-cases/social/SocialBrowserService.js";
 import { registerHelperRoutes } from "./social-browser-routes.js";
@@ -234,6 +235,8 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     const isCallback = isCallbackOrder(parsed.data.order);
     const input = siteOrderToInput(parsed.data);
     tweak?.(input);
+    // 18.12.2026: лише сайт — явно вигаданий номер (067 000 00 00) не приймаємо.
+    if (isSiteCheckout(input.externalId) && sitePhoneLooksFake(input.phone)) return { code: 400, body: { ok: false, error: SITE_FAKE_PHONE_MESSAGE } };
     // Етап 10 (рішення власника): ціни — ЛИШЕ з каталогу CRM («Товари»). Ціна з тіла сайту — лише для
     // артикулів, яких у CRM немає (позначка unknown_product); розбіжність із «Разом» сайту → total_mismatch.
     const crm = await deps.prisma.product

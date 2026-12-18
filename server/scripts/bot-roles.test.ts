@@ -16,7 +16,7 @@ let ok = 0, fail = 0;
 const check = (name: string, cond: boolean, ev?: unknown) => {
   if (cond) { ok++; console.log("✅", name); } else { fail++; console.error("❌", name, JSON.stringify(ev ?? "").slice(0, 400)); }
 };
-const ADMIN = 111_000_001, CLIENT = 222_000_002, BUYER = 333_000_003, BUYER2 = 333_000_004;
+const ADMIN = 111_000_001, CLIENT = 222_000_002, BUYER = 333_000_003, BUYER2 = 333_000_004, OWNER_OC = 444_000_005;
 const BOT: UserFromGetMe = { id: 999_000_222, is_bot: true, first_name: "RolesBot", username: "roles_bot", can_join_groups: true, can_read_all_group_messages: true, supports_inline_queries: false, can_connect_to_business_account: false, has_main_web_app: false };
 let n = 1;
 const msg = (from: number, text: string): Update => ({
@@ -33,10 +33,10 @@ const msg = (from: number, text: string): Update => ({
 async function main() {
   // Ізоляція: ліміт частоти зберігається в Redis хвилину — повторний запуск поспіль не має «втикатися» в попередній.
   const r = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { lazyConnect: true, maxRetriesPerRequest: 1 });
-  await r.connect().then(() => r.del(...[ADMIN, CLIENT, BUYER, BUYER2].map((id) => `rl:user:${id}`))).catch(() => undefined).finally(() => r.disconnect());
+  await r.connect().then(() => r.del(...[ADMIN, CLIENT, BUYER, BUYER2, OWNER_OC].map((id) => `rl:user:${id}`))).catch(() => undefined).finally(() => r.disconnect());
   const c = await buildContainer();
   const calls: Array<{ method: string; text: string; chat: unknown }> = [];
-  const make = (customerChat: boolean) => {
+  const make = (customerChat: boolean, customerOrders?: unknown) => {
     const tg = new TelegramBot(process.env.TG_BOT_TOKEN!, c.rateLimiter);
     tg.bot.api.config.use(async (_p, method, payload) => {
       const p = payload as { text?: string; caption?: string; chat_id?: unknown };
@@ -51,6 +51,7 @@ async function main() {
       orderChats: [], adminIds: [ADMIN],
       ttnApproval: { mode: async () => "approval", request: async () => ({ ok: true, value: { already: false } }), decide: async () => { seen.push("decide"); return "ok"; } },
       ...(customerChat ? { customerChat: { execute: async () => { seen.push("ai"); } } as never } : {}),
+      ...(customerOrders ? { customerOrders: customerOrders as never } : {}),
     });
     return { bot: tg.bot, seen };
   };
@@ -94,6 +95,44 @@ async function main() {
     check("кнопка Posta від не-адміна → відмова, без рішення", !seen.includes("decide") && calls.some((c) => c.method === "answerCallbackQuery"), calls);
     await bot.handleUpdate(cb(ADMIN, "ttnc_ok:1"));
     check("кнопка Posta від адміна → рішення", seen.includes("decide"), seen);
+  }
+
+  {
+    // 18.12.2026: клієнт скасовує своє неоплачене замовлення кнопкою — лише з підтвердженням, лише своє, лише в особистих.
+    const cancelled: string[] = [];
+    const line = (id: bigint, cancellable: boolean) => ({ id, number: `SB-${id}`, status: "CONFIRMED", total: 2999, items: ["ProTour 30oz × 1"], ttn: null, paid: !cancellable, cancellable });
+    const fake = {
+      openForTg: async () => [line(5n, true)],
+      ownedLine: async (tg: number, id: bigint) => (tg === OWNER_OC && id === 5n ? line(5n, true) : tg === OWNER_OC && id === 7n ? line(7n, false) : null),
+      cancel: async (tg: number, id: bigint) => { cancelled.push(`${tg}:${id}`); return { ok: true as const, number: `SB-${id}`, toldInDialog: true }; },
+    };
+    const { bot } = make(true, fake);
+    const cbq = (from: number, data: string, chat: { id: number; type: string } = { id: from, type: "private" }): Update => ({
+      update_id: n++,
+      callback_query: { id: "cb" + n, chat_instance: "ci", from: { id: from, is_bot: false, first_name: "Олена" }, data,
+        message: { message_id: 77, date: 0, chat, text: "list" } },
+    } as unknown as Update);
+    calls.length = 0;
+    await bot.handleUpdate(cbq(OWNER_OC, "oca:5"));
+    const ask = calls.find((x) => x.method === "sendMessage");
+    check("«Скасувати» → спершу питання з підтвердженням (нічого не скасовано)", !!ask && /Скасувати замовлення №5/.test(ask.text) && cancelled.length === 0, calls);
+    calls.length = 0;
+    await bot.handleUpdate(cbq(OWNER_OC, "oca:6"));
+    check("чуже замовлення → відмова, без питання", !calls.some((x) => x.method === "sendMessage") && cancelled.length === 0, calls);
+    calls.length = 0;
+    await bot.handleUpdate(cbq(OWNER_OC, "oca:7"));
+    check("оплачене → «скасовує менеджер», без питання", !calls.some((x) => x.method === "sendMessage") && cancelled.length === 0, calls);
+    calls.length = 0;
+    await bot.handleUpdate(cbq(OWNER_OC, "ocn:5"));
+    check("«Ні, залишити» → нічого не скасовано", cancelled.length === 0 && calls.some((x) => x.method === "editMessageText" && /залишається/.test(x.text)), calls);
+    await bot.handleUpdate(cbq(OWNER_OC, "ocx:5", { id: -100555, type: "supergroup" }));
+    check("у групі кнопка не скасовує", cancelled.length === 0);
+    calls.length = 0;
+    await bot.handleUpdate(cbq(OWNER_OC, "ocx:5"));
+    check("«Так, скасувати» → скасовано саме це замовлення цього клієнта", cancelled.join() === `${OWNER_OC}:5`, cancelled);
+    calls.length = 0;
+    await bot.handleUpdate(msg(OWNER_OC, "/order"));
+    check("/order без замовлень у старому списку — кнопок не вигадує", !calls.some((x) => /Скасувати/.test(x.text)), calls);
   }
 
   const { bot, seen } = make(true);

@@ -21,7 +21,7 @@
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
     paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
-    receipt: "Чек клієнта", receipt_checked: "Чек перевірено", assigned: "Відповідальний",
+    receipt: "Чек клієнта", receipt_checked: "Чек перевірено", pay_link: "Посилання на оплату", assigned: "Відповідальний",
   };
   var WARN = {
     total_mismatch: "Сума на сайті не збігається з перерахунком",
@@ -655,10 +655,20 @@
     return api("/orders?" + qs).then(renderOrders).catch(function (e) { toast(e.message, true); });
   }
   /** Наступна дія із замовленням: Підтвердити → Створити ТТН → (статус НП) Позначити відправленим. */
+  // 18.12.2026: замовлення з кошика сайту (externalId site:…) — спершу оплата (як на сервері, domain/site-payment.ts). null — не чекаємо.
+  function sitePayWait(o) {
+    if (String(o.externalId || "").indexOf("site:") !== 0 || o.callback || o.isPaid) return null;
+    var goods = Math.max(0, (o.total || 0) - (o.shippingCost || 0));
+    var cod = o.paymentType === "COD";
+    var due = cod ? Math.max(o.prepayRequired || 0, Math.min(200, goods)) : goods;
+    if ((o.prepaidAmount || 0) >= due) return null;
+    return { due: due, cod: cod };
+  }
   function nextAction(o) {
     var ship = liveShipment(o) || (o.shipments && o.shipments.filter(function (s) { return s.status !== "CANCELLED"; })[0]) || null;
     var closed = ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].indexOf(o.status) >= 0;
     var needAddress = o.callback && !o.cityName && !o.cityRef;
+    if (!closed && !ship && sitePayWait(o)) return null;
     if (o.status === "NEW") return { act: "confirm", label: "Підтвердити", icon: "check", tone: "ok" };
     if (!ship && !closed && !needAddress) return { act: "ttn", label: "Створити ТТН", icon: "truck", tone: "ship" };
     if (ship && o.status === "CONFIRMED") return { act: "shipped", label: "Позначити відправленим", icon: "orders", tone: "ok" };
@@ -931,6 +941,22 @@
     return '<div class="cell cell--static"><span class="cell__body"><span class="cell__sub">' + esc(label) + '</span><span class="cell__title cell__sub--wrap" style="white-space:normal">' + valueHtml + "</span></span></div>";
   }
 
+  /*
+   * 18.12.2026 (SB-1028): «Позначити оплаченим» на наложці, коли сплачено лише передоплату, прибирало наложку з ТТН.
+   * Для наложки тепер дві кнопки: «Передоплату отримано» (наложка = решта) і «Оплачено повністю» (без наложки).
+   * short — те саме правило, що codPaidShortfall у server/src/domain/shop-rules.ts (сервер теж перевіряє).
+   */
+  function codPay(o) {
+    var due = Math.max(0, (o.total || 0) - (o.shippingCost || 0));
+    var isCod = o.paymentType === "COD";
+    return {
+      isCod: isCod,
+      due: due,
+      needPre: Math.min(due, o.prepayRequired > 0 ? o.prepayRequired : 200),
+      short: isCod && o.isPaid ? Math.max(0, due - (o.prepaidAmount || 0)) : 0,
+    };
+  }
+
   // Картка замовлення: на телефоні — аркуш знизу, на комп'ютері — панель справа. Головна дія закріплена внизу.
   function renderDrawer(o) {
     state.current = o;
@@ -949,8 +975,17 @@
     // Другорядні дії (без головної — вона внизу)
     var actions = [];
     if (ship) actions.push('<button class="btn btn--sm" data-act="refresh">🔄 Оновити статус</button>');
-    if (o.status === "CONFIRMED" && !ship && !needAddress) actions.push('<button class="btn btn--sm" data-act="shipped">Позначити відправленим</button>');
-    actions.push('<button class="btn btn--sm" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
+    var spw = closed || ship ? null : sitePayWait(o);
+    if (o.status === "CONFIRMED" && !ship && !needAddress && !spw) actions.push('<button class="btn btn--sm" data-act="shipped">Позначити відправленим</button>');
+    var cp = codPay(o);
+    if (cp.isCod && !o.isPaid) {
+      if ((o.prepaidAmount || 0) < cp.needPre) actions.push('<button class="btn btn--sm" data-act="prepay-ok">💰 Передоплату отримано</button>');
+      actions.push('<button class="btn btn--sm" data-act="paid-full">✅ Оплачено повністю</button>');
+    } else {
+      actions.push('<button class="btn btn--sm" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
+    }
+    // 18.12.2026: оплата лише карткою — менеджер бере посилання monobank і надсилає клієнту сам (Instagram, дзвінок).
+    if (!closed && !o.isPaid && !(cp.isCod && (o.prepaidAmount || 0) >= cp.needPre)) actions.push('<button class="btn btn--sm" data-act="pay-link">💳 Посилання на оплату</button>');
     if (!closed && !ship) actions.push('<button class="btn btn--sm btn--danger" data-act="cancel">Скасувати</button>');
     if (o.status === "CANCELLED") actions.push('<button class="btn btn--sm" data-act="reopen">Відновити</button>');
 
@@ -1004,10 +1039,14 @@
       // Етап 10: стан оплати — «Очікує передоплату 200 грн», «🧾 Чек отримано — перевірити».
       group("Оплата",
         (pay ? '<div class="cell cell--static"><span class="cell__body"><span class="cell__title" style="white-space:normal">' + pay + "</span>" +
-          (o.receiptAt ? '<span class="cell__sub cell__sub--wrap">Чек не підтверджує оплату автоматично — перевірте надходження на рахунок ФОП.</span>' : "") + "</span>" +
+          (o.receiptAt ? '<span class="cell__sub cell__sub--wrap">Чек не підтверджує оплату автоматично — перевірте надходження в monobank.</span>' : "") + "</span>" +
           (o.receiptAt ? '<button class="btn btn--sm" data-act="receipt" data-write>✓ Чек перевірено</button>' : "") + "</div>" : "") +
         (o.isPaid ? kvRow("Статус", '<span class="tag tag--ok">оплачено</span>') : "") +
-        (o.prepayRequired > 0 ? kvRow("Передоплата", uah(codTerms(o).prepay) + " на рахунок ФОП · на пошті " + uah(codTerms(o).cod) + " + комісія НП ≈ " + uah(codTerms(o).npFee) + " (20 грн + 2%) · доставка за тарифами НП") : "") +
+        (spw ? '<div class="cell cell--static"><span class="cell__body"><span class="cell__title" style="white-space:normal">⏳ Замовлення з сайту: спершу оплата — ' + (spw.cod ? "чекаємо передоплату " : "чекаємо оплату ") + uah(spw.due) + "</span>" +
+          '<span class="cell__sub cell__sub--wrap">' + esc(t("Оплата карткою за посиланням monobank підтвердить замовлення сама. Якщо оплату отримано інакше — звірте її й натисніть кнопку оплати вище. До оплати підтвердити й створити ТТН не можна.")) + "</span></span></div>" : "") +
+        (cp.short > 0 ? '<div class="cell cell--static"><span class="cell__body"><span class="cell__title" style="white-space:normal">⚠️ Наложку позначено «оплачено», але сплачено лише ' + uah(o.prepaidAmount || 0) + " із " + uah(cp.due) + "</span>" +
+          '<span class="cell__sub cell__sub--wrap">ТТН без наложки не створиться: НП не зібрала б ' + uah(cp.short) + ". Зніміть «оплачено» — тоді на пошті буде " + uah(cp.short) + ".</span></span></div>" : "") +
+        (o.prepayRequired > 0 ? kvRow("Передоплата", uah(codTerms(o).prepay) + " карткою онлайн · на пошті " + uah(codTerms(o).cod) + " + комісія НП ≈ " + uah(codTerms(o).npFee) + " (20 грн + 2%) · доставка за тарифами НП") : "") +
         '<label class="cell cell--input"><span class="cell__label">Передоплата, ₴</span><input id="prepaid" type="number" inputmode="numeric" min="0" value="' + esc(o.prepaidAmount || 0) + '">' +
           '<button class="btn btn--sm" data-act="prepaid">Зберегти</button></label>') +
 
@@ -1095,6 +1134,21 @@
     if (act === "cancel") { askCancel(o).then(function (reason) { if (reason) patch({ status: "CANCELLED", cancelReason: reason }, "Скасовано"); }); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");
+    if (act === "prepay-ok") return patch({ prepaidAmount: codPay(o).needPre }, "Передоплату збережено");
+    if (act === "paid-full") {
+      var full = codPay(o).due;
+      if (!window.confirm("Клієнт сплатив усю суму " + uah(full) + "?\nТТН буде без накладеного платежу.")) return;
+      return patch({ isPaid: true, prepaidAmount: full }, "Позначено оплаченим");
+    }
+    if (act === "pay-link") {
+      b.disabled = true;
+      return api("/orders/" + o.id + "/pay-link", { method: "POST" }).then(function (d) {
+        b.disabled = false;
+        var done = function (copied) { toast(t(copied ? "Посилання скопійовано — надішліть його клієнту" : "Посилання створено")); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(d.url).then(function () { done(true); }, function () { window.prompt(t("Посилання на оплату") + " " + uah(d.amount), d.url); });
+        else window.prompt(t("Посилання на оплату") + " " + uah(d.amount), d.url);
+      }).catch(function (ex) { b.disabled = false; toast(ex.message, true); });
+    }
     if (act === "receipt") return patch({ receiptChecked: true }, "Чек перевірено");
     if (act === "note") return patch({ managerNote: $("#note").value.trim() || null }, "Нотатку збережено");
     if (act === "prepaid") return patch({ prepaidAmount: Math.max(0, Math.round(Number($("#prepaid").value) || 0)) }, "Передоплату збережено");
@@ -2748,7 +2802,7 @@
     return api("/settings/mono-acquiring").then(function (d) {
       if (!$("#monoState")) return;
       $("#monoState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати токен (змінився ключ шифрування) — введіть його знову."
-        : d.set ? "✓ Підключено, змінено " + dt(d.updatedAt) + ". Бот надсилає посилання на оплату з сумою." : "Не підключено — бот надсилає лише реквізити ФОП.";
+        : d.set ? "✓ Підключено, змінено " + dt(d.updatedAt) + ". Бот надсилає посилання на оплату з сумою." : "Не підключено — клієнти не отримають посилання на оплату: бот напише, що його надішле менеджер.";
     }).catch(function () {});
   }
   function monoTest() {
@@ -2777,6 +2831,9 @@
         '<td data-l="Замовлення"><input type="checkbox" class="chk" data-cf="notifyOrders"' + (c.notifyOrders && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
         '<td data-l="Діалоги"><input type="checkbox" class="chk" data-cf="notifyDialogs"' + (c.notifyDialogs && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
         '<td data-l="Контент"><input type="checkbox" class="chk" data-cf="notifyContent"' + (c.notifyContent && mode !== "OBSERVE" ? " checked" : "") + dis + "></td>" +
+        // 18.12.2026: «Оплати» — кожна отримана оплата. «Чеки» отримують їх завжди; Posta / ПОСТАВКИ — ні.
+        '<td data-l="Оплати">' + (c.purpose === "payments" ? '<span class="sub">завжди</span>' : c.purpose && c.purpose !== "payments_log" ? '<span class="sub">—</span>'
+          : '<input type="checkbox" class="chk" data-cf="paymentsLog"' + (c.purpose === "payments_log" && mode !== "OBSERVE" ? " checked" : "") + dis + ">") + "</td>" +
         '<td><button class="btn btn--sm" data-test="' + esc(c.id) + '"' + (tg.canSend && active ? "" : " disabled") + '>Тест</button> ' +
         '<button class="btn btn--sm btn--ghost" data-cf-off="' + (c.isActive ? "0" : "1") + '">' + (c.isActive ? "Відключити" : "Повернути") + "</button></td></tr>";
     }).join("");
@@ -2819,16 +2876,16 @@
         '<p class="sub">Публікації автопілота й реклама від цього не залежать.</p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
-      // Етап 10: реквізити ФОП — лише тут (шифруються на сервері), бот надсилає їх після «До сплати».
+      // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). З 18.12.2026 клієнтам НЕ надсилаються — лише оплата карткою (Mono).
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
-        '<p class="sub">Бот надсилає цей текст клієнту після суми «До сплати» (передоплата 200 грн або повна оплата). Порожньо — бот напише, що реквізити надішле менеджер, і передасть діалог Вам. Текст зберігається зашифровано й не потрапляє в код чи промпт ІІ.</p>' +
+        '<p class="sub">З 18.12.2026 реквізити ФОП клієнтам НЕ надсилаються — оплата лише карткою за посиланням monobank (налаштування нижче). Текст тут лише зберігається: бот не дасть ІІ написати клієнту реквізити.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
         // Еквайринг Mono: швидка оплата в один дотик (Apple Pay / картка) на ФОП.
         '<form class="box" id="monoForm" style="margin-top:12px">' +
           '<h3 style="margin:0 0 6px">Швидка оплата (еквайринг Mono)</h3>' +
-          '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. Реквізити вище лишаться запасним способом. Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
+          '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. З 18.12.2026 це ЄДИНИЙ спосіб оплати для клієнтів у всіх каналах (сайт, бот, Telegram-магазин) — реквізити вище клієнтам не надсилаються. Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
           '<input class="inp" name="token" id="monoToken" type="password" autocomplete="off" maxlength="200" placeholder="Токен еквайрингу Monobank">' +
           '<p class="sub" id="monoState"></p>' +
           '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button> ' +
@@ -2838,7 +2895,7 @@
       '<section data-set-sec="groups" hidden id="tgGroups"><div class="box">' +
         '<p class="sub">Як додати групу: додайте бота в групу → вона з\'явиться тут у режимі «Вимкнено»; оберіть «Активний» і галочки. Або адмін пише в групі <code>/register</code>. Або вкажіть chat id вручну.</p>' +
         '<p class="sub">Режими: «Активний» — сповіщення й відповіді бота; «Спостереження» — бот лише читає й зберігає повідомлення, нічого не пише; «Вимкнено» — бот мовчить. Щоб бот бачив усі повідомлення групи (а не лише команди), зробіть його адміністратором групи.</p>' +
-        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Режим</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
+        (chats ? '<table class="table"><thead><tr><th>Група</th><th>Режим</th><th>Замовлення</th><th>Діалоги</th><th title="Сторіс і пости автопілота на підтвердження">Контент</th><th title="Кожна отримана оплата: дата, передоплата, наложка">Оплати</th><th></th></tr></thead><tbody>' + chats + "</tbody></table>" : '<p class="sub">Груп поки немає.</p>') + env +
         '<form id="chatForm" class="row-inline" style="margin-top:10px"><input class="inp" name="chatId" placeholder="chat id, напр. -1001234567890" required style="max-width:240px">' +
         '<input class="inp" name="title" placeholder="Назва (необов\'язково)" style="max-width:220px"><button class="btn btn--sm" type="submit">Додати групу</button></form>' +
       "</div>" +

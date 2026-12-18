@@ -48,6 +48,7 @@ import {
   PREPAY_MIN,
   TERMS_BLOCK,
   codFee,
+  codPaidShortfall,
   npCodFeeEstimate,
   orderTerms,
   paymentState,
@@ -57,7 +58,7 @@ import {
 } from "../src/domain/shop-rules.js";
 import {
   ORDER_FORM,
-  RECEIPT_REQUEST,
+  PAID_BY_LINK_NOTE,
   RECEIPT_THANKS,
   REQUISITES_BY_MANAGER,
   detectHandoff,
@@ -136,8 +137,15 @@ async function main() {
   assert(paymentState({ ...base, receiptAt: new Date() }).label === "Чек отримано — перевірити", "чек від клієнта — лише «чек отримано — перевірити»");
   assert(paymentState({ ...base, receiptAt: new Date(), prepaidAmount: 200 }).code === "PREPAY_OK" && paymentState({ ...base, isPaid: true }).code === "PAID", "оплату підтверджує менеджер (prepaidAmount / isPaid)");
   assert(paymentState({ ...base, paymentType: "PREPAID", prepayRequired: 0 }).label === "Очікує оплату 4400 грн", "повна оплата на ФОП — «очікує оплату»");
+  // 18.12.2026 (SB-1028): наложка + «оплачено» при сплаченій лише передоплаті → ТТН без наложки.
+  assert(codPaidShortfall({ ...base, prepaidAmount: 200, isPaid: true }) === 4200, "наложка «оплачено», сплачено 200 із 4400 → недоплата 4200");
   assert(
-    TERMS_BLOCK.includes("передоплатою 200 грн") && TERMS_BLOCK.includes("Повна оплата на рахунок ФОП") && /20 грн \+ 2%/.test(TERMS_BLOCK) && /тарифами «Нової пошти»/.test(TERMS_BLOCK),
+    codPaidShortfall({ ...base, prepaidAmount: 200 }) === 0 && codPaidShortfall({ ...base, prepaidAmount: 4400, isPaid: true }) === 0 &&
+      codPaidShortfall({ ...base, paymentType: "PREPAID", isPaid: true }) === 0,
+    "недоплати немає: не «оплачено», сплачено все або не наложка",
+  );
+  assert(
+    TERMS_BLOCK.includes("передоплатою 200 грн") && TERMS_BLOCK.includes("Повна оплата карткою онлайн") && !TERMS_BLOCK.includes("ФОП") && /20 грн \+ 2%/.test(TERMS_BLOCK) && /тарифами «Нової пошти»/.test(TERMS_BLOCK),
     "блок умов — дослівно як в Instagram",
     TERMS_BLOCK,
   );
@@ -196,12 +204,12 @@ async function main() {
   assert(!/до 30 год|до 8 год|холод до 30/.test(allSite), "сайт: жодних «холод до 30 год / тепло до 8 год»");
   assert(!/FREE_SHIPPING_FROM|freeFrom|5&nbsp;000|безкоштовна доставка від|доставка безкоштовна/i.test(allSite), "сайт: прибрано «безкоштовна доставка від 5000»");
   assert(!/оплат\S* після огляду|Без передоплати|огляд перед оплатою|оглядаєте посилку/i.test(allSite), "сайт: прибрано «оплату після огляду без передоплати»");
-  assert(/PREPAY_MIN: 200/.test(app) && /Повна оплата на рахунок ФОП/.test(app) && /Накладений платіж з передоплатою/.test(app) && /20 грн \+ 2%/.test(app) && /Одеси/.test(app), "сайт: наложка з передоплатою 200 / повна оплата ФОП / комісія НП 20 грн + 2% / відправка з Одеси");
+  assert(/PREPAY_MIN: 200/.test(app) && /Повна оплата карткою онлайн/.test(app) && !/на рахунок ФОП/.test(app) && /Накладений платіж з передоплатою/.test(app) && /20 грн \+ 2%/.test(app) && /Одеси/.test(app), "сайт: наложка з передоплатою 200 / повна оплата карткою (без переказу на ФОП) / комісія НП 20 грн + 2% / відправка з Одеси");
   assert(/не був у використанні/.test(app) && /Брак чи пошкодження — обмін/.test(app), "сайт: обмін — якщо не у використанні; брак — обмін");
   // Етап 13: клієнту з сайту бот сам не пише — менеджер дзвонить / пише у Viber чи Telegram і надсилає реквізити.
-  assert(/реквізити ФОП/.test(app) && /зателефонує або напише у Viber чи Telegram/.test(app), "сайт: після замовлення — «менеджер зателефонує / напише й надішле реквізити»");
+  assert(/посилання на оплату карткою/.test(app) && /зателефонує або напише у Viber чи Telegram/.test(app) && /Оплатити карткою онлайн/.test(app), "сайт: після замовлення — кнопка «Оплатити карткою онлайн» (або менеджер надішле посилання), без реквізитів ФОП");
   assert(/paymentAccepted": "Накладений платіж з передоплатою 200 грн/.test(index) && !/shippingRate/.test(app), "структуровані дані: оплата як в Instagram, без вигаданої вартості доставки");
-  assert(/prepay: 200/.test(goCfg) && /реквізити ФОП/.test(goCfg) && /total: subtotal \}/.test(goJs), "лендинг /go/: передоплата 200, сума = товари");
+  assert(/prepay: 200/.test(goCfg) && /посилання на оплату карткою/.test(goCfg) && !/на рахунок ФОП|реквізити ФОП/.test(goCfg + goJs) && /data\.payUrl/.test(goJs) && /total: subtotal \}/.test(goJs), "лендинг /go/: передоплата 200, сума = товари, оплата лише карткою (кнопка з payUrl)");
   assert(/compareAtVerified === true/.test(sync) && !/e\.item\.compareAt/.test(sync), "сайт: стара ціна — лише підтверджена (oldPriceVerified)");
   assert(/\/api\/public\/media\?tag=site/.test(app) && /Реальні фото від StanSmay/.test(app) && /loading="lazy"/.test(app) && /hidden/.test(app), "сайт: блок «Реальні фото від StanSmay» (ліниво, прихований, коли порожньо)");
   assert(/\/api\/public\/waitlist/.test(app) && /start=" \+ encodeURIComponent\("wl_"/.test(app), "сайт: «Повідомити, коли з'явиться» (телефон або Telegram-бот)");
@@ -266,11 +274,13 @@ async function main() {
   } as unknown as NovaPoshtaClient;
   const catalog = Catalog.fromItems(cat);
   let requisites = "";
+  let payLinkOn = false; // 18.12.2026: клієнту — лише посилання monobank; реквізити ФОП не надсилаються
   const waitCalls: string[] = [];
   const mkAgent = (llm: LlmCreate) =>
     new SalesAgent({
       llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 8, catalog, np: npStub, orders, conversations, notifier,
       requisites: async () => requisites, admins: adminDm,
+      paymentLink: async (o) => (payLinkOn ? `https://pay.mbnk.biz/s10-${o.amountUah}` : null),
       waitlist: { subscribe: async (v) => { waitCalls.push(v.sku); return { notifyByBot: v.conversation.channel === "TELEGRAM" }; } },
       now: () => DAY,
     });
@@ -322,7 +332,7 @@ async function main() {
     const c1 = await conv(th);
     const o1 = await prisma.order.findFirst({ where: { conversationId: c1.id } });
     assert(!!o1 && Number(o1.total) === 4400 && Number(o1.shippingCost) === 0 && Number(o1.codFee) === 0 && o1.prepayRequired === 200 && !o1.isPaid, "замовлення: 4400 (ціна з каталогу), доставка не в сумі, передоплата 200", o1 && { total: o1.total, prepay: o1.prepayRequired });
-    assert(c1.handoffReason !== null && sentTo(th).at(-1) !== undefined && admins.some((a) => /Реквізити ФОП/.test(a)), "реквізитів у CRM немає → менеджеру (бот реквізити не вигадує)", { reason: c1.handoffReason, last: sentTo(th).at(-1) });
+    assert(c1.handoffReason !== null && sentTo(th).at(-1) !== undefined && admins.some((a) => /посилання monobank не створилось/.test(a)), "посилання на оплату не створилось → менеджеру (бот реквізити не вигадує)", { reason: c1.handoffReason, last: sentTo(th).at(-1) });
     assert(!sentTo(th).some((t) => /UA\d{2}/.test(t)), "без реквізитів у CRM клієнт не отримує жодного IBAN");
     assert(c1.aiEnabled === true, "«реквізити не налаштовані» — лише позначка менеджеру, ІІ далі відповідає клієнту", { aiEnabled: c1.aiEnabled });
     {
@@ -336,6 +346,7 @@ async function main() {
     // Ті самі кроки, але реквізити задані в CRM.
     const th2 = thread();
     requisites = FAKE_REQ;
+    payLinkOn = true;
     const s2 = scripted([
       () => msg([toolUse("create_order", { ...orderInput, phone: PH(2) })], "tool_use"),
       (p) => msg([toolUse("send_requisites", { amount: Number(/amount (\d+)/.exec(toolResults(p).at(-1)?.content ?? "")?.[1] ?? 0) })], "tool_use"),
@@ -345,12 +356,12 @@ async function main() {
     await say(h2, th2, "Сепасенко Олена, Київ, 5, 0507770002, накладений платіж, рожевий 2 шт");
     const sys2 = s2.calls.map(systemText).join("\n");
     assert(!sys2.includes("UA00") && !sys2.includes("ФОП Тестовий") && JSON.stringify(s2.calls).split("UA00").length <= 2, "реквізитів немає в промпті ІІ (лише сервер надсилає їх клієнту)");
-    const reqMsg = sentTo(th2).find((t) => t.includes(FAKE_REQ));
-    assert(!!reqMsg && reqMsg.startsWith("Сума до сплати: 200 гривень") && reqMsg.endsWith(RECEIPT_REQUEST), "реквізити надсилає сервер з налаштувань (текст власника без змін) + прохання про чек", reqMsg);
+    const reqMsg = sentTo(th2).find((t) => t.includes("https://pay.mbnk.biz/s10-200"));
+    assert(!!reqMsg && reqMsg.startsWith("Оплатити 200 грн карткою онлайн") && reqMsg.endsWith(PAID_BY_LINK_NOTE) && !sentTo(th2).some((t) => t.includes(FAKE_REQ) || /ФОП/.test(t)), "оплата: сервер надсилає лише посилання monobank на 200 грн (реквізити ФОП — ніколи)", reqMsg);
     const c2 = await conv(th2);
     const { toApiMessages } = await import("../src/application/use-cases/conversations/SalesAgent.js");
     const hist = await prisma.message.findMany({ where: { conversationId: c2.id }, orderBy: { createdAt: "asc" } });
-    assert(!JSON.stringify(toApiMessages(hist)).includes("UA00") && /Реквізити ФОП/.test(JSON.stringify(toApiMessages(hist))), "у наступних зверненнях до ІІ реквізити з історії замінено позначкою");
+    assert(!JSON.stringify(toApiMessages(hist)).includes("UA00") && /Посилання на оплату карткою/.test(JSON.stringify(toApiMessages(hist))), "у наступних зверненнях до ІІ повідомлення з оплатою замінено позначкою");
     assert(!!c2.requisitesSentAt && c2.funnelStage === "ordered", "позначка «реквізити надіслано»");
     const adminsBefore = admins.length;
     await say(h2, th2, "", { attachments: ["image"] });
@@ -360,6 +371,189 @@ async function main() {
     assert(paymentState({ ...o2, total: Number(o2.total), shippingCost: Number(o2.shippingCost) }).label === "Чек отримано — перевірити", "стан оплати в CRM — «Чек отримано — перевірити»");
     assert(admins.slice(adminsBefore).some((a) => /Чек отримано — перевірити/.test(a)) && notified.some((n) => /Чек отримано — перевірити/.test(n)), "адмінам в особисті й у діалог — «чек отримано — перевірити»");
     assert(sentTo(th2).at(-1) === RECEIPT_THANKS && s2.calls.length === 3, "клієнту — подяка за чек (ІІ не викликався)");
+  }
+
+  // 7.1b 18.12.2026 (SB-1028): наложку не можна позначити «оплачено» при частковій оплаті; ТТН без наложки не створюється.
+  {
+    const o = await prisma.order.create({
+      data: {
+        number: "TS10-COD-1", source: "MANUAL", firstName: "Тест", lastName: "Наложка", phone: PH(901), cityName: "Київ",
+        paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200,
+      },
+    });
+    const r1 = await orders.update(o.id, { isPaid: true }, "test");
+    assert(!r1.ok && r1.error.code === "validation.cod_paid_partial" && /2200 ₴/.test(r1.error.message), "наложка: «оплачено» без оплати — відмова", r1.ok ? null : r1.error.message);
+    const r2 = await orders.update(o.id, { prepaidAmount: 200 }, "test");
+    assert(r2.ok && r2.value.prepaidAmount === 200 && !r2.value.isPaid, "«Передоплату отримано» — 200 ₴, наложка лишається");
+    const r3 = await orders.update(o.id, { isPaid: true }, "test");
+    assert(!r3.ok && r3.error.code === "validation.cod_paid_partial" && /2000 ₴/.test(r3.error.message), "сплачено 200 із 2200 — «оплачено» не ставиться (на пошті 2000)", r3.ok ? null : r3.error.message);
+    const r4 = await orders.update(o.id, { isPaid: true, prepaidAmount: 2200 }, "test");
+    assert(r4.ok && r4.value.isPaid && r4.value.prepaidAmount === 2200, "«Оплачено повністю» — уся сума, без наложки");
+    const r5 = await orders.update(o.id, { isPaid: false, prepaidAmount: 200 }, "test");
+    assert(r5.ok && !r5.value.isPaid, "зняти «оплачено» можна завжди");
+    // Старий запис у стані SB-1028 (поставлено напряму): ТТН не створюється, до НП не звертаємось.
+    await prisma.order.update({ where: { id: o.id }, data: { isPaid: true, status: "CONFIRMED" } });
+    const { CreateTtnForOrderUseCase } = await import("../src/application/use-cases/orders/CreateTtnForOrderUseCase.js");
+    let npCalled = false;
+    const npSpy = new Proxy({}, { get: () => () => { npCalled = true; throw new Error("NP must not be called"); } }) as unknown as NovaPoshtaClient;
+    const ttnUc = new CreateTtnForOrderUseCase(prisma, npSpy, notifier, {} as never);
+    const t = await ttnUc.execute(o.id, "test");
+    assert(!t.ok && t.error.code === "validation.cod_paid_partial" && !npCalled, "ТТН для «оплачено» з недоплатою 2000 ₴ — відмова, НП не викликано", t.ok ? null : t.error.message);
+    const ev = await prisma.orderEvent.findFirst({ where: { orderId: o.id, type: "ttn_failed" } });
+    assert(!!ev, "відмова записана в історію замовлення (ttn_failed)");
+    const r6 = await orders.update(o.id, { managerNote: "нотатка" }, "test");
+    assert(r6.ok, "старий запис можна редагувати (нотатки тощо) — перевірка лише при зміні оплати");
+  }
+
+  // 7.1d 18.12.2026: замовлення з кошика сайту — спершу оплата, потім підтвердження й ТТН. Інші канали — як раніше.
+  {
+    const sp = await import("../src/domain/site-payment.js");
+    assert(sp.sitePaymentApplies({ externalId: "site:abc", callback: false }) && !sp.sitePaymentApplies({ externalId: "site:abc", callback: true }) &&
+      !sp.sitePaymentApplies({ externalId: "tg:1:abc", callback: false }) && !sp.sitePaymentApplies({ externalId: "conv-1-x", callback: false }) && !sp.sitePaymentApplies({ externalId: null }),
+      "правило лише для кошика сайту (не «Передзвоніть», не Mini App, не діалоги, не CRM)");
+    const v = { externalId: "site:x", paymentType: "COD", total: 2200, shippingCost: 0, prepaidAmount: 0, prepayRequired: 200, isPaid: false };
+    assert(sp.sitePaymentDue(v) === 200 && sp.sitePaymentDue({ ...v, paymentType: "PREPAID", prepayRequired: 0 }) === 2200 && sp.sitePaymentDue({ ...v, total: 150, prepayRequired: 150 }) === 150, "до підтвердження: наложка — 200 ₴ (або вся сума, якщо дешевше), повна оплата — уся сума");
+    assert(sp.sitePhoneLooksFake("+380670000000") && sp.sitePhoneLooksFake("0991111111") && !sp.sitePhoneLooksFake("+380501234567") && !sp.sitePhoneLooksFake(PH(1)), "вигаданий телефон: 000 00 00 / 111 11 11; 123 45 67 і звичайні — ні");
+
+    const mk = (n: number, extra: Record<string, unknown>) =>
+      prisma.order.create({
+        data: { number: `TS10-SP-${n}`, externalId: `site:ts10-sp-${n}`, source: "INSTAGRAM", firstName: "Тест", lastName: "Сайт", phone: PH(930 + n), cityName: "Одеса",
+          paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200, ...extra },
+      });
+    const a = await mk(1, {});
+    const c1 = await orders.update(a.id, { status: "CONFIRMED" }, "crm:owner");
+    assert(!c1.ok && c1.error.code === "validation.site_unpaid" && /передоплату 200 ₴/.test(c1.error.message), "сайт (прийшов з Instagram-реклами): «Підтвердити» без передоплати — відмова", c1.ok ? null : c1.error.message);
+    const c2 = await orders.update(a.id, { status: "SHIPPED" }, "crm:owner");
+    assert(!c2.ok && c2.error.code === "validation.site_unpaid", "«Позначити відправленим» без оплати — відмова");
+    const { CreateTtnForOrderUseCase } = await import("../src/application/use-cases/orders/CreateTtnForOrderUseCase.js");
+    let npHit = false;
+    const npNo = new Proxy({}, { get: () => () => { npHit = true; throw new Error("NP must not be called"); } }) as unknown as NovaPoshtaClient;
+    const tt = await new CreateTtnForOrderUseCase(prisma, npNo, notifier, {} as never).execute(a.id, "crm:owner");
+    assert(!tt.ok && tt.error.code === "validation.site_unpaid" && !npHit, "ТТН без оплати — відмова, до НП не звертаємось", tt.ok ? null : tt.error.message);
+    assert((await orders.update(a.id, { managerNote: "дзвонили" }, "crm:owner")).ok, "нотатки / правки до оплати — можна");
+    const pre = await orders.update(a.id, { prepaidAmount: 200 }, "crm:owner");
+    const aEv = await prisma.orderEvent.findMany({ where: { orderId: a.id, type: "status_changed" } });
+    assert(pre.ok && pre.value.status === "CONFIRMED" && !pre.value.isPaid && aEv.some((e) => JSON.stringify(e.payload).includes("CONFIRMED")), "«Передоплату отримано» → замовлення з сайту підтвердилось саме (наложка лишається)", pre.ok ? pre.value.status : pre.error.message);
+
+    // Mono: банк підтвердив оплату — записуємо й підтверджуємо самі (лише сайт).
+    const b = await mk(2, { paymentType: "PREPAID", prepayRequired: 0, total: 2999, subtotal: 2999 });
+    assert(!(await orders.recordOnlinePayment(b.id, 100, "mono:acquiring")).recorded && (await prisma.order.findUniqueOrThrow({ where: { id: b.id } })).status === "NEW", "mono: сплачено менше — нічого не підтверджуємо");
+    const rb = await orders.recordOnlinePayment(b.id, 2999, "mono:acquiring");
+    const b2 = await prisma.order.findUniqueOrThrow({ where: { id: b.id } });
+    assert(rb.recorded && rb.confirmed && b2.isPaid && b2.status === "CONFIRMED", "mono: повна оплата — «оплачено» і підтверджено", rb);
+    assert(!(await orders.recordOnlinePayment(b.id, 2999, "mono:acquiring")).recorded, "повторний вебхук — без змін");
+    const d = await mk(3, {});
+    const rd = await orders.recordOnlinePayment(d.id, 200, "mono:acquiring");
+    const d2 = await prisma.order.findUniqueOrThrow({ where: { id: d.id } });
+    assert(rd.confirmed && d2.prepaidAmount === 200 && !d2.isPaid && d2.status === "CONFIRMED", "mono: передоплата 200 — записано, підтверджено, наложка 2000 лишається", { p: d2.prepaidAmount, paid: d2.isPaid, st: d2.status });
+
+    // Інші канали — без змін.
+    const e = await prisma.order.create({
+      data: { number: "TS10-SP-9", externalId: "conv-ts10-sp-9", source: "TELEGRAM", firstName: "Бот", lastName: "Клієнт", phone: PH(939), cityName: "Київ", paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200 },
+    });
+    assert(!(await orders.recordOnlinePayment(e.id, 200, "mono:acquiring")).recorded, "бот: mono не підтверджує сам (менеджер звіряє, як і раніше)");
+    assert((await orders.update(e.id, { status: "CONFIRMED" }, "crm:owner")).ok, "бот: менеджер підтверджує без передоплати — як і раніше");
+
+    // 18.12.2026: «Оплату отримано» у «Чеки» / «Платежі ФОП» — дата, передоплата, наложка.
+    const gp = await import("../src/domain/group-posts.js");
+    const at = new Date("2026-12-18T17:52:00Z");
+    const prePost = gp.paymentReceivedText({ at, number: "SB-1031", customer: "Тестовий <b>Тест</b>", channel: "SITE", paymentType: "COD", total: 2200, shippingCost: 0, prepaidAmount: 200, isPaid: false, actor: "mono:acquiring", crmUrl: "https://hub.example.com/crm#order-31" });
+    assert(prePost.split("\n").length === 3 && prePost.includes("💰 <b><a href=\"https://hub.example.com/crm#order-31\">SB-1031</a></b> · 18.12 19:52 · mono ✓") && prePost.includes("Передоплата <b>200 ₴</b> · наложка <b>2 000 ₴</b>") && prePost.includes("· сайт") && prePost.includes("&lt;b&gt;"), "пост «Оплату отримано»: 3 рядки, дата за Києвом, передоплата 200, наложка 2000, ім'я екрановано", prePost);
+    const full = gp.paymentReceivedText({ at, number: "SB-2", customer: null, channel: "TELEGRAM", paymentType: "PREPAID", total: 2999, shippingCost: 0, prepaidAmount: 0, isPaid: true, actor: "crm:owner" });
+    assert(full.includes("Оплачено повністю <b>2 999 ₴</b>") && !full.includes("наложка") && full.includes("менеджер") && full.split("\n").length === 3, "повна оплата: уся сума, без наложки, 3 рядки", full);
+    const seenPay: string[] = [];
+    const prevHook = orders.onPaymentConfirmed;
+    orders.onPaymentConfirmed = async (o, actor) => { seenPay.push(`${o.number}:${actor}`); };
+    const f = await mk(4, {});
+    await orders.update(f.id, { managerNote: "x" }, "crm:owner");
+    await orders.update(f.id, { prepaidAmount: 200 }, "crm:owner");
+    await orders.update(f.id, { prepaidAmount: 200 }, "crm:owner");
+    orders.onPaymentConfirmed = prevHook;
+    assert(seenPay.join() === "TS10-SP-4:crm:owner", "оплату в групу пишемо рівно раз — коли її записали (з тим, хто записав)", seenPay);
+
+    // Галочка «Оплати» для іншої групи (напр. «Платежі ФОП»): призначення payments_log; Posta / Чеки / ПОСТАВКИ не чіпаємо.
+    const tg = c.telegramChats;
+    await prisma.telegramChat.deleteMany({ where: { chatId: -100777000111n } });
+    const fop = await prisma.telegramChat.create({ data: { chatId: -100777000111n, title: "Платежі ФОП (тест)", type: "supergroup", mode: "OFF" } });
+    const on = await tg.update(fop.id, { paymentsLog: true });
+    assert(on?.purpose === "payments_log" && on.mode === "ACTIVE", "«Оплати» ✓ → призначення payments_log і режим «Активний»", on);
+    const posta = await prisma.telegramChat.findFirst({ where: { purpose: "shipping" } });
+    if (posta) assert((await tg.update(posta.id, { paymentsLog: true }))?.purpose === "shipping", "Posta лишається Posta (галочка не перезаписує призначення)");
+    assert((await tg.update(fop.id, { paymentsLog: false }))?.purpose === null, "«Оплати» знято → призначення прибрано");
+    await prisma.telegramChat.deleteMany({ where: { chatId: -100777000111n } });
+  }
+
+  // 7.1c 18.12.2026: «Мої замовлення» + клієнт сам скасовує НЕОПЛАЧЕНЕ замовлення кнопкою (без менеджера).
+  {
+    const { CustomerOrders, CUSTOMER_CANCEL_REASON } = await import("../src/application/use-cases/bot/CustomerOrders.js");
+    const { customerCancelCheck, CANCEL_CB_RE } = await import("../src/domain/customer-cancel.js");
+    const base = { status: "CONFIRMED", isPaid: false, prepaidAmount: 0, receiptAt: null, stockState: "RESERVED", hasShipment: false };
+    assert(customerCancelCheck(base).ok, "скасувати можна: підтверджене, без оплати й посилки");
+    assert(
+      !customerCancelCheck({ ...base, isPaid: true }).ok && !customerCancelCheck({ ...base, prepaidAmount: 200 }).ok &&
+        !customerCancelCheck({ ...base, receiptAt: new Date() }).ok && !customerCancelCheck({ ...base, hasShipment: true }).ok &&
+        !customerCancelCheck({ ...base, status: "SHIPPED" }).ok && !customerCancelCheck({ ...base, status: "CANCELLED" }).ok,
+      "не можна: оплачено, є передоплата, надіслано чек, є ТТН, відправлено, уже скасоване",
+    );
+    assert(CANCEL_CB_RE.test("oca:12") && CANCEL_CB_RE.test("ocx:12") && !CANCEL_CB_RE.test("ocx:12;DROP"), "дані кнопок — лише oc[a|x|n]:<число>");
+
+    const th = thread();
+    const tgId = Number(th);
+    const cv = await prisma.conversation.create({ data: { channel: "TELEGRAM", externalThreadId: th, title: "Олена" } });
+    const mk = (n: number, extra: Record<string, unknown> = {}) =>
+      prisma.order.create({
+        data: {
+          number: `TS10-OC-${n}`, source: "TELEGRAM", status: "CONFIRMED", firstName: "Олена", lastName: "Тестова", phone: PH(910 + n), cityName: "Київ",
+          paymentType: "PREPAID", subtotal: 2999, total: 2999, conversationId: cv.id,
+          items: { create: [{ sku: "S10-PT30", name: "Stanley ProTour 30oz", qty: 1, unitPrice: 2999 }] },
+          ...extra,
+        },
+      });
+    const unpaid = await mk(1);
+    const paid = await mk(2, { isPaid: true });
+    const stranger = await prisma.order.create({
+      data: { number: "TS10-OC-9", source: "TELEGRAM", status: "NEW", firstName: "Інша", lastName: "Людина", phone: PH(919), cityName: "Львів", paymentType: "COD", subtotal: 2200, total: 2200 },
+    });
+    const adminTexts: string[] = [];
+    const co = new CustomerOrders({ prisma, orders, conversations, admins: () => ({ send: async (t: string) => { adminTexts.push(t); return 1; } }) });
+
+    // ІІ: клієнт «Отмените все» → my_orders (список із кнопкою), а НЕ менеджер.
+    const { llm, calls } = scripted([
+      () => msg([toolUse("my_orders", {})], "tool_use"),
+      () => msg([text("Натисніть «Скасувати» під потрібним замовленням 🤍")], "end_turn"),
+    ]);
+    const agent = new SalesAgent({
+      llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 8, catalog, np: npStub, orders, conversations, notifier,
+      requisites: async () => requisites, admins: adminDm, customerOrders: co, now: () => DAY,
+    });
+    const h = new HandleIncomingMessageUseCase({ conversations, notifier, agent, orders, admins: adminDm });
+    const sentBefore = sender.sent.length;
+    await say(h, th, "Отмените все");
+    const out = sender.sent.slice(sentBefore).filter((s) => s.target.externalThreadId === th);
+    const list = out.find((s) => s.text.includes("Ваші активні замовлення"));
+    const btns = (list?.target.buttons ?? []).flat();
+    assert(!!list && list.text.includes("№1") && list.text.includes("Stanley ProTour 30oz"), "клієнту — список його замовлень", list?.text);
+    assert(btns.length === 1 && btns[0]!.data === `oca:${unpaid.id}`, "кнопка «Скасувати» — лише під неоплаченим (оплачене — без кнопки)", btns);
+    assert(String(toolResults(calls[1]!).at(-1)?.content ?? "").includes("Сам не скасовуй"), "ІІ знає: скасовує клієнт кнопкою, а не він");
+    const cvAfter = await prisma.conversation.findUniqueOrThrow({ where: { id: cv.id } });
+    assert(!cvAfter.handoffReason && out.at(-1)?.text.includes("Натисніть «Скасувати»"), "менеджера не кличемо заради скасування неоплаченого");
+
+    // Кнопка: чуже / оплачене — ні; своє неоплачене — так (один раз).
+    assert(!(await co.cancel(tgId, stranger.id, "Олена")).ok, "чуже замовлення скасувати не можна");
+    assert((await co.ownedLine(tgId, stranger.id)) === null, "чуже замовлення навіть не показуємо");
+    const rPaid = await co.cancel(tgId, paid.id, "Олена");
+    assert(!rPaid.ok && /оплата/.test(rPaid.reason), "оплачене — до менеджера", rPaid);
+    const before = sender.sent.length;
+    const r = await co.cancel(tgId, unpaid.id, "Олена");
+    const o1 = await prisma.order.findUniqueOrThrow({ where: { id: unpaid.id }, include: { events: true } });
+    assert(r.ok && r.toldInDialog && o1.status === "CANCELLED", "своє неоплачене — скасовано", r);
+    assert(o1.events.some((e) => e.type === "status_changed" && JSON.stringify(e.payload).includes(CUSTOMER_CANCEL_REASON) && e.actor === `customer:telegram:${tgId}`), "в історії замовлення: хто й чому скасував");
+    assert(sender.sent.slice(before).some((s) => s.target.externalThreadId === th && s.text.includes("скасовано")), "клієнту — підтвердження в діалог (бачать ІІ і CRM)");
+    assert(adminTexts.length === 1 && adminTexts[0]!.includes("TS10-OC-1") && adminTexts[0]!.includes("сам скасував") && !adminTexts[0]!.includes(PH(911)), "адмінам — сповіщення (без телефону клієнта)", adminTexts);
+    const again = await co.cancel(tgId, unpaid.id, "Олена");
+    assert(!again.ok && /вже скасоване/.test(again.reason) && adminTexts.length === 1, "повторне натискання — «вже скасоване», без другого сповіщення");
+    assert((await co.openForTg(tgId)).map((l) => l.number).join() === "TS10-OC-2", "у списку лишилось тільки оплачене");
+    await prisma.order.deleteMany({ where: { id: stranger.id } });
   }
 
   // 7.2 Явні випадки «до менеджера» — без ІІ
@@ -528,6 +722,17 @@ async function main() {
     const tooMany = withItems(site.checkoutOrder() as never, PH(16));
     (tooMany as { order: { items: unknown[] } }).order.items = [{ ...item, qty: 51 }];
     assert((await call("POST", "/api/orders", null, tooMany)).status === 400, "понад 50 шт. на позицію (більше, ніж дає кошик сайту) — відхиляється");
+    const fake = withItems(site.checkoutOrder() as never, "+380670000000");
+    delete (fake as Record<string, unknown>).np;
+    const rf = await call("POST", "/api/orders", null, fake);
+    assert(rf.status === 400 && /вигаданий/.test(String(rf.json?.error)), "сайт: телефон +380 67 000 00 00 — відхиляється з поясненням", rf.json);
+    if (o1) {
+      const cf = await call("PATCH", `/api/crm/orders/${o1.id}`, M, { status: "CONFIRMED" });
+      assert(cf.status >= 400 && /не оплачене/.test(String(cf.json?.error)), "CRM: замовлення з сайту без передоплати не підтверджується (пояснення менеджеру)", cf.json);
+      const pl = await call("POST", `/api/crm/orders/${o1.id}/pay-link`, M);
+      assert(pl.status === 503 && /Mono не підключено/.test(String(pl.json?.error)), "CRM «Посилання на оплату»: без токена Mono — зрозуміла відмова", pl.json);
+      assert((await call("POST", `/api/crm/orders/${o1.id}/pay-link`, null)).status === 401, "«Посилання на оплату» — лише після входу в CRM");
+    }
 
     // Стара ціна — лише підтверджена
     const pub1 = await call("GET", "/api/catalog", null);

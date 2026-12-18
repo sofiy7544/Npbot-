@@ -199,17 +199,17 @@ export function miniAppConfirmation(o: ConfirmOrder, l: MiniLang): string {
   if (o.paymentType === "COD") {
     lines.push(
       {
-        uk: `💳 Накладений платіж: передоплата ${uah(t.prepay || PREPAY_MIN, l)} на рахунок ФОП, решту ${uah(t.cod, l)} — на пошті (НП бере за наложку ~${uah(t.npFee, l)}).`,
-        ru: `💳 Наложенный платёж: предоплата ${uah(t.prepay || PREPAY_MIN, l)} на счёт ФОП, остаток ${uah(t.cod, l)} — на почте (НП берёт за наложку ~${uah(t.npFee, l)}).`,
-        en: `💳 Cash on delivery: ${uah(t.prepay || PREPAY_MIN, l)} prepayment to our FOP account, the remaining ${uah(t.cod, l)} at the post office (Nova Poshta charges ~${uah(t.npFee, l)} for COD).`,
+        uk: `💳 Накладений платіж: передоплата ${uah(t.prepay || PREPAY_MIN, l)} карткою онлайн, решту ${uah(t.cod, l)} — на пошті (НП бере за наложку ~${uah(t.npFee, l)}).`,
+        ru: `💳 Наложенный платёж: предоплата ${uah(t.prepay || PREPAY_MIN, l)} картой онлайн, остаток ${uah(t.cod, l)} — на почте (НП берёт за наложку ~${uah(t.npFee, l)}).`,
+        en: `💳 Cash on delivery: ${uah(t.prepay || PREPAY_MIN, l)} prepayment by card online, the remaining ${uah(t.cod, l)} at the post office (Nova Poshta charges ~${uah(t.npFee, l)} for COD).`,
       }[l],
     );
   } else {
     lines.push(
       {
-        uk: `💳 Повна оплата ${uah(t.toPay, l)} на рахунок ФОП — без комісії.`,
-        ru: `💳 Полная оплата ${uah(t.toPay, l)} на счёт ФОП — без комиссии.`,
-        en: `💳 Full payment of ${uah(t.toPay, l)} to our FOP account — no fees.`,
+        uk: `💳 Повна оплата ${uah(t.toPay, l)} карткою онлайн — без комісії.`,
+        ru: `💳 Полная оплата ${uah(t.toPay, l)} картой онлайн — без комиссии.`,
+        en: `💳 Full payment of ${uah(t.toPay, l)} by card online — no fees.`,
       }[l],
     );
   }
@@ -219,7 +219,7 @@ export function miniAppConfirmation(o: ConfirmOrder, l: MiniLang): string {
   return lines.join("\n");
 }
 
-/** Скільки сплатити на рахунок ФОП зараз: наложка — передоплата, повна оплата — уся сума. */
+/** Скільки сплатити зараз (карткою онлайн): наложка — передоплата, повна оплата — уся сума. */
 export function amountDueNow(o: OrderMoney): number {
   const t = orderTerms(o);
   return o.paymentType === "COD" ? t.prepay || PREPAY_MIN : t.toPay;

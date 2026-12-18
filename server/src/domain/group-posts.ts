@@ -1,12 +1,13 @@
 /**
  * Тексти для робочих Telegram-груп магазину (бот пише туди лише в режимі ACTIVE):
  *   Posta (purpose "shipping")  — запит «Створюю ТТН — підтвердити?» і результат;
- *   Чеки (purpose "payments")   — чек клієнта до замовлення на перевірку;
+ *   Чеки (purpose "payments")   — чек клієнта до замовлення на перевірку + «Оплату отримано» (18.12.2026);
+ *   Платежі ФОП (purpose "payments_log", галочка «Оплати» в CRM) — кожна отримана оплата;
  *   ПОСТАВКИ (purpose "supplies") — що прийшло на склад.
  * Чисті функції: HTML для parse_mode "HTML", усе, що від людей, екранується.
  */
 
-export type GroupPurpose = "shipping" | "payments" | "supplies";
+export type GroupPurpose = "shipping" | "payments" | "supplies" | "payments_log";
 
 export function esc(s: string | null | undefined): string {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -116,10 +117,49 @@ export function receiptText(r: ReceiptView, hasFile: boolean): string {
     `🧾 <b>Чек на перевірку</b>${r.number ? ` · замовлення ${esc(r.number)}` : ""}`,
     `👤 ${esc(r.customer || "клієнт")} · ${CHANNEL[r.channel] ?? esc(r.channel)}`,
     r.dueNow != null ? `💰 Мав сплатити: ${money(r.dueNow)}${r.total != null && r.total !== r.dueNow ? ` (замовлення ${money(r.total)})` : ""}` : null,
-    r.paymentType ? `Оплата: ${r.paymentType === "COD" ? "накладений платіж (передоплата)" : "повна на рахунок ФОП"}` : null,
+    r.paymentType ? `Оплата: ${r.paymentType === "COD" ? "накладений платіж (передоплата)" : "повна оплата карткою"}` : null,
     hasFile ? "Чек — наступним повідомленням 👇" : "Файл чека — у CRM «Діалоги».",
     "Оплату підтверджує менеджер у CRM (кнопка «Чек перевірено»).",
     r.crmUrl ? `<a href="${esc(r.crmUrl)}">Відкрити CRM</a>` : null,
+  ].filter((x): x is string => x !== null).join("\n");
+}
+
+/** 18.12.2026 (власник): після отримання оплати — дата, передоплата, наложка. «У красивому вигляді». */
+export type PaymentPostView = {
+  at: Date;
+  number: string;
+  customer: string | null;
+  channel: string | null;
+  paymentType: string;
+  total: number;
+  shippingCost: number;
+  prepaidAmount: number;
+  isPaid: boolean;
+  /** Хто записав оплату: "mono:…" — банк, "crm:…" — менеджер, інше — без підпису. */
+  actor?: string | null;
+  crmUrl?: string | null;
+};
+
+export function kyivDateTime(d: Date): string {
+  const f = new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}.${p.month} ${p.hour}:${p.minute}`;
+}
+
+/** Компактно (власник: «4 повідомлення на один екран айфона»): 3 рядки, номер замовлення — посилання на CRM. */
+export function paymentReceivedText(v: PaymentPostView): string {
+  const goods = Math.max(0, v.total - v.shippingCost);
+  const cod = v.paymentType === "COD";
+  const fullPaid = v.isPaid || (!cod && v.prepaidAmount >= goods);
+  const paid = fullPaid ? goods : Math.min(goods, v.prepaidAmount);
+  const onPost = cod && !fullPaid ? Math.max(0, goods - v.prepaidAmount) : 0;
+  const via = v.actor?.startsWith("mono:") ? " · mono ✓" : v.actor?.startsWith("crm:") ? " · менеджер" : "";
+  const no = v.crmUrl ? `<a href="${esc(v.crmUrl)}">${esc(v.number)}</a>` : esc(v.number);
+  const who = [v.customer ? esc(v.customer) : null, v.channel ? CHANNEL[v.channel] ?? esc(v.channel) : null].filter(Boolean).join(" · ");
+  return [
+    `💰 <b>${no}</b> · ${kyivDateTime(v.at)}${via}`,
+    fullPaid ? `✅ Оплачено повністю <b>${money(paid)}</b>` : `💳 Передоплата <b>${money(paid)}</b> · наложка <b>${money(onPost)}</b>`,
+    who ? `👤 ${who}` : null,
   ].filter((x): x is string => x !== null).join("\n");
 }
 

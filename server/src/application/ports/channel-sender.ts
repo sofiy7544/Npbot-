@@ -17,7 +17,11 @@ export type ChannelTarget = {
   humanAgent?: boolean;
   /** 18.12.2026 (Meta): особисте повідомлення у відповідь на коментар replyTo (recipient.comment_id). */
   privateReply?: boolean;
+  /** 18.12.2026 (Telegram): рядки кнопок під повідомленням (callback_data), напр. «❌ Скасувати №1010». Інші канали ігнорують. */
+  buttons?: ChannelButton[][];
 };
+
+export type ChannelButton = { text: string; data: string };
 
 export interface ChannelSender {
   /** Чи вміє адаптер реально відправляти в цей канал (false — mock / не налаштовано). */

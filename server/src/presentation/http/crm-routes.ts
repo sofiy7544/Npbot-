@@ -12,6 +12,7 @@
  * (навіть перегляд), інтеграції й ключі, витрати на рекламу, «Аналітика», ціни / створення / приховування
  * товарів і повторне ввімкнення Threads після «⛔ Зупинити все». Вхід — з лімітом спроб і блокуванням.
  */
+import { amountDueNow } from "../../domain/miniapp.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { aiState } from "../../infrastructure/ai/provider.js";
@@ -609,6 +610,26 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, order: await orders.get(id) };
     });
 
+    // 18.12.2026 (власник): клієнти платять лише карткою — менеджер бере посилання monobank на суму «зараз»
+    // (передоплата / уся сума) й надсилає клієнту сам (Instagram, дзвінок, замовлення з CRM). Банк сам повідомить про оплату.
+    crm.post("/orders/:id/pay-link", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = idOf(req);
+      const o = id ? await deps.prisma.order.findUnique({ where: { id } }) : null;
+      if (!o) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
+      if (o.isPaid || o.status === "CANCELLED" || ["DELIVERED", "REFUSED", "RETURNED"].includes(o.status)) {
+        return reply.code(422).send({ ok: false, error: "Замовлення вже оплачене або закрите — посилання не потрібне" });
+      }
+      const due = amountDueNow(o);
+      if (o.paymentType === "COD" && o.prepaidAmount >= due) return reply.code(422).send({ ok: false, error: "Передоплату вже отримано — решту клієнт сплатить на пошті" });
+      if (!deps.payLink) return reply.code(503).send({ ok: false, error: "Еквайринг Mono не підключено (Налаштування → Реквізити ФОП → токен Mono)" });
+      const url = await deps.payLink({ amountUah: due, reference: String(o.id), destination: `Оплата замовлення ${o.number}` }).catch(() => null);
+      if (!url) return reply.code(502).send({ ok: false, error: "Mono не створив посилання — перевірте токен еквайрингу в Налаштуваннях" });
+      await deps.prisma.orderEvent
+        .create({ data: { orderId: o.id, type: "pay_link", actor: actor(req), payload: { amount: due } } })
+        .catch(() => undefined);
+      return { ok: true, url, amount: due };
+    });
+
     crm.post("/orders/:id/ttn", async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
@@ -859,6 +880,8 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
           notifyContent: z.boolean(),
           isActive: z.boolean(),
           mode: z.enum(["OFF", "OBSERVE", "ACTIVE"]),
+          /** 18.12.2026: «Оплати» — сюди бот пише кожну отриману оплату (група без іншого призначення). */
+          paymentsLog: z.boolean(),
         })
         .partial()
         .strict()

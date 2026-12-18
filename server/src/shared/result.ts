@@ -43,6 +43,8 @@ export type ErrorCode =
   | "validation.invalid_input"
   | "validation.missing_field"
   | "validation.field_too_long"
+  | "validation.cod_paid_partial"
+  | "validation.site_unpaid"
 
   // Parsing
   | "parser.incomplete_draft"

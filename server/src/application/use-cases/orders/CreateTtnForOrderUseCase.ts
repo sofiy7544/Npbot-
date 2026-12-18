@@ -13,6 +13,8 @@ import type { OrderStockHooks } from "./OrderService.js";
 import type { AppConfig } from "../../../shared/config.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { codPaidShortfall, codPaidShortfallMessage } from "../../../domain/shop-rules.js";
+import { sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.js";
 
 const log = makeLogger("orders.ttn");
 
@@ -56,6 +58,12 @@ export class CreateTtnForOrderUseCase {
       await this.prisma.orderEvent.create({ data: { orderId, type: "ttn_failed", actor, payload: { message: e.message, code: e.code } } });
       return err(e);
     };
+
+    // 18.12.2026 (SB-1028): наложка + «оплачено», а сплачено лише передоплату → ТТН вийшла б без наложки. Не створюємо.
+    const short = codPaidShortfall(order);
+    if (short > 0) return fail(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(order, short), { short }));
+    // 18.12.2026: замовлення з сайту — спершу оплата (передоплата), потім ТТН. Інші канали — як і раніше.
+    if (!sitePaymentOk(order)) return fail(new AppError("validation.site_unpaid", sitePaymentMessage(order, "створити ТТН")));
 
     // ── Місто ───────────────────────────────────────────────
     let cityRef = order.cityRef;

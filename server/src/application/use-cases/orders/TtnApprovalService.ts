@@ -17,6 +17,8 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError, err, ok, type Result } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { codPaidShortfall, codPaidShortfallMessage } from "../../../domain/shop-rules.js";
+import { sitePaymentMessage, sitePaymentOk, type SitePayView } from "../../../domain/site-payment.js";
 import { TTN_BUTTONS, ttnDoneText, ttnFailedText, ttnRejectedText, ttnRequestText, type TtnOrderView } from "../../../domain/group-posts.js";
 
 const log = makeLogger("ttn.approval");
@@ -57,7 +59,7 @@ export class TtnApprovalService {
     return chat != null ? "approval" : "direct";
   }
 
-  private async view(orderId: bigint): Promise<(TtnOrderView & { status: string; hasTtn: string | null }) | null> {
+  private async view(orderId: bigint): Promise<(TtnOrderView & { status: string; hasTtn: string | null; pay: SitePayView }) | null> {
     const o = await this.d.prisma.order.findUnique({
       where: { id: orderId },
       include: { items: true, shipments: { where: { deletedAt: null, status: { not: "CANCELLED" } }, select: { ttn: true } } },
@@ -81,6 +83,7 @@ export class TtnApprovalService {
       items: o.items.map((it) => ({ name: it.name, color: it.color, qty: it.qty })),
       status: o.status,
       hasTtn: o.shipments[0]?.ttn ?? null,
+      pay: o,
     };
   }
 
@@ -105,6 +108,11 @@ export class TtnApprovalService {
     if (!o) return err(new AppError("db.not_found", "Замовлення не знайдено"));
     if (o.status === "CANCELLED") return err(new AppError("validation.invalid_input", "Замовлення скасоване"));
     if (o.hasTtn) return err(new AppError("np.duplicate_ttn", `У замовлення вже є ТТН ${o.hasTtn}`, { ttn: o.hasTtn }));
+    // 18.12.2026: не просимо ТТН «без наложки», якщо насправді сплачено лише передоплату.
+    const short = codPaidShortfall(o);
+    if (short > 0) return err(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(o, short), { short }));
+    // 18.12.2026: замовлення з сайту — ТТН лише після оплати (передоплати).
+    if (!sitePaymentOk(o.pay)) return err(new AppError("validation.site_unpaid", sitePaymentMessage(o.pay, "створити ТТН")));
     const open = await this.pending(orderId);
     if (open) return ok({ chatId: open.chatId, already: true });
 

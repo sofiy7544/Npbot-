@@ -147,6 +147,14 @@ export class TelegramChatService implements ChatTargets, ChatSendPolicy {
    * Робоча група за призначенням (Posta → "shipping", Чеки → "payments", ПОСТАВКИ → "supplies"),
    * лише якщо власник перевів її в ACTIVE. null — писати туди не можна.
    */
+  /** Усі ACTIVE-чати з цим призначенням, куди бот може писати (напр. кілька груп «Оплати»). */
+  async purposeChats(purpose: string): Promise<number[]> {
+    const rows = (await this.active()).filter((c) => c.purpose === purpose && c.mode === "ACTIVE");
+    const out: number[] = [];
+    for (const r of rows) if (await this.canSendTo(Number(r.chatId))) out.push(Number(r.chatId));
+    return out;
+  }
+
   async purposeChat(purpose: string): Promise<number | null> {
     const row = (await this.active()).find((c) => c.purpose === purpose && c.mode === "ACTIVE");
     if (!row) return null;
@@ -245,9 +253,18 @@ export class TelegramChatService implements ChatTargets, ChatSendPolicy {
     return row;
   }
 
-  async update(id: bigint, patch: Partial<Pick<TelegramChat, "title" | "notifyOrders" | "notifyDialogs" | "notifyContent" | "isActive" | "mode">>) {
+  async update(id: bigint, patch: Partial<Pick<TelegramChat, "title" | "notifyOrders" | "notifyDialogs" | "notifyContent" | "isActive" | "mode">> & { paymentsLog?: boolean }) {
     const exists = await this.prisma.telegramChat.findUnique({ where: { id } });
     if (!exists) return null;
+    // 18.12.2026: галочка «Оплати» = призначення "payments_log" (лише для групи без іншого призначення: Posta / Чеки / ПОСТАВКИ не чіпаємо).
+    if (patch.paymentsLog !== undefined) {
+      const { paymentsLog, ...rest } = patch;
+      if (exists.purpose && exists.purpose !== "payments_log") return exists;
+      const data = { ...rest, purpose: paymentsLog ? "payments_log" : null, ...(paymentsLog && exists.mode === "OFF" && !rest.mode ? { mode: "ACTIVE" as const } : {}) };
+      const row = await this.prisma.telegramChat.update({ where: { id }, data });
+      this.invalidate();
+      return row;
+    }
     // Галочка сповіщень у вимкненому чаті вмикає його (як і раніше); «Спостереження» — лише явним вибором режиму.
     const wantsNotify = patch.notifyOrders === true || patch.notifyDialogs === true || patch.notifyContent === true;
     const data = !patch.mode && wantsNotify && exists.mode === "OFF" ? { ...patch, mode: "ACTIVE" as const } : patch;

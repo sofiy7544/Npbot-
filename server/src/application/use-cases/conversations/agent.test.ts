@@ -298,12 +298,16 @@ async function apiError() {
 // ── 8. Захист від дублів замовлення та спаму реквізитів ──────
 async function duplicateAndRequisitesGuards() {
   const REQ = "ФОП Тест, IBAN UA000000000000TEST";
-  const reqCount = (id: bigint) => prisma.message.count({ where: { conversationId: id, direction: "OUT", text: { contains: "IBAN UA000000000000TEST" } } });
+  // 18.12.2026: клієнту — лише посилання на оплату карткою (monobank), реквізити ФОП не надсилаються.
+  const PAY = "https://pay.mbnk.biz/test-inv";
+  const linkAmounts: number[] = [];
+  const paymentLink = async (o: { amountUah: number }) => { linkAmounts.push(o.amountUah); return PAY; };
+  const reqCount = (id: bigint) => prisma.message.count({ where: { conversationId: id, direction: "OUT", text: { contains: PAY } } });
   const buildReq = (llm: LlmCreate) =>
     new HandleIncomingMessageUseCase({
       conversations,
       notifier,
-      agent: new SalesAgent({ llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier, requisites: async () => REQ }),
+      agent: new SalesAgent({ llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier, requisites: async () => REQ, paymentLink }),
     });
   const threadId = thread();
   const base = {
@@ -326,8 +330,9 @@ async function duplicateAndRequisitesGuards() {
   ok((await prisma.order.count({ where: { conversationId: c.id } })) === 1, "guard: first order created");
   ok(!!(await conv(c.id)).requisitesSentAt, "guard: requisitesSentAt set after send_requisites");
   ok((await reqCount(c.id)) === 1, "guard: requisites sent exactly once");
-  const reqMsg = await prisma.message.findFirst({ where: { conversationId: c.id, direction: "OUT", text: { contains: "IBAN UA000000000000TEST" } } });
-  ok(!!reqMsg?.text?.includes("200 грив") && !reqMsg.text.includes("1 грив"), "amount: server uses order prepay (200), not the AI's number (1)", reqMsg?.text?.slice(0, 80));
+  const reqMsg = await prisma.message.findFirst({ where: { conversationId: c.id, direction: "OUT", text: { contains: PAY } } });
+  ok(!!reqMsg?.text?.includes("200 грн") && linkAmounts.join() === "200", "amount: server uses order prepay (200), not the AI's number (1)", { text: reqMsg?.text?.slice(0, 80), linkAmounts });
+  ok(!!reqMsg && !reqMsg.text.includes("IBAN") && !reqMsg.text.includes("ФОП") && !(await prisma.message.count({ where: { conversationId: c.id, text: { contains: "IBAN UA000000000000TEST" } } })), "pay: only the card link, FOP requisites are never sent");
 
   // Хід 2: той самий товар, інше відділення — замовлення ОНОВЛЮЄТЬСЯ на місці, без дубля
   const t2 = scripted([
@@ -364,7 +369,7 @@ async function duplicateAndRequisitesGuards() {
   const r3 = await buildReq(t3.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "А куди платити?" });
   if (r3.status === "ai") await r3.done;
   const res3 = toolResults(t3.calls[1]!).at(-1)!;
-  ok(res3.content.includes("надсилалися в цьому діалозі раніше"), "guard: repeat send_requisites blocked", res3.content.slice(0, 120));
+  ok(res3.content.includes("надсилалося в цьому діалозі раніше"), "guard: repeat send_requisites blocked", res3.content.slice(0, 120));
   ok((await reqCount(c.id)) === before, "guard: no second requisites message sent");
 }
 

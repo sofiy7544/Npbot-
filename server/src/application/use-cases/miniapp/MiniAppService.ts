@@ -3,7 +3,7 @@
  *
  *  - catalog(): вітрина з каталогу CRM (ціни, наявність, видимість) — моделі з кольорами;
  *  - afterOrder(): після замовлення з Mini App — діалог TELEGRAM у CRM, прив'язка замовлення до нього,
- *    підтвердження клієнту в бот і оплата: реквізити ФОП ЛИШЕ з налаштування власника (RequisitesService),
+ *    підтвердження клієнту в бот і оплата: посилання monobank на суму (з 18.12.2026 реквізити ФОП не надсилаємо),
  *    інакше — «реквізити надішле менеджер» + повідомлення адмінам в особисті. Робочі групи — ніколи.
  *
  * Клієнта (Customer.tgUserId) прив'язуємо до Telegram лише за номером, який підтвердив сам Telegram
@@ -12,7 +12,7 @@
 import type { Order, OrderItem, PrismaClient } from "@prisma/client";
 import type { ConversationService } from "../conversations/ConversationService.js";
 import { Phone } from "../../../domain/value-objects/Phone.js";
-import { REQUISITES_BY_MANAGER, requisitesMessage } from "../../../domain/sales-playbook.js";
+import { REQUISITES_BY_MANAGER, payLinkMessage } from "../../../domain/sales-playbook.js";
 import { amountDueNow, groupCatalog, miniAppConfirmation, miniLang, type CatalogItem, type MiniModel } from "../../../domain/miniapp.js";
 import type { WebAppUser } from "../../../shared/telegram-webapp.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -22,8 +22,8 @@ const log = makeLogger("miniapp");
 export type MiniAppDeps = {
   prisma: PrismaClient;
   conversations: Pick<ConversationService, "ensure" | "sendToCustomer" | "markRequisitesSent" | "linkCustomer" | "getConversation">;
-  /** Текст реквізитів ФОП із CRM або "" (не задано). */
-  requisites: () => Promise<string>;
+  /** Текст реквізитів ФОП із CRM або "" (не задано). З 18.12.2026 клієнтам не надсилається (лише оплата карткою). */
+  requisites?: () => Promise<string>;
   /** Еквайринг Mono: посилання на оплату з проставленою сумою (Apple Pay/картка). null — не налаштовано. */
   paymentLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
   /** Адміни в особистих (HTML). Ніколи не групи. */
@@ -80,13 +80,13 @@ export class MiniAppService {
       const sent = await this.d.conversations.sendToCustomer(latest, "bot", miniAppConfirmation(confirmView(order), l), { miniapp: true, orderId: String(order.id) });
       res.confirmed = sent.ok;
 
-      const req = await this.d.requisites().catch(() => "");
-      if (req) {
-        const due = amountDueNow(order);
-        const payUrl = this.d.paymentLink
-          ? await this.d.paymentLink({ amountUah: due, reference: String(order.id), destination: `Оплата замовлення ${order.number}` }).catch(() => null)
-          : null;
-        const r = await this.d.conversations.sendToCustomer(latest, "bot", requisitesMessage(req, due, payUrl), { requisites: true, orderId: String(order.id) });
+      // 18.12.2026 (власник): лише оплата карткою за посиланням monobank — реквізити ФОП для переказу не надсилаємо.
+      const due = amountDueNow(order);
+      const payUrl = this.d.paymentLink && due > 0
+        ? await this.d.paymentLink({ amountUah: due, reference: String(order.id), destination: `Оплата замовлення ${order.number}` }).catch(() => null)
+        : null;
+      if (payUrl) {
+        const r = await this.d.conversations.sendToCustomer(latest, "bot", payLinkMessage(due, payUrl), { requisites: true, payLink: true, orderId: String(order.id) });
         if (r.ok) {
           await this.d.conversations.markRequisitesSent(conv.id);
           res.requisites = "sent";
@@ -123,7 +123,7 @@ export class MiniAppService {
     const lines = [
       `🛍 <b>Замовлення з Telegram-магазину</b> · ${esc(order.number)} · ${order.total} ₴`,
       `${esc(telegramTitle(user))} · ${esc(order.cityName)}`,
-      noRequisites ? "⚠️ Реквізити ФОП у CRM не заповнені — надішліть клієнту вручну (діалог #" + conversationId + ")." : "",
+      noRequisites ? "⚠️ Посилання на оплату monobank не створилось (перевірте токен еквайрингу в CRM → Налаштування) — надішліть клієнту посилання вручну (діалог #" + conversationId + ")." : "",
     ].filter(Boolean);
     await admins.send(lines.join("\n") + link).catch(() => 0);
   }

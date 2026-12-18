@@ -12,6 +12,7 @@ import type { NovaPoshtaClient } from "../../ports/nova-poshta.js";
 import type { OrderNotifier } from "../../ports/notifier.js";
 import type { OrderService } from "../orders/OrderService.js";
 import type { ConversationService } from "./ConversationService.js";
+import type { CustomerOrders } from "../bot/CustomerOrders.js";
 import type { Catalog, CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { codFee, orderTerms, shippingCost, shopRulesText } from "../../../domain/shop-rules.js";
 import { customerOrderNo } from "../../../domain/miniapp.js";
@@ -27,7 +28,7 @@ import {
   detectHandoff,
   greeting,
   paymentDetailsLeak,
-  requisitesMessage,
+  payLinkMessage,
   stageFromReply,
   stockClaimIssue,
   totalMessage,
@@ -64,6 +65,8 @@ export type AgentDeps = {
   waitlist?: { subscribe(v: { sku: string; conversation: Conversation }): Promise<{ notifyByBot: boolean }> } | null;
   /** Етап 10: публічні посилання на фото з медіатеки для артикулів. */
   photos?: (skus: string[]) => Promise<string[]>;
+  /** 18.12.2026: «Мої замовлення» — список клієнту (у Telegram — з кнопками «Скасувати» під неоплаченими). */
+  customerOrders?: Pick<CustomerOrders, "showInDialog"> | null;
   now?: () => Date;
 };
 
@@ -112,9 +115,15 @@ export const ROLE_PROMPT = `Ти — продавчиня магазину StanS
 4) Клієнт хоче замовити → надішли форму ДОСЛІВНО:
 ${ORDER_FORM}
 5) Коли є дані (ПІБ, місто, відділення НП, телефон) і товари — виклич quote_total і встав його текст («До сплати N гривень» + блок умов) у відповідь ДОСЛІВНО, нічого не змінюючи.
-6) Клієнт обрав спосіб оплати → перевір місто/відділення (np_find_city, np_find_warehouses), виклич create_order (COD — накладений платіж із передоплатою 200 грн; PREPAID — повна оплата на рахунок ФОП), потім send_requisites — сервер сам надішле реквізити ФОП з налаштувань. Реквізити НІКОЛИ не пиши сам (ні IBAN, ні картку, ні ЄДРПОУ) — лише через send_requisites.
+6) Клієнт обрав спосіб оплати → перевір місто/відділення (np_find_city, np_find_warehouses), виклич create_order (COD — накладений платіж із передоплатою 200 грн; PREPAID — повна оплата), потім send_requisites — сервер сам надішле посилання на оплату карткою онлайн (monobank: Apple Pay / Google Pay / картка). Оплата — ЛИШЕ за цим посиланням: переказ на рахунок ФОП за реквізитами НЕ пропонуй і реквізитів НІКОЛИ не пиши (ні IBAN, ні картку, ні ЄДРПОУ). Чек після оплати за посиланням просити не треба.
 7) Оплату підтверджує лише менеджер. Не кажи «оплату отримано», доки менеджер не підтвердив.
 8) Якщо клієнт вирішив не замовляти — «${NOT_ORDERED}»
+
+Замовлення клієнта і скасування:
+- Клієнт питає про свої замовлення («які в мене замовлення», «що з моїм замовленням») або хоче скасувати / «почистити» / прибрати зайві → виклич my_orders: сервер сам надішле список його замовлень, а в Telegram під неоплаченими — кнопки «❌ Скасувати». Клієнт скасовує сам кнопкою (з підтвердженням); ти НЕ скасовуєш і НЕ кажеш «скасовано».
+- Скасування неоплаченого замовлення менеджеру НЕ передавай — достатньо my_orders. Після нього коротко поясни: «Натисніть «Скасувати» під потрібним замовленням».
+- Оплачене, з передоплатою, з чеком або вже відправлене замовлення скасовує лише менеджер → handoff_to_manager (reason return).
+- Не кажи «не бачу ваших замовлень» — спершу виклич my_orders.
 
 Наявність (дуже важливо):
 - Ціни, кольори, об'єми й наявність — ЛИШЕ з каталогу нижче або з search_catalog. Ніколи не вигадуй ціну, знижку, колір чи наявність.
@@ -255,7 +264,7 @@ export const TOOL_SPECS: ToolSpec[] = [
         payment_type: {
           type: "string",
           enum: ["COD", "PREPAID"],
-          description: "COD — накладений платіж із передоплатою 200 грн; PREPAID — повна оплата на рахунок ФОП",
+          description: "COD — накладений платіж із передоплатою 200 грн карткою онлайн; PREPAID — повна оплата карткою онлайн",
         },
         items: itemsSchema,
         comment: { ...nstr, description: "Побажання клієнта до замовлення" },
@@ -281,7 +290,7 @@ export const TOOL_SPECS: ToolSpec[] = [
   {
     name: "send_requisites",
     description:
-      "Сервер сам надсилає клієнту реквізити ФОП з налаштувань CRM (і прохання надіслати чек). Сам реквізити не пиши. Якщо реквізитів у налаштуваннях немає — діалог передається менеджеру.",
+      "Сервер сам надсилає клієнту посилання на оплату карткою онлайн (monobank) на суму відкритого замовлення. Реквізити ФОП не надсилаються й не пишуться. Якщо посилання не створилось — менеджеру повідомлено, він надішле його сам.",
     parameters: {
       type: "object",
       properties: { amount: { type: ["integer", "null"], description: "Скільки сплатити зараз: 200 (передоплата) або повна сума; null — не вказувати" } },
@@ -298,6 +307,12 @@ export const TOOL_SPECS: ToolSpec[] = [
       required: ["sku"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "my_orders",
+    description:
+      "Сервер сам надсилає клієнту список його замовлень у роботі (номер, товари, сума, статус). У Telegram під неоплаченими — кнопки «❌ Скасувати»: клієнт скасовує сам після підтвердження. Викликай, коли клієнт питає про свої замовлення або хоче скасувати чи прибрати зайві.",
+    parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
   },
   {
     name: "handoff_to_manager",
@@ -506,6 +521,22 @@ export class SalesAgent {
           ? `Записано: ${item.name}. Бот напише клієнту один раз, коли товар з'явиться. Скажи це клієнту коротко.`
           : `Записано: ${item.name}. Менеджер повідомить клієнта, коли товар з'явиться (тут бот сам написати не зможе). Скажи це клієнту коротко.`;
       }
+      case "my_orders": {
+        if (!this.d.customerOrders) return "Список замовлень недоступний — передай менеджеру (handoff_to_manager), якщо клієнт хоче щось змінити чи скасувати.";
+        const r = await this.d.customerOrders.showInDialog(ctx.conv);
+        if (!r.sent) throw new Error("Не вдалося надіслати список замовлень");
+        if (!r.lines.length) return "Клієнту надіслано: активних замовлень немає. Запропонуй оформити нове, якщо він хоче.";
+        const list = r.lines
+          .map((l) => `${customerOrderNo(l.number)} | ${l.items.join(", ")} | ${l.total} грн | ${l.status}${l.paid ? " | оплачено" : ""} | ${l.cancellable ? "клієнт може скасувати кнопкою" : "скасовує лише менеджер"}`)
+          .join("\n");
+        return [
+          "Список уже надіслано клієнту окремим повідомленням — НЕ повторюй його.",
+          list,
+          r.buttons
+            ? "Під неоплаченими є кнопки «❌ Скасувати». Коротко скажи: натисніть «Скасувати» під потрібним замовленням; після цього оформимо нове, якщо потрібно. Сам не скасовуй і менеджеру через це не передавай."
+            : "Кнопок скасування немає (канал не Telegram або всі замовлення вже оплачені / відправлені) — якщо клієнт хоче скасувати, передай менеджеру (handoff_to_manager, reason return).",
+        ].join("\n");
+      }
       case "handoff_to_manager": {
         const reason = HANDOFF_REASONS.includes(input.reason as HandoffReason) ? (input.reason as HandoffReason) : "other";
         await this.handoff(ctx, reason, String(input.summary ?? ""), typeof input.draft_reply === "string" ? input.draft_reply : null);
@@ -533,19 +564,15 @@ export class SalesAgent {
     });
   }
 
+  /**
+   * 18.12.2026 (власник): клієнт платить ЛИШЕ карткою онлайн за посиланням monobank — реквізити ФОП для переказу більше
+   * не надсилаємо. Назва інструмента (send_requisites) лишилась історична. Посилання не створилось — менеджер.
+   */
   private async sendRequisites(ctx: ToolCtx, amount: number | null): Promise<string> {
-    const req = await this.requisites();
-    if (!req) {
-      // Лише позначка й сповіщення менеджеру — ІІ далі веде розмову (клієнт не має лишатися без відповіді).
-      if (ctx.conv.handoffReason !== HANDOFF_LABEL.requisites_missing) {
-        await this.handoff(ctx, "requisites_missing", "Клієнт готовий оплатити, але «Реквізити ФОП» у CRM не заповнені. Надішліть реквізити вручну й заповніть їх у Налаштуваннях.", null, { keepAi: true });
-      }
-      return `Реквізитів у налаштуваннях немає — менеджеру повідомлено. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}» і далі допомагай з іншими питаннями.`;
-    }
-    if (ctx.requisitesSent) return "Реквізити вже надіслано в цій відповіді — не повторюй.";
-    // Не спамити реквізитами між повідомленнями: якщо їх уже надсилали в цьому діалозі й зараз НЕ створено нове замовлення — не повторювати.
+    if (ctx.requisitesSent) return "Посилання на оплату вже надіслано в цій відповіді — не повторюй.";
+    // Не спамити посиланнями між повідомленнями: якщо вже надсилали в цьому діалозі й зараз НЕ створено нове замовлення — не повторювати.
     if (!ctx.orderCreatedNow && ctx.conv.requisitesSentAt) {
-      return "Реквізити ФОП уже надсилалися в цьому діалозі раніше — повторно НЕ надсилай. Якщо клієнт питає про оплату, нагадай коротко, що реквізити вже надіслані вище, і попроси надіслати чек після оплати.";
+      return "Посилання на оплату вже надсилалося в цьому діалозі раніше — повторно НЕ надсилай. Якщо клієнт питає про оплату, нагадай коротко, що посилання вище; якщо воно не відкривається — handoff_to_manager (payment_failed).";
     }
     // Аудит 18.12.2026: суму рахує СЕРВЕР за відкритим замовленням діалогу (передоплата / повна сума).
     // Число від ІІ (amount) лише для журналу: клієнт міг попросити «посилання на 1 грн» — і ІІ підставляв це.
@@ -554,19 +581,24 @@ export class SalesAgent {
     if (amount != null && sum != null && Math.round(amount) !== sum) {
       log.warn({ convId: String(ctx.conv.id), aiAmount: amount, serverAmount: sum }, "agent.requisites_amount_overridden");
     }
+    if (!sum || !open) return "У цьому діалозі немає відкритого неоплаченого замовлення з сумою — спершу create_order, потім send_requisites.";
     // Еквайринг Mono: посилання на оплату з сумою замовлення (reference = id замовлення для вебхука).
-    let payUrl: string | null = null;
-    if (sum && open && this.d.paymentLink) {
-      payUrl = await this.d
-        .paymentLink({ amountUah: sum, reference: String(open.id), destination: "Оплата замовлення StanSmay" })
-        .catch(() => null);
+    const payUrl = this.d.paymentLink
+      ? await this.d.paymentLink({ amountUah: sum, reference: String(open.id), destination: "Оплата замовлення StanSmay" }).catch(() => null)
+      : null;
+    if (!payUrl) {
+      // Лише позначка й сповіщення менеджеру — ІІ далі веде розмову (клієнт не має лишатися без відповіді).
+      if (ctx.conv.handoffReason !== HANDOFF_LABEL.requisites_missing) {
+        await this.handoff(ctx, "requisites_missing", `Клієнт готовий оплатити ${sum} грн, але посилання monobank не створилось (перевірте токен еквайрингу в CRM → Налаштування). Надішліть клієнту посилання на оплату вручну.`, null, { keepAi: true });
+      }
+      return `Посилання на оплату зараз не створилось — менеджеру повідомлено. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}» і далі допомагай з іншими питаннями. Реквізити ФОП НЕ пропонуй.`;
     }
     const latest = (await this.d.conversations.getConversation(ctx.conv.id)) ?? ctx.conv;
-    const r = await this.d.conversations.sendToCustomer(latest, "ai", requisitesMessage(req, sum, payUrl), { requisites: true });
-    if (!r.ok) throw new Error(`Не вдалося надіслати реквізити: ${r.error.message}`);
+    const r = await this.d.conversations.sendToCustomer(latest, "ai", payLinkMessage(sum, payUrl), { requisites: true, payLink: true });
+    if (!r.ok) throw new Error(`Не вдалося надіслати посилання на оплату: ${r.error.message}`);
     ctx.requisitesSent = true;
     await this.d.conversations.markRequisitesSent(ctx.conv.id);
-    return "Реквізити й прохання надіслати чек уже надіслано окремим повідомленням. НЕ повторюй реквізити; коротко подякуй і нагадай надіслати чек після оплати.";
+    return "Посилання на оплату карткою вже надіслано окремим повідомленням. НЕ повторюй його; коротко подякуй. Чек просити не треба — банк повідомить нас про оплату сам.";
   }
 
   private async createOrder(input: Record<string, unknown>, ctx: ToolCtx): Promise<string> {
@@ -628,12 +660,13 @@ export class SalesAgent {
           `До сплати: ${Number(order.total)} гривень (доставка — за тарифами НП, оплачує покупець).`,
           payment === "COD"
             ? `Накладений платіж: передоплата ${t.prepay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.prepay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`
-            : `Повна оплата на рахунок ФОП: ${t.toPay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.toPay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`,
+            : `Повна оплата карткою: ${t.toPay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.toPay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`,
         ].join("\n");
       }
       return [
         `У цьому діалозі вже є активне замовлення ${customerOrderNo(existingOpen.number)} на суму ${existingOpen.total} грн — друге НЕ створюй.`,
-        `Автоматично змінити не можна (інший товар/кількість або замовлення вже готується до відправки). Виклич handoff_to_manager з коротким описом змін — менеджер відредагує його.`,
+        `Автоматично змінити не можна (інший товар/кількість або замовлення вже готується до відправки).`,
+        `Якщо клієнт хоче замість старого нове — виклич my_orders: він скасує старе неоплачене кнопкою, і тоді create_order спрацює. Якщо старе вже оплачене / відправлене або клієнт хоче саме змінити його — handoff_to_manager з коротким описом змін.`,
       ].join("\n");
     }
 
@@ -649,8 +682,8 @@ export class SalesAgent {
       created ? `Замовлення створено. Номер для клієнта: ${customerOrderNo(order.number)} (службовий «${order.number}» клієнту не пиши).` : `Таке замовлення вже існує: ${customerOrderNo(order.number)} (повторно не створено).`,
       `До сплати: ${Number(order.total)} гривень (доставка — за тарифами НП, оплачує покупець).`,
       payment === "COD"
-        ? `Накладений платіж: передоплата ${t.prepay} грн на рахунок ФОП, на пошті — ${t.cod} грн + комісія НП 20 грн + 2%. Далі виклич send_requisites з amount ${t.prepay}.`
-        : `Повна оплата на рахунок ФОП: ${t.toPay} грн, без комісії. Далі виклич send_requisites з amount ${t.toPay}.`,
+        ? `Накладений платіж: передоплата ${t.prepay} грн карткою онлайн, на пошті — ${t.cod} грн + комісія НП 20 грн + 2%. Далі виклич send_requisites з amount ${t.prepay}.`
+        : `Повна оплата карткою онлайн: ${t.toPay} грн, без комісії. Далі виклич send_requisites з amount ${t.toPay}.`,
     ].join("\n");
   }
 
@@ -701,7 +734,7 @@ function contextNote(conv: Conversation, history: Message[], now: Date): string 
     conv.title ? `Ім'я клієнта в профілі: ${conv.title} (для замовлення все одно уточни ПІБ отримувача).` : "",
     `Зараз: ${when} (Київ). ${freshTalk ? `Почни з привітання «${greeting(now)}».` : "Розмова триває — не вітайся вдруге."}`,
     upsold ? "Аксесуари вже пропонували — не повторюй." : "",
-    conv.requisitesSentAt ? "Реквізити клієнту вже надсилали." : "",
+    conv.requisitesSentAt ? "Посилання на оплату клієнту вже надсилали." : "",
     conv.funnelStage ? `Крок воронки: ${conv.funnelStage}.` : "",
   ]
     .filter(Boolean)
@@ -729,10 +762,10 @@ export function toApiMessages(history: Message[]): { role: "user" | "assistant";
   for (const { m } of keyed) {
     const role = m.direction === "IN" ? "user" : "assistant";
     if (!out.length && role === "assistant") continue;
-    // Етап 10: реквізити ФОП (надіслав сервер) у промпт ІІ не потрапляють — лише позначка.
+    // Етап 10: повідомлення з оплатою (надіслав сервер) у промпт ІІ не потрапляє — лише позначка.
     const isRequisites = m.direction === "OUT" && (m.meta as { requisites?: unknown } | null)?.requisites === true;
     const text = isRequisites
-      ? "[Реквізити ФОП і прохання надіслати чек надіслано клієнту окремим повідомленням]"
+      ? "[Посилання на оплату карткою надіслано клієнту окремим повідомленням]"
       : m.direction === "OUT" && m.author !== "ai"
         ? `[відповідь менеджера] ${m.text}`
         : m.text;

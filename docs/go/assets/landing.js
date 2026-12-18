@@ -121,7 +121,7 @@
     setText("payLabel", T.payTitle || "Оплата");
     setText("payCod", T.payCod || "Накладений платіж");
     setText("payCodSub", String(T.payCodSub || "").replace("{prepay}", money(SHIP.prepay || 200)).replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
-    setText("payFull", T.payFull || "Повна оплата на рахунок ФОП");
+    setText("payFull", T.payFull || "Повна оплата карткою онлайн");
     setText("payFullSub", T.payFullSub || "");
     setText("commentLabel", T.comment || "Коментар");
     setText("commentOpt", T.commentOpt || "");
@@ -388,7 +388,7 @@
   $("qtyMinus").addEventListener("click", function () { setQty(state.qty - 1); });
   $("qtyPlus").addEventListener("click", function () { setQty(state.qty + 1); });
 
-  /** Етап 13: обраний спосіб оплати — "cod" (наложка з передоплатою) або "card" (повна оплата на ФОП). */
+  /** Етап 13: обраний спосіб оплати — "cod" (наложка з передоплатою) або "card" (повна оплата карткою онлайн). */
   function payment() {
     var el = document.querySelector('input[name="pay"]:checked');
     return el && el.value === "card" ? "card" : "cod";
@@ -410,7 +410,7 @@
     if (old) setText("sumSave", "−" + money((old - t.unit) * state.qty));
     setText("sumShip", T.shippingFree || "за тарифами НП");
     var full = payment() === "card";
-    setText("sumCodLbl", full ? (T.fullLbl || "Оплата на рахунок ФОП") : T.codLbl);
+    setText("sumCodLbl", full ? (T.fullLbl || "Оплата карткою онлайн") : T.codLbl);
     setText("sumCod", money(full ? t.total : t.prepay));
     setText("sumHint", full ? (T.fullHint || "Доставку оплачуєте Новій Пошті за її тарифами. Комісії за наложку немає.")
       : String(T.freeHint || "").replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
@@ -810,6 +810,10 @@
     $("orderTitle").hidden = true; $("orderLead").hidden = true;
     setText("orderNo", id);
     setText("successSum", it.name + " · " + it.color + " × " + it.qty + " — " + money(o.total));
+    // 18.12.2026: оплата лише карткою онлайн (monobank) — кнопка, якщо сервер повернув посилання.
+    var pay = $("payBtn"), url = data && typeof data.payUrl === "string" && /^https:\/\//.test(data.payUrl) ? data.payUrl : "";
+    if (pay) { pay.hidden = !url; if (url) { pay.href = url; pay.textContent = T.payBtn || "Оплатити карткою онлайн"; } }
+    setText("successText", url && T.successTextPay ? T.successTextPay : T.successText);
     $("success").hidden = false;
     $("order").scrollIntoView({ block: "start", behavior: "smooth" });
     $("success").focus({ preventScroll: true });

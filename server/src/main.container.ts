@@ -30,7 +30,9 @@ import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehouse
 import { OrderService, type OrderStockHooks } from "./application/use-cases/orders/OrderService.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { TtnApprovalService, type Button as TtnButton } from "./application/use-cases/orders/TtnApprovalService.js";
-import { receiptText, suppliesArrivalText } from "./domain/group-posts.js";
+import type { Order } from "@prisma/client";
+import { paymentReceivedText, receiptText, suppliesArrivalText } from "./domain/group-posts.js";
+import { isSiteCheckout } from "./domain/site-payment.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
 import type { OrderNotifier } from "./application/ports/notifier.js";
 import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
@@ -77,6 +79,7 @@ import { SocialService } from "./application/use-cases/social/SocialService.js";
 import { SocialBrowserService } from "./application/use-cases/social/SocialBrowserService.js";
 import { SiteService } from "./application/use-cases/site/SiteService.js";
 import { ShopBotQueries } from "./application/use-cases/bot/ShopBotQueries.js";
+import { CustomerOrders } from "./application/use-cases/bot/CustomerOrders.js";
 import type { BotState } from "./infrastructure/telegram/BotSupervisor.js";
 import type { NodeStatus } from "./presentation/http/live-routes.js";
 import type { NovaPoshtaClient } from "./application/ports/nova-poshta.js";
@@ -327,6 +330,23 @@ export async function buildContainer() {
     if (p.source) await api.copyMessage(chatId, p.source.chatId, p.source.messageId).catch((e) => log.warn({ err: String(e) }, "receipt.copy_failed"));
     return true;
   };
+  // 18.12.2026 (власник): кожна отримана оплата — у «Чеки» та в групи з галочкою «Оплати» (напр. «Платежі ФОП»).
+  const paymentPost = async (o: Order, actor: string): Promise<number> => {
+    const api = tgApi();
+    if (!api) return 0;
+    const chats = [...new Set([...(await telegramChats.purposeChats("payments")), ...(await telegramChats.purposeChats("payments_log"))])];
+    if (!chats.length) return 0;
+    const text = paymentReceivedText({
+      at: new Date(), number: o.number, customer: `${o.lastName} ${o.firstName}`.trim() || null,
+      channel: isSiteCheckout(o.externalId) ? "SITE" : o.source, paymentType: o.paymentType, total: o.total, shippingCost: o.shippingCost,
+      prepaidAmount: o.prepaidAmount, isPaid: o.isPaid, actor, crmUrl: crmLink() ? `${crmLink()}#order-${o.id}` : null,
+    });
+    let sent = 0;
+    for (const chatId of chats) {
+      await api.sendMessage(chatId, text, { parse_mode: "HTML", link_preview_options: { is_disabled: true } }).then(() => sent++).catch((e) => log.warn({ err: String(e) }, "payment_post.failed"));
+    }
+    return sent;
+  };
   const announceArrival = async (a: { no: string; supplier: string | null; lines: Array<{ productId: bigint; sku: string; qty: number }>; by: string | null }) => {
     const chatId = await telegramChats.purposeChat("supplies");
     const api = tgApi();
@@ -415,6 +435,13 @@ export async function buildContainer() {
       }
     },
   };
+  // 18.12.2026: «Мої замовлення» + самостійне скасування неоплаченого замовлення в Telegram-боті.
+  const customerOrders = new CustomerOrders({
+    prisma,
+    orders: orderService,
+    conversations: conversationService,
+    admins: () => (adminNotifier.targets().length ? adminNotifier : null),
+  });
   const salesAgent = new SalesAgent({
     llm: liveLlm,
     get model() {
@@ -436,6 +463,7 @@ export async function buildContainer() {
     admins: adminNotifier,
     waitlist: { subscribe: (v) => waitlist.subscribeConversation(v) },
     photos: (skus) => productPhotos(skus),
+    customerOrders,
   });
   /** Фото для send_photos: фото товару з сайту + до 2 фото з медіатеки з тегом-артикулом (лише схвалені). */
   const productPhotos = async (skus: string[]): Promise<string[]> => {
@@ -479,7 +507,8 @@ export async function buildContainer() {
     receiptGroup,
   });
   // Етап 10: менеджер підтвердив оплату → подяка клієнту в той самий діалог (шаблон магазину).
-  orderService.onPaymentConfirmed = async (order) => {
+  orderService.onPaymentConfirmed = async (order, actor) => {
+    await paymentPost(order, actor).catch(() => 0);
     if (!order.conversationId) return;
     const conv = await conversationService.getConversation(order.conversationId);
     if (!conv || conv.channel === "THREADS" || conv.optOut) return;
@@ -767,10 +796,18 @@ export async function buildContainer() {
           .catch(() => undefined);
       }
       const warn = short ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.` : "";
+      // 18.12.2026: замовлення з сайту — оплату записуємо самі, і воно підтверджується (лише сайт; інші канали — як раніше).
+      const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch(() => null) : null;
+      const next = rec?.recorded
+        ? rec.confirmed
+          ? "Оплату записано, замовлення з сайту підтверджено автоматично — можна створювати ТТН."
+          : "Оплату записано в замовлення."
+        : "Перевірте й підтвердьте відправку.";
       await adminNotifier
-        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. Перевірте й підтвердьте відправку.${warn}`)
+        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${escTg(o.number)}` : ""}${who ? ` · ${escTg(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
         .catch(() => undefined);
-      await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
+      // Оплату вже записано (сайт) — у «Чеки» пішло «Оплату отримано»; «чек на перевірку» не дублюємо.
+      if (!rec?.recorded) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
     },
   };
 
@@ -829,6 +866,7 @@ export async function buildContainer() {
     integrations,
     botControl,
     shopQueries,
+    customerOrders,
     liveStatus,
     // етап 7
     threads,

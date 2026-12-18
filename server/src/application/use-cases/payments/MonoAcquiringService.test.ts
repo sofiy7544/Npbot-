@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { SecretBox } from "../../../infrastructure/security/SecretBox.js";
-import { requisitesMessage } from "../../../domain/sales-playbook.js";
+import { payLinkMessage } from "../../../domain/sales-playbook.js";
 import { MonoAcquiringService } from "./MonoAcquiringService.js";
 
 const box = new SecretBox(Buffer.alloc(32, 7), "generated");
@@ -65,16 +65,14 @@ async function testWebhookSignature(): Promise<void> {
 }
 
 function testMessage(): void {
-  const req = "ФОП Сміян Павло\nIBAN UA…";
-  const withLink = requisitesMessage(req, 2999, "https://pay.mbnk.biz/inv_1");
-  assert.ok(withLink.includes("https://pay.mbnk.biz/inv_1"), "є посилання");
-  assert.ok(withLink.includes("2999"), "є сума");
-  assert.ok(withLink.includes("Apple Pay"), "згадано Apple Pay");
-  assert.ok(withLink.includes("IBAN UA…"), "реквізити лишаються запасним способом");
-  const noLink = requisitesMessage(req, 2999, null);
-  assert.ok(noLink.includes("Сума до сплати: 2999"), "без токена — звичайний текст");
-  assert.ok(!noLink.includes("pay.mbnk.biz"), "без токена — без посилання");
-  console.log("✅ mono: текст реквізитів із посиланням та без");
+  // 18.12.2026 (власник): клієнту — лише посилання на оплату карткою, реквізити ФОП не надсилаються.
+  const msg = payLinkMessage(2999, "https://pay.mbnk.biz/inv_1");
+  assert.ok(msg.includes("https://pay.mbnk.biz/inv_1"), "є посилання");
+  assert.ok(msg.includes("2999"), "є сума");
+  assert.ok(msg.includes("Apple Pay"), "згадано Apple Pay");
+  assert.ok(!/ФОП|IBAN|реквізит/i.test(msg), "без реквізитів ФОП");
+  assert.ok(!/надішліть[^.]*чек/i.test(msg), "чек не просимо — банк повідомляє сам");
+  console.log("✅ mono: повідомлення з посиланням на оплату (без реквізитів)");
 }
 
 async function main(): Promise<void> {

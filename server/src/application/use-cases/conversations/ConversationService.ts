@@ -3,7 +3,7 @@
  * операції CRM (список, картка, відповідь менеджера, увімкнути/вимкнути ІІ).
  */
 import type { Channel, Conversation, ConversationStatus, Message, Prisma, PrismaClient } from "@prisma/client";
-import type { ChannelSender } from "../../ports/channel-sender.js";
+import type { ChannelButton, ChannelSender } from "../../ports/channel-sender.js";
 import { MAX_MESSAGE_LEN, splitMessage } from "../../ports/channel-sender.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -385,8 +385,11 @@ export class ConversationService {
     author: string,
     text: string,
     meta: Record<string, unknown> = {},
-    /** at — час відправки за годинником виклику (ThreadsAutoReply рахує ліміти за своїм годинником). */
-    opts: { at?: Date } = {},
+    /**
+     * at — час відправки за годинником виклику (ThreadsAutoReply рахує ліміти за своїм годинником).
+     * buttons — 18.12.2026: кнопки під останньою частиною повідомлення (Telegram; інші канали ігнорують).
+     */
+    opts: { at?: Date; buttons?: ChannelButton[][] } = {},
   ): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
@@ -454,10 +457,15 @@ export class ConversationService {
       author.startsWith("ai") &&
       (await this.prisma.message.count({ where: { conversationId: conv.id, direction: "OUT" } }).catch(() => 1)) === 0;
     const saved: Message[] = [];
-    for (const part of splitMessage(body, MAX_MESSAGE_LEN[conv.channel])) {
+    const parts = splitMessage(body, MAX_MESSAGE_LEN[conv.channel]);
+    const buttons = conv.channel === "TELEGRAM" && opts.buttons?.length ? opts.buttons : null;
+    if (buttons) meta = { ...meta, buttons: buttons.flat().map((b) => b.text) };
+    for (const [i, part] of parts.entries()) {
+      const last = i === parts.length - 1;
       const r = await this.sender.send({
         channel: conv.channel, externalThreadId: conv.externalThreadId, replyTo,
         ...(shopButton ? { shopButton: true } : {}), ...(humanAgent ? { humanAgent: true } : {}), ...(privateReply ? { privateReply: true } : {}),
+        ...(buttons && last ? { buttons } : {}),
       }, part);
       shopButton = false;
       if (!r.ok) {

@@ -23,6 +23,8 @@ import { ASK_TEXT, LINK_HELP, capNote, draftMessages, linkHeader } from "./threa
 import { makeLogger } from "../../shared/logger.js";
 import { T, langOf, phoneKeyboard, renderCatalog, renderOrders, shopKeyboard } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
+import type { CustomerOrders } from "../../application/use-cases/bot/CustomerOrders.js";
+import { CANCEL_CB, CANCEL_CB_RE, CANCEL_KEPT_TEXT, cancelButton, cancelConfirmText, cancelledText } from "../../domain/customer-cancel.js";
 
 const log = makeLogger("tg.handlers");
 
@@ -82,6 +84,8 @@ export type Handlers = {
   inventory?: InventoryService | null;
   /** Етап 10: «Повідомити, коли з'явиться» — посилання з сайту t.me/<бот>?start=wl_<артикул>. */
   waitlist?: Pick<WaitlistService, "subscribe"> | null;
+  /** 18.12.2026: «Мої замовлення» з кнопкою «Скасувати» (лише неоплачені, лише свої, після підтвердження). */
+  customerOrders?: Pick<CustomerOrders, "openForTg" | "ownedLine" | "cancel"> | null;
 };
 
 /** Привітання адміна магазину в особистому чаті. */
@@ -242,7 +246,11 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
     const l = langOf(ctx);
     const orders = await deps.shop.queries.ordersByTgUser(ctx.from.id).catch(() => null);
     if (orders && orders.length) {
-      await ctx.reply(renderOrders(orders, l), { parse_mode: "HTML" });
+      // 18.12.2026: під списком — «❌ Скасувати» для неоплачених замовлень (лише в особистому чаті).
+      const open = ctx.chat.type === "private" && deps.customerOrders ? await deps.customerOrders.openForTg(ctx.from.id).catch(() => []) : [];
+      const rows = open.filter((o) => o.cancellable).map((o) => [cancelButton(o.id, o.number)]);
+      const kb = rows.length ? { inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) } : undefined;
+      await ctx.reply(renderOrders(orders, l), { parse_mode: "HTML", ...(kb ? { reply_markup: kb } : {}) });
       return;
     }
     if (ctx.chat.type !== "private") {
@@ -750,6 +758,58 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     const text = await deps.threads.observer.handleTelegramAction(action, id, `telegram:${ctx.from.id}:${name}`);
     await ctx.answerCallbackQuery({ text: text.slice(0, 190) }).catch(() => {});
     log.info({ action, id: String(id), by: ctx.from.id }, "threads.tg_action");
+  });
+
+  // ── 18.12.2026: клієнт скасовує своє неоплачене замовлення (oca — спитати, ocx — так, ocn — ні) ──
+  bot.callbackQuery(CANCEL_CB_RE, async (ctx) => {
+    const m = ctx.match as RegExpMatchArray;
+    const action = m[1] as "a" | "x" | "n";
+    const orderId = BigInt(m[2]!);
+    if (!deps.customerOrders || ctx.chat?.type !== "private") {
+      await ctx.answerCallbackQuery({ text: "Напишіть нам — менеджер допоможе" }).catch(() => {});
+      return;
+    }
+    const svc = deps.customerOrders;
+    if (action === "n") {
+      await ctx.answerCallbackQuery().catch(() => {});
+      await ctx.editMessageText(CANCEL_KEPT_TEXT).catch(() => {});
+      return;
+    }
+    if (action === "a") {
+      const line = await svc.ownedLine(ctx.from.id, orderId).catch(() => null);
+      if (!line) {
+        await ctx.answerCallbackQuery({ text: "Замовлення не знайдено серед Ваших", show_alert: true }).catch(() => {});
+        return;
+      }
+      if (!line.cancellable) {
+        const why = line.status === "CANCELLED" ? "Це замовлення вже скасоване." : "Це замовлення вже оплачене або відправлене — скасувати його може менеджер. Напишіть нам.";
+        await ctx.answerCallbackQuery({ text: why, show_alert: true }).catch(() => {});
+        return;
+      }
+      await ctx.answerCallbackQuery().catch(() => {});
+      await ctx.reply(cancelConfirmText(line), {
+        reply_markup: { inline_keyboard: [[
+          { text: "✅ Так, скасувати", callback_data: `${CANCEL_CB.yes}:${orderId}` },
+          { text: "Ні, залишити", callback_data: `${CANCEL_CB.no}:${orderId}` },
+        ]] },
+      });
+      return;
+    }
+    // action === "x": скасувати (сервіс ще раз перевіряє власника й правила на свіжих даних).
+    const who = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || (ctx.from.username ? `@${ctx.from.username}` : null);
+    const r = await svc.cancel(ctx.from.id, orderId, who).catch((e) => {
+      log.error({ err: String(e) }, "customer_cancel.crashed");
+      return { ok: false as const, reason: "Не вдалося скасувати — напишіть, будь ласка, менеджер допоможе." };
+    });
+    await ctx.answerCallbackQuery(r.ok ? { text: "Скасовано" } : { text: r.reason.slice(0, 190), show_alert: true }).catch(() => {});
+    if (r.ok) {
+      // Підтвердження вже пішло в діалог (його бачать ІІ і CRM); кнопки під питанням прибираємо.
+      if (r.toldInDialog) await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      else await ctx.editMessageText(cancelledText(r.number)).catch(() => {});
+    } else {
+      await ctx.editMessageText(r.reason).catch(() => {});
+    }
+    log.info({ orderId: String(orderId), by: ctx.from.id, ok: r.ok }, "customer_cancel.button");
   });
 
   bot.on("callback_query:data", async (ctx) => {

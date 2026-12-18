@@ -187,6 +187,9 @@ payments never exceed the total. Suppliers are archived, never deleted. Test: `n
 Posta = "shipping" — `orders/TtnApprovalService` (setting `ttn.confirmInPosta`): CRM/group «Створити ТТН» only posts a card with
 `ttnc_ok|no:<orderId>` buttons (admins only); decision claimed once via Setting key `ttn.decision:<eventId>`; failure releases it.
 Чеки = "payments" — `receiptGroup` in `HandleIncomingMessageUseCase` (copies the Telegram file); admin DM only as fallback.
+«Оплату отримано» (18.12.2026, owner): `OrderService.onPaymentConfirmed(order, actor)` → `paymentPost` in `main.container.ts` →
+`group-posts.ts paymentReceivedText` (Kyiv date, prepayment, COD left, total) to Чеки AND every ACTIVE chat with purpose
+"payments_log" (CRM groups table, checkbox «Оплати», e.g. «Платежі ФОП»; never overwrites shipping/payments/supplies).
 ПОСТАВКИ = "supplies" — `PurchaseService.announceArrival`. Group texts: `domain/group-posts.ts`. Tests: `test:group-posts`, `test:bot-roles`.
 
 **Social Engine** (`notes/social-engine/`): no Meta app needed, no unofficial libraries (audit in `github-audit.md`). Pure
@@ -242,6 +245,34 @@ is on. Services without the source (old tests) see all channels. Test: `npm run 
 
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
+
+**COD + «paid»** (18.12.2026, SB-1028): `shop-rules.ts codPaidShortfall` — a COD order may be marked `isPaid` only when the whole
+goods sum is paid; `OrderService.update` refuses otherwise (`validation.cod_paid_partial`), `CreateTtnForOrderUseCase` and
+`TtnApprovalService.request` refuse a TTN for such a record (it would go out without COD). CRM: COD orders show «Передоплату
+отримано» (prepaidAmount = prepayRequired) and «Оплачено повністю» (isPaid + prepaidAmount = total, with confirm) instead of the toggle.
+
+**Customer orders / self-cancel** (18.12.2026): `bot/CustomerOrders.ts` + pure `domain/customer-cancel.ts`. AI tool `my_orders`
+sends the client their open orders; in Telegram unpaid ones get «❌ Скасувати» buttons (`oca:<id>` → confirm `ocx|ocn:<id>`,
+handler in `handlers.ts`, private chats only; `/order` shows the same buttons). Owner = `Customer.tgUserId` or the TELEGRAM
+conversation of that user. Cancellable only NEW/CONFIRMED, not paid, prepaidAmount 0, no receipt, no live shipment — else manager.
+Cancel goes through `OrderService.update` (stock released, event actor `customer:telegram:<id>`), confirmation is recorded in the
+dialog (author `system`), admins get a DM. `ChannelTarget.buttons` / `sendToCustomer(..., { buttons })` add inline buttons
+(Telegram only). Tests: `test:stage10` (7.1c), `scripts/bot-roles.test.ts`.
+
+**Site orders: payment first** (18.12.2026, `notes/site-payment-first.md`): pure `domain/site-payment.ts`. Applies ONLY to orders
+from the site cart (`externalId` "site:…", any attribution `source`, not `callback`); Mini App ("tg:…"), bot dialogs ("conv-…"),
+CRM ("crm:…") keep their own rules — channels have different rules, don't widen it. Until paid (COD: prepayment ≥ 200 / whole
+sum if cheaper; PREPAID: isPaid) `OrderService.update` refuses CONFIRMED/SHIPPED (`validation.site_unpaid`), `CreateTtnForOrderUseCase`
+and `TtnApprovalService.request` refuse a TTN. Recording the payment on a NEW site order auto-confirms it. Mono webhook →
+`OrderService.recordOnlinePayment` (site only, amount ≥ due) records prepayment/isPaid itself. Site + server reject phones whose
+last 7 digits are all the same (`sitePhoneLooksFake`). CRM: `sitePayWait` hides the main action and shows a notice. Test: `test:stage10` (7.1d, 9.2).
+
+**Card only, no FOP transfer** (18.12.2026, owner, ALL channels): customers pay only via the Mono acquiring link (Apple Pay /
+Google Pay / card). `sales-playbook.ts payLinkMessage` replaced `requisitesMessage`; SalesAgent `send_requisites` (historic name)
+and `MiniAppService.afterOrder` send only the link — no link → `REQUISITES_BY_MANAGER` text («посилання надішле менеджер») +
+admin hint. FOP requisites stay stored (owner-only setting, leak guard) but are never sent. Texts: `shop-rules.ts` terms, `miniapp.ts`,
+`shop-commands.ts`, `public/tg/app.js`, site `docs/` (+ `/go/` shows a pay button from `payUrl`). CRM: «💳 Посилання на оплату» →
+`POST /api/crm/orders/:id/pay-link` (amountDueNow, event `pay_link`) for manual channels (Instagram, phone, CRM orders).
 
 ---
 

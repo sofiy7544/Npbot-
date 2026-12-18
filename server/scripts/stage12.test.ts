@@ -160,10 +160,13 @@ async function main() {
   const sender = new RoutingChannelSender({ TELEGRAM: new TelegramCustomerSender(() => api, () => SHOP) });
   const conversations = new ConversationService(prisma, sender);
   const adminDms: string[] = [];
+  let payLinkOn = true;
   const miniApp = new MiniAppService({
     prisma,
     conversations,
     requisites: () => c.requisites.get(),
+    // 18.12.2026: клієнту — лише посилання monobank (реквізити ФОП не надсилаються).
+    paymentLink: async (o: { amountUah: number }) => (payLinkOn ? `https://pay.mbnk.biz/s12-${o.amountUah}` : null),
     admins: () => ({ send: async (t: string) => (adminDms.push(t), ADMINS.length) }),
     catalog: () => c.catalog.all,
     siteBase: () => "https://stanleybrand.com.ua/",
@@ -253,10 +256,10 @@ async function main() {
   assert(o1?.conversation?.channel === "TELEGRAM" && o1.conversation.externalThreadId === String(U1) && /Олена Коваль @olena_test/.test(o1.conversation.title ?? ""), "замовлення прив'язане до діалогу TELEGRAM цього користувача", o1?.conversation);
   assert(o1?.customer?.tgUserId === BigInt(U1), "номер підтвердив Telegram → клієнт прив'язаний до Telegram (для /order)", o1?.customer?.tgUserId);
   const dms = calls.filter((x) => x.method === "sendMessage" && x.payload.chat_id === U1).map((x) => String(x.payload.text));
-  assert(dms.length === 2 && dms[0]!.includes(`Ваше замовлення №${o1!.number.replace(/\D/g, "")} прийнято`) && !dms[0]!.includes(o1!.number) && /передоплата 200 ₴ на рахунок ФОП/.test(dms[0]!), "бот написав клієнту підтвердження з товарами й умовами", dms);
-  assert(/ФОП Тестовий/.test(dms[1] ?? "") && /Сума до сплати: 200 гривень/.test(dms[1] ?? "") && /надішліть чек/.test(dms[1] ?? ""), "реквізити — з CRM, сума передоплати й прохання про чек", dms[1]);
+  assert(dms.length === 2 && dms[0]!.includes(`Ваше замовлення №${o1!.number.replace(/\D/g, "")} прийнято`) && !dms[0]!.includes(o1!.number) && /передоплата 200 ₴ карткою онлайн/.test(dms[0]!) && !/ФОП/.test(dms[0]!), "бот написав клієнту підтвердження з товарами й умовами", dms);
+  assert(/https:\/\/pay\.mbnk\.biz\/s12-200/.test(dms[1] ?? "") && /Оплатити 200 грн карткою онлайн/.test(dms[1] ?? "") && !/ФОП|IBAN/.test(dms[1] ?? ""), "оплата — посилання monobank на передоплату 200 (реквізити ФОП не надсилаються, хоч і задані в CRM)", dms[1]);
   assert(calls.every((x) => !("chat_id" in x.payload) || Number(x.payload.chat_id) > 0), "лише особисті чати — жодної групи");
-  assert(!!(await prisma.conversation.findFirst({ where: { channel: "TELEGRAM", externalThreadId: String(U1), requisitesSentAt: { not: null } } })), "діалог позначено «реквізити надіслано» (чек прив'яжеться до замовлення)");
+  assert(!!(await prisma.conversation.findFirst({ where: { channel: "TELEGRAM", externalThreadId: String(U1), requisitesSentAt: { not: null } } })), "діалог позначено «посилання на оплату надіслано»");
   assert((await prisma.message.count({ where: { conversation: { externalThreadId: String(U1) }, direction: "OUT", author: "bot" } })) === 2, "повідомлення видно в CRM «Діалоги» (автор — бот магазину)");
   assert(adminDms.length === 1 && adminDms[0]!.includes(o1!.number) && adminDms[0]!.includes("/crm#order-"), "адмінам в особисті — нове замовлення з Telegram-магазину", adminDms);
 
@@ -266,15 +269,16 @@ async function main() {
 
   // Чужий номер без підтвердження Telegram — клієнт НЕ прив'язується (щоб не відкрити чужі замовлення в /order).
   await c.requisites.set("", "stage12-test");
+  payLinkOn = false;
   calls.length = 0;
   const u2 = { id: U2, first_name: "Ігор", language_code: "ru" };
   const r2 = await call("POST", "/api/tg/miniapp/order", { ...orderBody("TG-B1", PH(2), { initData: initData(u2) }), order: { ...orderBody("TG-B1", PH(2)).order, payment: "prepaid", lang: "ru" } });
   const o2 = await prisma.order.findFirst({ where: { externalId: `tg:${U2}:TG-B1` }, include: { customer: true } });
-  assert(r2.status === 201 && o2?.paymentType === "PREPAID" && o2.prepayRequired === 0, "повна оплата на ФОП — без передоплати");
+  assert(r2.status === 201 && o2?.paymentType === "PREPAID" && o2.prepayRequired === 0, "повна оплата карткою — без передоплати");
   assert(o2?.customer?.tgUserId === null && o2.conversationId !== null, "номер не підтверджено Telegram → клієнт не прив'язаний, лише діалог", o2?.customer);
   const dms2 = calls.filter((x) => x.method === "sendMessage").map((x) => String(x.payload.text));
   assert(/Спасибо! Ваш заказ №\d+ принят/.test(dms2[0] ?? "") && /Полная оплата/.test(dms2[0] ?? ""), "мова — з Telegram (ru)", dms2[0]);
-  assert(dms2[1] === REQUISITES_BY_MANAGER && adminDms.at(-1)!.includes("Реквізити ФОП у CRM не заповнені"), "реквізитів немає → «реквізити надішле менеджер» + адмінам підказка", { dm: dms2[1], admin: adminDms.at(-1) });
+  assert(dms2[1] === REQUISITES_BY_MANAGER && adminDms.at(-1)!.includes("Посилання на оплату monobank не створилось"), "посилання не створилось → «посилання надішле менеджер» + адмінам підказка", { dm: dms2[1], admin: adminDms.at(-1) });
   const foreign = await call("POST", "/api/tg/miniapp/order", orderBody("TG-B2", PH(1), { initData: initData(u2), contact: contactProof(U1, PH(1)) }));
   const cust1 = await prisma.customer.findUnique({ where: { phone: PH(1) } });
   assert(foreign.status === 201 && cust1?.tgUserId === BigInt(U1), "чужий номер (+ чужий підтверджений контакт) не перепривʼязує клієнта", cust1?.tgUserId);
