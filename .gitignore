@@ -33,3 +33,7 @@ server/data/
 
 # Redis snapshot written by a local redis-server
 dump.rdb
+
+# Claude Code: personal, not shared
+CLAUDE.local.md
+.claude/settings.local.json

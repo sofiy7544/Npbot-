@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./server/dist/**)",
+      "Read(./server/logs/**)",
+      "Read(./**/*.tsbuildinfo)",
+      "Read(./**/.env)"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+# Dialogs and the AI sales agent
+
+Flow: channel message → `HandleIncomingMessageUseCase` (per-conversation lock) → `SalesAgent` (tool loop) → `ConversationService.sendToCustomer`.
+Texts/rules: `domain/sales-playbook.ts` (verbatim templates, hand-off rules BEFORE the LLM, leak guards), `domain/shop-rules.ts`.
+Customer pays only by the Mono link (`../payments/CLAUDE.md`); the LLM never writes requisites or links itself.
+
+## Notes (moved from the root CLAUDE.md, 18.12.2026)
+
+**Stage 2** (README «Етап 2»): Meta webhook (`/webhooks/meta`) + Telegram customer DMs →
+`Conversation`/`Message` → `HandleIncomingMessageUseCase` → `SalesAgent` (Claude, manual tool loop:
+search_catalog, np_find_city, np_find_warehouses, create_order → `OrderService.create()`,
+handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». Stage 3 — market analytics.
+
+**Stage 10** (README «Етап 10», `server/INTEGRATIONS.md#етап-10-…`): shop voice + funnel — pure
+`domain/sales-playbook.ts` (verbatim templates, `detectHandoff` rules run BEFORE the LLM, `paymentDetailsLeak`,
+`stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment to
+ФОП, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`). Requisites live ONLY in
+the encrypted setting `secret.requisites` (`RequisitesService`, owner-only) and are sent by the server tool
+`send_requisites`, never written by the LLM nor kept in its history. A receipt photo/PDF only sets `receiptAt`
+(«чек отримано — перевірити») — payment is never auto-confirmed. Temperature hours + old-price gating
+(`oldPriceVerified`) + card footer per channel: `domain/product-specs.ts` (single source). Site orders are repriced
+from CRM `Product.price` in `server.ts acceptOrder`. Clients: `clients/ClientService` (import ≤5000, idempotent by
+phone, segments via `domain/client-segments.ts`, Meta audience CSV). `waitlist/WaitlistService` (bot notifies once,
+private chats only), `conversations/FollowUpService` (one follow-up, 10–21 Kyiv). `media/MediaLibrary` (bytea, sharp
+1600/400, `/media/lib/:id(.jpg|_thumb.jpg)`, autopilot pick by tags); `ContentService.create` takes `text`/`mediaId`
+(text-only = THREADS only). NP: public lookups never use mock in production (keyless real NP, 503 on failure).
+Routes: `presentation/http/stage10-routes.ts`. Migration `9_stage10`. Test: `npm run test:stage10`.
+
+**Dialog channels** (`domain/dialog-channels.ts`, setting `dialogs.channels`, default `["TELEGRAM"]`, CRM → Налаштування →
+«Діалоги: канали», change → `AuditLog settings.dialogs_channels`): a disabled channel deletes nothing — incoming messages/comments are
+saved silently (no AI, no hold-ack, no profile lookup, no alerts), hidden from `ConversationService.list/unreadTotal/get` (get → `{disabled:true}`),
+dashboard «Потрібна дія» and the daily report; `sendToCustomer` refuses any author (`channel.disabled`); follow-ups, Threads drafts and
+`ThreadsAutoReply` stop (`threadsReplies.auto` itself untouched); `SocialService.intake` refuses; «Соцмережі» menu hidden when only Telegram
+is on. Services without the source (old tests) see all channels. Test: `npm run test:dialogs`.

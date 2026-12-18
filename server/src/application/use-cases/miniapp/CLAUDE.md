@@ -1,0 +1,15 @@
+# Telegram Mini App shop (/tg/)
+
+## Notes (moved from the root CLAUDE.md, 18.12.2026)
+
+**Stage 12** (README «Етап 12»): Telegram Mini App shop at `/tg/` — static `public/tg/{index.html,app.css,app.js}`
+(no inline handlers: strict CSP in `presentation/http/miniapp-routes.ts`, X-Frame-Options removed via `reply.raw`).
+`shared/telegram-webapp.ts` verifies `initData` (HMAC key = HMAC("WebAppData", bot token), ≤ 24 h) and the signed
+`requestContact` response. Orders go through `server.ts acceptOrder(..., tweak)` (source `TELEGRAM`, utm
+`telegram_miniapp`, CRM prices), then `MiniAppService.afterOrder` (never throws): links the TELEGRAM conversation,
+links `Customer.tgUserId` **only** for a Telegram-verified phone of the same user, DMs confirmation + requisites from
+`RequisitesService` (else «менеджер надішле»), alerts admins. `CustomerOrderUpdates.onStatus` (via the order hooks
+wrapper in `main.container.ts`) DMs confirmed / shipped+TTN / delivered once each (`OrderEvent customer_dm:<kind>`,
+no TTN in NP mock mode). Grouping/texts: `domain/miniapp.ts`. Bot: menu button synced in `shop-commands.ts`
+(`tg.menu_button_synced`), short `/start` with one web_app button, first AI reply gets `shopButton`. No migration.
+Test: `npm run test:stage12`.
