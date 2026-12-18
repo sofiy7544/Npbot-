@@ -823,7 +823,10 @@ export async function buildContainer() {
       }
     },
     onPaid: async (p: { orderId: bigint; invoiceId: string; amountUah: number }) => {
-      const o = await prisma.order.findUnique({ where: { id: p.orderId } }).catch(() => null);
+      const o = await prisma.order.findUnique({ where: { id: p.orderId } }).catch((e) => {
+        log.warn({ orderId: String(p.orderId), err: String(e) }, "mono.order_read_failed");
+        return null;
+      });
       const who = o ? `${o.lastName} ${o.firstName}`.trim() : "";
       // Аудит 18.12.2026: звіряємо суму з тим, що клієнт мав сплатити зараз (передоплата / повна сума).
       const due = o ? amountDueNow(o) : null;
@@ -835,7 +838,10 @@ export async function buildContainer() {
       }
       const warn = short ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.` : "";
       // 18.12.2026: замовлення з сайту — оплату записуємо самі, і воно підтверджується (лише сайт; інші канали — як раніше).
-      const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch(() => null) : null;
+      const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch((e) => {
+            log.warn({ orderId: String(o.id), err: String(e) }, "mono.record_payment_failed");
+            return null;
+          }) : null;
       const cancelled = o?.status === "CANCELLED";
       const next = cancelled
         ? "⚠️ <b>Але замовлення СКАСОВАНЕ</b> — не відправляйте, поверніть клієнту гроші в кабінеті Mono."

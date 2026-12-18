@@ -47,7 +47,13 @@ export class MonoAcquiringService {
   /** Токен еквайрингу або "" (не задано / не вдалося розшифрувати — змінився SECRETS_KEY). */
   async token(): Promise<string> {
     if (this.cache && Date.now() - this.cache.at < 10_000) return this.cache.value;
-    const row = await this.prisma.setting.findUnique({ where: { key: KEY } }).catch(() => null);
+    // Збій БД ≠ «не задано»: пишемо в журнал і не кешуємо порожнє значення.
+    let readFailed = false;
+    const row = await this.prisma.setting.findUnique({ where: { key: KEY } }).catch((e) => {
+      readFailed = true;
+      log.warn({ err: String(e) }, "mono.read_failed");
+      return null;
+    });
     let value = "";
     const v = row?.value as { box?: unknown } | null | undefined;
     if (v && typeof v.box === "string" && v.box) {
@@ -57,7 +63,7 @@ export class MonoAcquiringService {
         log.warn({ err: String(e) }, "mono.decrypt_failed");
       }
     }
-    this.cache = { at: Date.now(), value };
+    if (!readFailed) this.cache = { at: Date.now(), value };
     return value;
   }
 

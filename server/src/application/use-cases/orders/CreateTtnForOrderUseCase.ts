@@ -191,7 +191,7 @@ export class CreateTtnForOrderUseCase {
     const cod = codAmount ? `, наложка ${codAmount} ₴` : "";
     void this.notifier
       .orderUpdate(order, `📦 ТТН <code>${t.ttn}</code> створено${cod}`)
-      .catch(() => {});
+      .catch((e) => log.warn({ orderId: String(orderId), err: String(e) }, "ttn.notify_failed"));
     return ok({ ttn: t.ttn, costOnSite: t.costOnSite ?? null, estimatedDelivery: t.estimatedDelivery, shipmentId: shipment.id });
   }
 }

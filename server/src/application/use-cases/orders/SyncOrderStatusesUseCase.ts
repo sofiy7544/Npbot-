@@ -119,7 +119,7 @@ export class SyncOrderStatusesUseCase {
         if (icon) {
           void this.notifier
             .orderUpdate(updated, `${icon} ${SHIPMENT_STATUS_LABEL[next]} · ТТН <code>${s.ttn}</code>`)
-            .catch(() => {});
+            .catch((e) => log.warn({ ttn: s.ttn, err: String(e) }, "sync.notify_failed"));
         }
       }
     }

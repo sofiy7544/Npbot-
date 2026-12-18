@@ -94,7 +94,7 @@ export class DeleteTtnForOrderUseCase {
     });
     log.info({ orderId: String(orderId), ttn: s.ttn, alreadyDeletedInNp }, "order.ttn_deleted");
     if (this.stock && backTo !== order.status) await this.stock.orderStatus(orderId, backTo, actor);
-    if (this.notifier) void this.notifier.orderUpdate({ ...after, status: backTo }, `🗑 ТТН <code>${s.ttn}</code> видалено`).catch(() => {});
+    if (this.notifier) void this.notifier.orderUpdate({ ...after, status: backTo }, `🗑 ТТН <code>${s.ttn}</code> видалено`).catch((e) => log.warn({ err: String(e) }, "ttn_delete.notify_failed"));
     return ok({ ttn: s.ttn, alreadyDeletedInNp, unpaidFixed });
   }
 }

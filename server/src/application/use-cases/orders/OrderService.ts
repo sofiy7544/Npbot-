@@ -507,12 +507,12 @@ export class OrderService {
     const order = await this.prisma.order.update({ where: { id }, data });
     const need = before.prepayRequired > 0 ? before.prepayRequired : before.total;
     const paidNow = (changed.isPaid === true && !before.isPaid) || ("prepaidAmount" in changed && order.prepaidAmount >= need && before.prepaidAmount < need && !before.isPaid);
-    if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order, actor).catch(() => {});
+    if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order, actor).catch((e) => log.warn({ orderId: String(id), err: String(e) }, "order.payment_hook_failed"));
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);
     if (patch.status && patch.status !== before.status && ["CONFIRMED", "CANCELLED"].includes(patch.status)) {
       const icon = patch.status === "CONFIRMED" ? "✅" : "🚫";
       const why = patch.status === "CANCELLED" && patch.cancelReason?.trim() ? ` · причина: ${patch.cancelReason.trim().slice(0, 200).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}` : ""; // текст іде в Telegram як HTML
-      void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}${why}`).catch(() => {});
+      void this.notifier.orderUpdate(order, `${icon} ${ORDER_STATUS_LABEL[patch.status]}${why}`).catch((e) => log.warn({ orderId: String(id), err: String(e) }, "order.notify_failed"));
     }
     return ok(order);
   }
