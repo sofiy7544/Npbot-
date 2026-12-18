@@ -1,10 +1,13 @@
 /**
- * The order object the storefront (docs/shop.html → placeOrder) builds, and its
- * mapping to the channel-agnostic OrderInput.
+ * The order object the storefront builds (docs/app.js → placeOrder, sent by docs/order-api.js;
+ * the landing docs/go/assets/landing.js sends the same shape), and its mapping to the
+ * channel-agnostic OrderInput.
  *
- * Both POST /api/orders (docs/order-api.js) and the legacy POST /api/tg/order
- * (docs/premium-patch.js → sendOrderToBackend) send `{ order: <this> }`;
- * order-api.js adds `np` with the refs the customer picked from the NP lists.
+ * POST /api/orders receives `{ order: <this>, np?, website? }`; `np` carries the refs the
+ * customer picked from the NP lists. The legacy POST /api/tg/order accepts the same body
+ * (no current site page calls it — kept for old cached pages).
+ * Schemas are `.passthrough()` (unknown fields are kept but not used; the raw body is only
+ * stored in Order.rawPayload, never read back) — an exception to the `.strict()` rule in server/CLAUDE.md.
  */
 import { z } from "zod";
 import type { DeliveryType, OrderSource, PaymentType } from "@prisma/client";

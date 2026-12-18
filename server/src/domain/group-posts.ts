@@ -8,6 +8,7 @@
  */
 
 import { esc } from "../shared/html.js";
+import { prepaidUnpaid } from "./shop-rules.js";
 
 export { esc }; // старий публічний шлях; спільна реалізація — shared/html.ts
 
@@ -47,13 +48,24 @@ function whereOf(o: TtnOrderView): string {
   return n ? `${kind} №${n}` : o.warehouseText || kind;
 }
 
-function orderBlock(o: TtnOrderView): string[] {
+/**
+ * Рядок про гроші на картці Posta. 19.12.2026 (аудит): «Оплачено» — лише коли справді оплачено; повна оплата без грошей —
+ * попередження (ТТН для такого замовлення сервер і так не створить — shop-rules prepaidUnpaid).
+ */
+export function moneyLine(o: Pick<TtnOrderView, "paymentType" | "isPaid" | "total" | "shippingCost" | "prepaidAmount">): string {
   const cod = codOf(o);
+  if (cod > 0) return `💳 Накладений платіж: ${money(cod)}`;
+  const unpaid = prepaidUnpaid(o);
+  if (unpaid > 0) return `⚠️ <b>НЕ ОПЛАЧЕНО</b> — до сплати ${money(unpaid)}, ТТН без наложки`;
+  return `💳 Оплачено — без накладеного платежу`;
+}
+
+function orderBlock(o: TtnOrderView): string[] {
   return [
     `👤 ${esc(`${o.lastName} ${o.firstName}`.trim())} · ${esc(o.phone)}`,
     `🚚 ${esc(o.cityName)}, ${esc(whereOf(o))}`,
     ...o.items.map((it) => `• ${esc(it.name)}${it.color ? ` · ${esc(it.color)}` : ""} × ${it.qty}`),
-    cod > 0 ? `💳 Накладений платіж: ${money(cod)}` : `💳 Оплачено — без накладеного платежу`,
+    moneyLine(o),
   ];
 }
 
@@ -83,14 +95,20 @@ export function ttnRejectedText(o: TtnOrderView, by: string): string {
   return [`❌ <b>ТТН не створено</b> · замовлення ${esc(o.number)}`, "", ...orderBlock(o), "", `Скасував(ла): ${esc(by)}`].join("\n");
 }
 
-export function ttnFailedText(o: TtnOrderView, error: string): string {
+/**
+ * maybeCreated — НП не відповіла вчасно (тайм-аут / мережа / 5xx): ТТН могла створитися в кабінеті НП, хоч номера ми
+ * не отримали. «Спробувати ще раз» без перевірки кабінету може дати другу ТТН.
+ */
+export function ttnFailedText(o: TtnOrderView, error: string, opts?: { maybeCreated?: boolean }): string {
   return [
     `⚠️ <b>Не вдалося створити ТТН</b> · замовлення ${esc(o.number)}`,
     esc(error).slice(0, 400),
     "",
     ...orderBlock(o),
     "",
-    "Виправте замовлення в CRM і натисніть «Спробувати ще раз» або «Скасувати».",
+    opts?.maybeCreated
+      ? "❗️ <b>Спершу перевірте кабінет НП — ТТН могла створитися.</b> Якщо вона там є — не повторюйте, натисніть «Скасувати»; якщо немає — «Спробувати ще раз»."
+      : "Виправте замовлення в CRM і натисніть «Спробувати ще раз» або «Скасувати».",
   ].join("\n");
 }
 

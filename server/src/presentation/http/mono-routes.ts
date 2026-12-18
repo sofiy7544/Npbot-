@@ -8,7 +8,7 @@
  * (`MonoAcquiringService.confirmPaid`); не підтвердилось — лишається «чек на перевірку» для менеджера.
  */
 import type { FastifyInstance } from "fastify";
-import type { MonoAcquiringService, MonoWebhook } from "../../application/use-cases/payments/MonoAcquiringService.js";
+import { processMonoPaid, type MonoAcquiringService, type MonoPaidDeps, type MonoWebhook } from "../../application/use-cases/payments/MonoAcquiringService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { clientIp } from "../../shared/client-ip.js";
 
@@ -16,13 +16,8 @@ const log = makeLogger("mono-webhook");
 
 type RawJson = { raw: Buffer; json: unknown };
 
-export type MonoWebhookDeps = {
-  mono: MonoAcquiringService;
-  orders: { markReceipt(id: bigint, actor: string, payload?: Record<string, unknown>): Promise<unknown> };
-  onPaid?: (p: { orderId: bigint; invoiceId: string; amountUah: number }) => Promise<void>;
-  /** Рев'ю 18.12.2026: оплату інвойсу обробляємо рівно раз (Mono повторює вебхуки). false = вже оброблено. */
-  claimOnce?: (invoiceId: string, orderId: bigint) => Promise<boolean>;
-};
+/** Обробка оплати — спільна зі звіркою (`processMonoPaid` у MonoAcquiringService). */
+export type MonoWebhookDeps = MonoPaidDeps & { mono: MonoAcquiringService };
 
 export async function registerMonoWebhook(app: FastifyInstance, deps: MonoWebhookDeps): Promise<void> {
   await app.register(async (scope) => {
@@ -49,30 +44,10 @@ export async function registerMonoWebhook(app: FastifyInstance, deps: MonoWebhoo
       reply.code(200).send({ ok: true });
       const w = body.json as MonoWebhook;
       if (w?.status === "success" && w.reference) {
-        setImmediate(() => void handlePaid(deps, w).catch((e) => log.warn({ err: String(e) }, "mono.webhook.handle_failed")));
+        setImmediate(() => void processMonoPaid(deps, w).catch((e) => log.warn({ err: String(e) }, "mono.webhook.handle_failed")));
       }
       return reply;
     });
   });
 }
 
-async function handlePaid(deps: MonoWebhookDeps, w: MonoWebhook): Promise<void> {
-  const id = typeof w.reference === "string" && /^\d{1,18}$/.test(w.reference) ? BigInt(w.reference) : null;
-  if (!id) return;
-  const confirmed = await deps.mono.confirmPaid(w);
-  if (confirmed.ok && deps.claimOnce && !(await deps.claimOnce(w.invoiceId, id))) {
-    log.info({ orderId: String(id), invoiceId: w.invoiceId }, "mono.webhook.duplicate");
-    return;
-  }
-  await deps.orders
-    .markReceipt(id, "mono:acquiring", { invoiceId: w.invoiceId, amount: w.amount, via: "mono", confirmed: confirmed.ok })
-    .catch((e) => log.warn({ orderId: String(id), err: String(e) }, "mono.webhook.receipt_failed"));
-  if (!confirmed.ok) {
-    log.warn({ orderId: String(id), invoiceId: w.invoiceId, reason: confirmed.reason }, "mono.webhook.unconfirmed");
-    return;
-  }
-  await deps.onPaid?.({ orderId: id, invoiceId: w.invoiceId, amountUah: confirmed.amountUah }).catch((e) =>
-    log.warn({ orderId: String(id), err: String(e) }, "mono.webhook.on_paid_failed"),
-  );
-  log.info({ orderId: String(id), invoiceId: w.invoiceId }, "mono.webhook.paid");
-}

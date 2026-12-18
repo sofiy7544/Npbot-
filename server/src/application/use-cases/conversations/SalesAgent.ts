@@ -582,6 +582,7 @@ export class SalesAgent {
     if (amount != null && sum != null && Math.round(amount) !== sum) {
       log.warn({ convId: String(ctx.conv.id), aiAmount: amount, serverAmount: sum }, "agent.requisites_amount_overridden");
     }
+    if (open && open.due <= 0) return "Оплату (передоплату) за відкритим замовленням уже отримано — нове посилання не потрібне; решту клієнт сплатить на пошті. Повторно НЕ надсилай і НЕ створюй нове замовлення.";
     if (!sum || !open) return "У цьому діалозі немає відкритого неоплаченого замовлення з сумою — спершу create_order, потім send_requisites.";
     // Еквайринг Mono: посилання на оплату з сумою замовлення (reference = id замовлення для вебхука).
     const payUrl = this.d.paymentLink

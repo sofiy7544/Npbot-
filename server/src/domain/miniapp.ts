@@ -219,10 +219,21 @@ export function miniAppConfirmation(o: ConfirmOrder, l: MiniLang): string {
   return lines.join("\n");
 }
 
-/** Скільки сплатити зараз (карткою онлайн): наложка — передоплата, повна оплата — уся сума. */
+/**
+ * Скільки ще сплатити зараз (карткою онлайн): наложка — передоплата, повна оплата — уся сума; мінус те, що вже сплачено.
+ * Аудит 19.12.2026: раніше вже внесене (prepaidAmount) не віднімалось — повторне посилання було на всю суму.
+ * 0 — нічого не треба (оплачено або передоплату вже внесено).
+ */
 export function amountDueNow(o: OrderMoney): number {
-  const t = orderTerms(o);
-  return o.paymentType === "COD" ? t.prepay || PREPAY_MIN : t.toPay;
+  if (o.isPaid) return 0;
+  const paid = Math.max(0, o.prepaidAmount);
+  if (o.paymentType === "COD") {
+    // Старі замовлення без prepayRequired — 200 ₴, але не більше суми товарів.
+    const goods = Math.max(0, o.total - o.shippingCost);
+    const prepay = o.prepayRequired > 0 ? o.prepayRequired : Math.min(PREPAY_MIN, goods);
+    return Math.max(0, prepay - paid);
+  }
+  return Math.max(0, orderTerms(o).toPay - paid);
 }
 
 export type StatusKind = "confirmed" | "shipped" | "delivered";

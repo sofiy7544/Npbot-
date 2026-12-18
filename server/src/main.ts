@@ -320,6 +320,10 @@ async function main() {
     const segments = () => void withLock("client-segments", 600, () => container.clients.recomputeStale());
     stage10Timers.push(setInterval(segments, 30 * 60_000));
     setTimeout(segments, 90_000).unref();
+    // Аудит 19.12.2026: звірка оплат Mono — вебхук, що загубився під час рестарту / деплою, підхоплюємо за ≤ 10 хв.
+    const monoReconcile = () => void withLock("mono-reconcile", 300, () => container.monoReconcile());
+    stage10Timers.push(setInterval(monoReconcile, 10 * 60_000));
+    setTimeout(monoReconcile, 2 * 60_000).unref();
   }
 
   // ── Нагляд за базою: одне повідомлення адмінам, коли Postgres недоступна, і одне — коли повернулася ──

@@ -13,10 +13,11 @@ handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». S
 
 **Stage 10** (README «Етап 10», `server/INTEGRATIONS.md#етап-10-…`): shop voice + funnel — pure
 `domain/sales-playbook.ts` (verbatim templates, `detectHandoff` rules run BEFORE the LLM, `paymentDetailsLeak`,
-`stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment to
-ФОП, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`). Requisites live ONLY in
-the encrypted setting `secret.requisites` (`RequisitesService`, owner-only) and are sent by the server tool
-`send_requisites`, never written by the LLM nor kept in its history. A receipt photo/PDF only sets `receiptAt`
+`stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment —
+both by card via the Mono link, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`).
+The server tool `send_requisites` (historic name) sends ONLY the Mono pay link (no link → hand-off to a manager).
+FOP requisites stay stored in the encrypted setting `secret.requisites` (`RequisitesService`, owner-only) but are never
+sent to customers (CRM shows them to the owner; the agent uses them only in `paymentDetailsLeak` to block a reply that contains them). A receipt photo/PDF only sets `receiptAt`
 («чек отримано — перевірити») — payment is never auto-confirmed. Temperature hours + old-price gating
 (`oldPriceVerified`) + card footer per channel: `domain/product-specs.ts` (single source). Site orders are repriced
 from CRM `Product.price` in `server.ts acceptOrder`. Clients: `clients/ClientService` (import ≤5000, idempotent by

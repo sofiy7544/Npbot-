@@ -400,17 +400,24 @@ export class OrderService {
    * 18.12.2026: банк (Mono, підпис перевірено) підтвердив оплату замовлення З САЙТУ — записуємо її самі
    * (наложка: передоплата; повна оплата: «оплачено»), і замовлення підтверджується (див. update).
    * Інші канали та недоплата — нічого не змінюємо (менеджер звіряє, як і раніше). Повторний вебхук — без змін.
+   * Аудит 19.12.2026: кожен інвойс сюди потрапляє рівно раз (claimOnce mono.paid:<invoiceId>), тож другу оплату
+   * ДОДАЄМО до вже внесеного (раніше Math.max — друга оплата губилась, і НП збирала її вдруге).
    */
   async recordOnlinePayment(id: bigint, amountUah: number, actor: string): Promise<{ recorded: boolean; confirmed: boolean }> {
     const o = await this.prisma.order.findUnique({ where: { id } });
     if (!o || !sitePaymentApplies(o) || o.isPaid || o.status === "CANCELLED") return { recorded: false, confirmed: false };
     const goods = Math.max(0, o.total - o.shippingCost);
     const due = sitePaymentDue(o);
-    if (!(amountUah >= due) || due <= 0) return { recorded: false, confirmed: false };
+    if (!(amountUah > 0) || due <= 0) return { recorded: false, confirmed: false };
+    // Передоплату вже було внесено (напр., менеджер записав її вручну, поки вебхук загубився) — сам не додаємо:
+    // це може бути та сама оплата. Менеджер звіряє («чек на перевірку»), як і раніше.
+    if (o.prepaidAmount >= due) return { recorded: false, confirmed: false };
+    const paid = Math.max(0, o.prepaidAmount) + Math.round(amountUah);
+    if (paid < due) return { recorded: false, confirmed: false };
     const patch: OrderUpdate =
-      amountUah >= goods
+      paid >= goods
         ? { isPaid: true, ...(o.paymentType === "COD" ? { prepaidAmount: goods } : {}) }
-        : { prepaidAmount: Math.max(o.prepaidAmount, Math.min(goods, Math.round(amountUah))) };
+        : { prepaidAmount: Math.min(goods, paid) };
     const r = await this.update(id, patch, actor);
     if (!r.ok) {
       log.warn({ orderId: String(id), err: r.error.message }, "order.online_payment_not_recorded");

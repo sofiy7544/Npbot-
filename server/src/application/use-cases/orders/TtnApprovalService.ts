@@ -17,7 +17,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError, err, ok, type Result } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
-import { codPaidShortfall, codPaidShortfallMessage } from "../../../domain/shop-rules.js";
+import { codPaidShortfall, codPaidShortfallMessage, prepaidUnpaid, prepaidUnpaidMessage } from "../../../domain/shop-rules.js";
 import { sitePaymentMessage, sitePaymentOk, type SitePayView } from "../../../domain/site-payment.js";
 import { TTN_BUTTONS, ttnDoneText, ttnFailedText, ttnRejectedText, ttnRequestText, type TtnOrderView } from "../../../domain/group-posts.js";
 
@@ -113,6 +113,9 @@ export class TtnApprovalService {
     if (short > 0) return err(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(o, short), { short }));
     // 18.12.2026: замовлення з сайту — ТТН лише після оплати (передоплати).
     if (!sitePaymentOk(o.pay)) return err(new AppError("validation.site_unpaid", sitePaymentMessage(o.pay, "створити ТТН")));
+    // 19.12.2026 (аудит): повна оплата, а грошей ще немає — не просимо ТТН без наложки (будь-який канал).
+    const unpaid = prepaidUnpaid(o);
+    if (unpaid > 0) return err(new AppError("validation.invalid_input", prepaidUnpaidMessage(unpaid), { unpaid, reason: "prepaid_unpaid" }));
     const open = await this.pending(orderId);
     if (open) return ok({ chatId: open.chatId, already: true });
 
@@ -162,7 +165,9 @@ export class TtnApprovalService {
     if (!r.ok) {
       // Можна спробувати ще раз після виправлення замовлення.
       await this.d.prisma.setting.delete({ where: { key } }).catch(() => {});
-      await this.d.edit(at.chatId, at.messageId, ttnFailedText(o, r.error.message), buttons(orderId, "retry")).catch((e) => log.warn({ err: String(e) }, "ttn.edit_failed"));
+      // НП не відповіла (тайм-аут / мережа / 5xx) — ТТН могла створитися: картка попереджає перевірити кабінет НП.
+      const maybeCreated = r.error.context?.maybeCreated === true;
+      await this.d.edit(at.chatId, at.messageId, ttnFailedText(o, r.error.message, { maybeCreated }), buttons(orderId, "retry")).catch((e) => log.warn({ err: String(e) }, "ttn.edit_failed"));
       return `Помилка: ${r.error.message}`.slice(0, 190);
     }
     await this.d.prisma.orderEvent.create({ data: { orderId, type: "ttn_approved", actor: by, payload: { requestId: String(open.eventId), ttn: r.value.ttn } } });

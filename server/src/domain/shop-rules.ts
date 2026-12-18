@@ -85,6 +85,23 @@ export function codPaidShortfallMessage(o: Pick<OrderMoney, "total" | "shippingC
     `або, якщо клієнт сплатив усю суму, натисніть «Оплачено повністю».`;
 }
 
+/**
+ * 19.12.2026 (аудит): повна оплата карткою (PREPAID / ONLINE), а замовлення ще НЕ оплачене — ТТН вийшла б без наложки,
+ * і гроші за товар ніхто б не зібрав. Повертає, скільки ще не сплачено за товар (грн): сума − доставка − уже сплачене.
+ * 0 — усе гаразд (наложка, «оплачено» або вже сплачено всю суму товарів). Наложку не чіпає (для неї — codPaidShortfall).
+ */
+export function prepaidUnpaid(o: Pick<OrderMoney, "isPaid" | "total" | "shippingCost" | "prepaidAmount"> & { paymentType: PaymentType | string }): number {
+  if (o.paymentType === "COD" || o.isPaid) return 0;
+  return Math.max(0, o.total - o.shippingCost - o.prepaidAmount);
+}
+
+/** Текст помилки для CRM / Telegram, коли prepaidUnpaid > 0. */
+export function prepaidUnpaidMessage(unpaid: number): string {
+  // ≤ 180 символів: бот показує у спливному вікні лише перші 190.
+  return `Повна оплата карткою, а замовлення ще не оплачене (до сплати ${unpaid} ₴) — ТТН вийшла б без наложки. ` +
+    `Натисніть у CRM «Позначити оплаченим» або змініть оплату на «Накладений платіж».`;
+}
+
 export type PaymentState = "PAID" | "RECEIPT" | "AWAIT_PREPAY" | "PREPAY_OK" | "AWAIT_FULL" | "COD_LEGACY";
 
 /**

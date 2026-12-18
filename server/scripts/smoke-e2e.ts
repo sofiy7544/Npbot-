@@ -62,9 +62,12 @@ const BOT_INFO: UserFromGetMe = {
 /** A realistic Ukrainian order, in the format the parser is built for. */
 const ORDER_TEXT = ["Іванова Олена Петрівна", "+380501234567", "Київ № 5", "Опл 2500"].join("\n");
 
+/** Кожен update — з новим id: бот відкидає повтори (TelegramBot, захист від подвійної обробки). */
+let nextUpdateId = 1;
+
 function messageUpdate(text: string, messageId: number): Update {
   return {
-    update_id: 1,
+    update_id: nextUpdateId++,
     message: {
       message_id: messageId,
       date: Math.floor(Date.now() / 1000),
@@ -77,7 +80,7 @@ function messageUpdate(text: string, messageId: number): Update {
 
 function callbackUpdate(data: string, messageId: number, chatId = CHAT_ID, userId = USER_ID): Update {
   return {
-    update_id: 2,
+    update_id: nextUpdateId++,
     callback_query: {
       id: "cb-1",
       chat_instance: "ci-1",

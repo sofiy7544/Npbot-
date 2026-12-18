@@ -31,7 +31,9 @@ Other areas call those, never another area's Prisma queries. Cross-area glue (no
 
 ## Conventions
 
-- ESM imports end in `.js`; strict TS; all HTTP input via zod (`.strict()`).
+- ESM imports end in `.js`; strict TS; HTTP input via zod — new bodies use `.strict()`. Known `.passthrough()` exceptions:
+  the public site order schema (`presentation/http/site-order.ts`; unknown fields unused, raw body only stored) and the
+  Mini App auth body (`miniapp-routes.ts`). Webhooks (Mono, Meta): raw body + signature check, no zod.
 - Errors: `Result<T>` / `AppError` (`shared/result.ts`) where the caller decides; HTTP-facing services throw `XError { status }`
   mapped by the route file's `fail()`. Never swallow errors in money/TTN/stock flows — at least `log.warn`.
 - Shared helpers: `esc` (`shared/html.ts`), `kyivDate/kyivHour/kyivTime` (`shared/kyiv-time.ts`), `Phone` (`domain/value-objects`),

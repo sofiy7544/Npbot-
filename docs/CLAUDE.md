@@ -3,8 +3,8 @@
 Static, no build: `cd docs && python3 -m http.server 8000`. Published from the live branch (see root CLAUDE.md).
 - SPA = `index.html` + `app.js` (catalog, cart, checkout, hash routes). `shop.html`, `catalog.html`, `product.html` are
   redirect stubs for old links — keep them.
-- `site-config.js` — hub URL (`STANLEY_API_BASE`), brand, pixels. `order-api.js` — posts orders to the hub (retry queue),
-  NP autocomplete. `catalog-sync.js` — prices/stock from `/api/public/catalog`. `track.js` — funnel analytics. `go/` — landing (own `config.js`).
+- `site-config.js` — hub URL (`STANLEY_API_BASE`), brand, pixels. `order-api.js` — posts orders to the hub (one POST,
+  20 s timeout, no retry queue; a buyer's repeat submit is idempotent by order id), NP autocomplete. `catalog-sync.js` — prices/stock from `/api/public/catalog`. `track.js` — funnel analytics. `go/` — landing (own `config.js`).
 - Payment texts: card only via Mono (no FOP transfer); keep in sync with `server/src/domain/shop-rules.ts`.
 - Images in `img/` (AVIF via `scripts/make-avif.mjs`); `img/` is ~10 MB — don't list it whole.
 - Probably unused (needs the owner's yes before deleting): `account-v3-patch.{js,css}`, part of `img/IMG_*.webp`, `img/cases/*`.

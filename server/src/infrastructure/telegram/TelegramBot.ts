@@ -7,6 +7,8 @@
  *   - Flood control (catch FloodWaitError, requeue with delay)
  *   - Per-update correlation ID propagation
  *   - Graceful shutdown (drain in-flight handlers)
+ *   - Оновлення, що накопичились, поки бот був вимкнений (деплой, перезапуск, повтор після 409),
+ *     НЕ викидаються: Telegram тримає їх до 24 год і віддає після старту. Захист від дублів — див. нижче.
  */
 import { Bot, GrammyError, HttpError, type Context, type MiddlewareFn } from "grammy";
 import { randomUUID } from "node:crypto";
@@ -16,7 +18,18 @@ import type { RedisRateLimiter } from "../redis/RedisRateLimiter.js";
 
 const log = makeLogger("tg");
 
+/** Скільки останніх update_id пам'ятати на кожного бота (захист від повторної обробки). */
+const SEEN_UPDATES_LIMIT = 1000;
+
 export class TelegramBot {
+  /**
+   * Уже оброблені update_id — спільні для всіх екземплярів у процесі (ключ — id бота з токена).
+   * Супервізор після 409 / падіння polling створює НОВИЙ TelegramBot; остання пачка могла бути
+   * оброблена, але ще не підтверджена в Telegram, — тоді вона прийде вдруге, і тут її пропускаємо.
+   * Саме множина, а не «найбільший id»: після тижня тиші Telegram може почати нумерацію з випадкового числа.
+   */
+  private static readonly seenUpdates = new Map<string, Set<number>>();
+
   public readonly bot: Bot;
   private isShuttingDown = false;
 
@@ -27,6 +40,31 @@ export class TelegramBot {
     gate?: MiddlewareFn<Context>,
   ) {
     this.bot = new Bot(token);
+
+    // Захист від дублів — ПЕРШИЙ middleware і без await до перевірки: grammY запам'ятовує
+    // update_id і синхронно доходить сюди, тож stop() підтверджує рівно те, що ми вже взяли в роботу.
+    const botKey = token.split(":")[0] ?? "";
+    this.bot.use((ctx, next) => {
+      const updateId = ctx.update.update_id;
+      if (this.isShuttingDown) {
+        // stop() уже підтвердив Telegram лише оновлення до поточного; решту пачки Telegram
+        // віддасть наступному запуску — тут не обробляємо, інакше буде двічі.
+        log.info({ updateId }, "tg.update_deferred_shutdown");
+        return;
+      }
+      let seen = TelegramBot.seenUpdates.get(botKey);
+      if (!seen) TelegramBot.seenUpdates.set(botKey, (seen = new Set()));
+      if (seen.has(updateId)) {
+        log.info({ updateId }, "tg.update_duplicate_skipped");
+        return;
+      }
+      seen.add(updateId);
+      if (seen.size > SEEN_UPDATES_LIMIT) {
+        const oldest = seen.values().next().value;
+        if (oldest !== undefined) seen.delete(oldest);
+      }
+      return next();
+    });
 
     // Correlation ID + structured logging per update
     this.bot.use(async (ctx, next) => {
@@ -109,7 +147,10 @@ export class TelegramBot {
       let started = false;
       this.bot
         .start({
-          drop_pending_updates: true,
+          // false: повідомлення клієнтів, надіслані під час деплою / перезапуску / паузи після 409,
+          // не губляться. Подвійної обробки немає: stop() підтверджує оброблене, а дублі
+          // всередині процесу відсікає перший middleware (див. конструктор).
+          drop_pending_updates: false,
           allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member"],
           onStart: (me) => {
             started = true;

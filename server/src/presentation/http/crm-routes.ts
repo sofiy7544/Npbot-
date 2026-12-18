@@ -73,16 +73,43 @@ const STAGE10_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
   { method: "DELETE", path: /^\/api\/crm\/media\// },
 ];
 /**
- * Шлях для перевірки прав: без query, розкодований (як його бачить маршрутизатор). Повертає null, якщо
- * кодування зламане (такий запит маршрутизатор теж не обробив би коректно — відхиляємо).
+ * Шлях для перевірки прав: без query і без «#…», розкодований (як його бачить маршрутизатор). Повертає null,
+ * якщо кодування зламане (такий запит маршрутизатор теж не обробив би коректно — відхиляємо).
+ * Аудит 19.12.2026: find-my-way закінчує шлях на першому «?» АБО «#», тож «/api/crm/settings#x» потрапляв
+ * у маршрут /settings, а перевірка бачила «/api/crm/settings#x» і не впізнавала його як «лише власник».
  */
 export function crmGuardPath(url: string): string | null {
-  const raw = url.split("?")[0] ?? "";
+  const raw = url.split(/[?#]/)[0] ?? "";
   try {
     return decodeURIComponent(raw);
   } catch {
     return null;
   }
+}
+
+/**
+ * Шаблон маршруту, який реально спрацював (req.routeOptions.url, напр. «/api/crm/social/accounts/:id»), як шлях
+ * для тих самих правил: кожен параметр «:x» (з можливим «(regex)») → «1» — підходить і під «[^/]+», і під «\d+».
+ * Захист «на додачу» до crmGuardPath: параметр із «%2F», «%20», «%23» тощо маршрутизатор приймає (у :id), а в
+ * розкодованому шляху він ламав якорі правил («…/accounts/5 », «…/campaigns/a/b/status»). null — маршрут не знайдено.
+ */
+export function crmRoutePath(routeUrl: string | undefined | null): string | null {
+  if (!routeUrl) return null;
+  return routeUrl.replace(/:[^/]+/g, "1");
+}
+
+/** Чи потрібна роль OWNER для цього методу й шляху (шлях — з crmGuardPath або crmRoutePath). HEAD = GET. */
+export function crmOwnerOnly(rawMethod: string, path: string): boolean {
+  const method = rawMethod === "HEAD" ? "GET" : rawMethod;
+  return (
+    OWNER_ONLY.some((r) => r.test(path)) ||
+    STAGE9_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+    WAREHOUSE_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+    MARKETING_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+    THREADS_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+    STAGE10_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
+    SOCIAL_BROWSER_OWNER_ONLY.some((r) => r.method === method && r.path.test(path))
+  );
 }
 
 // ── Етап 5: тема й мова CRM — для кожного користувача ──────────
@@ -175,17 +202,11 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       }
       // Аудит 18.12.2026: правила «лише власник» перевіряємо на РОЗКОДОВАНОМУ шляху — маршрутизатор Fastify
       // сам розкодовує %XX, тож «/api/crm/%73ettings» інакше обходив перевірку. HEAD = GET.
+      // Аудит 19.12.2026: ще й за шаблоном маршруту, що реально спрацював, — «лише власник», якщо збіглося хоч одне.
       const path = crmGuardPath(req.url);
       if (path == null) return reply.code(400).send({ ok: false, error: "Невірна адреса" });
-      const method = req.method === "HEAD" ? "GET" : req.method;
-      const ownerOnly =
-        OWNER_ONLY.some((r) => r.test(path)) ||
-        STAGE9_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
-        WAREHOUSE_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
-        MARKETING_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
-        THREADS_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
-        STAGE10_OWNER_ONLY.some((r) => r.method === method && r.path.test(path)) ||
-        SOCIAL_BROWSER_OWNER_ONLY.some((r) => r.method === method && r.path.test(path));
+      const routePath = crmRoutePath(req.routeOptions?.url);
+      const ownerOnly = crmOwnerOnly(req.method, path) || (routePath != null && crmOwnerOnly(req.method, routePath));
       if (ownerOnly && p.role !== "OWNER") {
         return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       }

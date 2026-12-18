@@ -14,7 +14,7 @@ import type { OrderStockHooks } from "./OrderService.js";
 import type { AppConfig } from "../../../shared/config.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
-import { codPaidShortfall, codPaidShortfallMessage } from "../../../domain/shop-rules.js";
+import { codPaidShortfall, codPaidShortfallMessage, prepaidUnpaid, prepaidUnpaidMessage } from "../../../domain/shop-rules.js";
 import { sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.js";
 
 const log = makeLogger("orders.ttn");
@@ -75,6 +75,10 @@ export class CreateTtnForOrderUseCase {
     if (short > 0) return fail(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(order, short), { short }));
     // 18.12.2026: замовлення з сайту — спершу оплата (передоплата), потім ТТН. Інші канали — як і раніше.
     if (!sitePaymentOk(order)) return fail(new AppError("validation.site_unpaid", sitePaymentMessage(order, "створити ТТН")));
+    // 19.12.2026 (аудит): повна оплата (PREPAID / ONLINE), а грошей ще немає — ТТН вийшла б без наложки й без оплати.
+    // Будь-який канал (сайт — уже вище, своїм текстом); це остання лінія захисту (і прямий режим, коли Posta не активна).
+    const unpaid = prepaidUnpaid(order);
+    if (unpaid > 0) return fail(new AppError("validation.invalid_input", prepaidUnpaidMessage(unpaid), { unpaid, reason: "prepaid_unpaid" }));
 
     // ── Місто ───────────────────────────────────────────────
     let cityRef = order.cityRef;

@@ -16,4 +16,8 @@ Google Pay / card). `sales-playbook.ts payLinkMessage` replaced `requisitesMessa
 and `MiniAppService.afterOrder` send only the link — no link → `REQUISITES_BY_MANAGER` text («посилання надішле менеджер») +
 admin hint. FOP requisites stay stored (owner-only setting, leak guard) but are never sent. Texts: `shop-rules.ts` terms, `miniapp.ts`,
 `shop-commands.ts`, `public/tg/app.js`, site `docs/` (+ `/go/` shows a pay button from `payUrl`). CRM: «💳 Посилання на оплату» →
-`POST /api/crm/orders/:id/pay-link` (amountDueNow, event `pay_link`) for manual channels (Instagram, phone, CRM orders).
+`POST /api/crm/orders/:id/pay-link` (amountDueNow = REMAINING sum; 422 when nothing is due) for manual channels (Instagram, phone, CRM orders).
+
+**Invoices & reconciliation** (19.12.2026): every link goes through `monoPaymentLink` (main.container.ts), which writes an `OrderEvent pay_link`
+with `invoiceId`. Webhook and the 10-minute reconciliation timer (`reconcileMonoInvoices`, invoices ≤ 48 h, not yet claimed) share
+`processMonoPaid` → `confirmPaid` → `claimOnce` → `onPaid`. `recordOnlinePayment` ADDS each confirmed payment to `prepaidAmount` (site orders only).

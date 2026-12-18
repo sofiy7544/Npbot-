@@ -3,7 +3,7 @@
  *
  * Features:
  *   - Token-bucket rate limiter (NP allows ~10 req/sec free tier)
- *   - Exponential backoff retries (3 attempts) on 5xx/network/timeout
+ *   - Exponential backoff retries (3 attempts) on 5xx/network/timeout — except InternetDocument.save (npRetrySafe)
  *   - Redis cache for city/warehouse lookups (TTL 7d — refs are stable)
  *   - Per-request timeout (10s default, configurable)
  *   - AbortController on hot-path so we never hang
@@ -46,6 +46,22 @@ const DIR_MEMORY_MAX = 300;
 /** НП обмежує частоту запитів і відповідає success:false «To many requests» — це варто повторити. */
 export function isThrottled(json: { errors?: string[]; warnings?: string[] }): boolean {
   return [...(json.errors ?? []), ...(json.warnings ?? [])].some((m) => /many requests/i.test(m));
+}
+
+/**
+ * 19.12.2026 (аудит): InternetDocument.save створює ТТН і не має ключа ідемпотентності. Після тайм-ауту / обриву / 5xx
+ * НП могла вже створити ТТН — повтор дав би дубль у кабінеті НП. Тому save — одна спроба (крім «To many requests»:
+ * це відмова НП, документ не створено). Довідники, трекінг, delete — повторюються, як і раніше.
+ */
+export function npRetrySafe(modelName: string, method: string): boolean {
+  return !(modelName === "InternetDocument" && method === "save");
+}
+
+/** Відповіді НП не дочекались (тайм-аут, мережа, 5xx) — результат невідомий: ТТН могла створитися. */
+export function npMaybeCreated(e: AppError): boolean {
+  if (e.code === "np.timeout" || e.code === "np.network_error") return true;
+  const status = e.context?.status;
+  return e.code === "np.api_error" && typeof status === "number" && status >= 500;
 }
 type NpRawWarehouse = { Ref: string; Number: string; Description: string; ShortAddress: string; CityRef: string; TypeOfWarehouse: string };
 type NpRawCity = { Ref: string; Description: string; DescriptionRu: string; Area: string; AreaDescription: string; SettlementTypeDescription?: string };
@@ -407,7 +423,14 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
       "save",
       props,
     );
-    if (!r.ok) return err(r.error);
+    if (!r.ok) {
+      // 19.12.2026 (аудит): save не повторюємо (див. call), але відповіді не дочекались — ТТН могла створитися в НП.
+      // Кажемо це в тексті помилки (CRM, бот) і прапорцем maybeCreated (картка Posta).
+      if (npMaybeCreated(r.error)) {
+        return err(new AppError(r.error.code, `${r.error.message}. Перевірте кабінет НП — ТТН могла створитися, перш ніж пробувати ще раз.`, { ...r.error.context, maybeCreated: true }));
+      }
+      return err(r.error);
+    }
     const d = r.value.data[0];
     if (!d) return err(new AppError("np.api_error", "NP returned success but no data", { warnings: r.value.warnings }));
 
@@ -472,6 +495,8 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     };
 
     const maxAttempts = this.cfg.NP_API_MAX_RETRIES + 1;
+    // Створення ТТН не повторюємо після тайм-ауту / мережі / 5xx (див. npRetrySafe) — лише після «To many requests».
+    const retrySafe = npRetrySafe(modelName, method);
     let lastError: AppError | null = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -496,7 +521,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
             `NP HTTP ${res.status}: ${txt.slice(0, 200)}`,
             { status: res.status, modelName, method, attempt },
           );
-          if (res.status < 500) break; // 4xx don't retry
+          if (res.status < 500 || !retrySafe) break; // 4xx don't retry; save — never after 5xx
           continue;
         }
 
@@ -522,7 +547,7 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
         } else {
           lastError = new AppError("np.network_error", `NP network error: ${String(e)}`, { modelName, method, attempt });
         }
-        if (!isRetryable(lastError) || attempt === maxAttempts) break;
+        if (!retrySafe || !isRetryable(lastError) || attempt === maxAttempts) break;
         // Exponential backoff with jitter
         const delay = Math.min(2_000 * Math.pow(2, attempt - 1), 10_000) + Math.random() * 500;
         log.warn({ attempt, delay, error: lastError.message }, "np.retry");

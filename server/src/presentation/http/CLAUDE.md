@@ -7,6 +7,11 @@
   owner-only route must be added to an `*_OWNER_ONLY` list.
 - Area files registered from `crm-routes.ts` inside the protected scope: `crm-orders-`, `crm-product-`, `crm-admin-`,
   `stage10-`, `finance-`, `purchase-`, `warehouse-`, `marketing-`, `threads-`, `social-`, `social-browser-`, `analytics-`,
-  `integration-`, `live-routes.ts`. Public/webhooks: `miniapp-`, `meta-`, `mono-routes.ts`.
-- New endpoint → the area's file; use `route-helpers.ts` (`idOf`, `parseId`, `badRequest`, `badInput`, `CrmCtx`), zod `.strict()`,
-  a rate limit on anything that calls an external API.
+  `integration-`, `live-routes.ts`. Public/webhooks (registered from `server.ts`, NOT behind the auth hook): `miniapp-`,
+  `meta-`, `mono-routes.ts`, plus these functions from otherwise-protected files: `registerHelperRoutes`
+  (`social-browser-routes.ts`, own helper token), `registerPublicStage10Routes` (`stage10-routes.ts`),
+  `registerPublicStage5Routes` (`integration-routes.ts`), `registerLiveStream` (`live-routes.ts`, own token). Any
+  `registerPublic*` / `registerHelper*` / `registerLiveStream` route is public — check its own auth before adding to it.
+- New endpoint → the area's file; use `route-helpers.ts` (`idOf`, `parseId`, `badRequest`, `badInput`, `CrmCtx`), zod `.strict()`
+  (exception: the public site-order schema in `site-order.ts` is `.passthrough()` — unknown fields are not used, the
+  raw body is only stored in `Order.rawPayload`), a rate limit on anything that calls an external API.

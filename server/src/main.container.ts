@@ -93,7 +93,7 @@ import { memoryPrompt } from "./application/use-cases/threads/memory.js";
 import { TelegramAdminNotifier } from "./infrastructure/telegram/TelegramAdminNotifier.js";
 import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
 import { RequisitesService } from "./application/use-cases/admin/RequisitesService.js";
-import { MonoAcquiringService } from "./application/use-cases/payments/MonoAcquiringService.js";
+import { MonoAcquiringService, reconcileMonoInvoices, type MonoInvoiceRecord } from "./application/use-cases/payments/MonoAcquiringService.js";
 import { WaitlistService } from "./application/use-cases/waitlist/WaitlistService.js";
 import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
@@ -276,9 +276,19 @@ export async function buildContainer() {
     webhookUrl: () => (config.PUBLIC_URL ? `${config.PUBLIC_URL.replace(/\/$/, "")}/webhooks/mono-acquiring` : ""),
     redirectUrl: () => config.SITE_URL,
   });
-  // Посилання на оплату Mono (Apple Pay/картка) з проставленою сумою — для бота, Mini App і сайту. null — не налаштовано.
-  const monoPaymentLink = async (o: { amountUah: number; reference: string; destination: string }): Promise<string | null> =>
-    (await monoAcquiring.createInvoice(o))?.pageUrl ?? null;
+  // Посилання на оплату Mono (Apple Pay/картка) з проставленою сумою — для бота, Mini App, сайту й CRM. null — не налаштовано.
+  // Аудит 19.12.2026: invoiceId зберігаємо в подію замовлення pay_link — звірка (monoReconcile) знайде оплату,
+  // якщо вебхук загубився (рестарт / деплой). actor — хто взяв посилання (CRM передає менеджера).
+  const monoPaymentLink = async (o: { amountUah: number; reference: string; destination: string; actor?: string }): Promise<string | null> => {
+    const inv = await monoAcquiring.createInvoice(o);
+    if (!inv) return null;
+    if (/^\d{1,18}$/.test(o.reference)) {
+      await prisma.orderEvent
+        .create({ data: { orderId: BigInt(o.reference), type: "pay_link", actor: o.actor ?? "mono:acquiring", payload: { amount: Math.round(o.amountUah), invoiceId: inv.invoiceId } } })
+        .catch((e) => log.warn({ orderId: o.reference, err: String(e) }, "mono.invoice_event_failed"));
+    }
+    return inv.pageUrl;
+  };
   const mediaLibrary = new MediaLibrary({ prisma, signKey: config.ADMIN_API_TOKEN || secretBox.keyId });
   const clients = new ClientService(prisma);
   staff = new StaffService(prisma, config.ADMIN_API_TOKEN, { maxAttempts: config.LOGIN_MAX_ATTEMPTS, lockMinutes: config.LOGIN_LOCK_MINUTES });
@@ -810,12 +820,13 @@ export async function buildContainer() {
   });
 
   // Еквайринг Mono: вебхук статусу оплати → «оплату отримано» + сповіщення менеджерам / у групу «Чеки».
+  const monoPaidKey = (invoiceId: string) => `mono.paid:${invoiceId.slice(0, 80)}`;
   const monoWebhook = {
     mono: monoAcquiring,
     orders: orderService,
     claimOnce: async (invoiceId: string, orderId: bigint) => {
       try {
-        await prisma.setting.create({ data: { key: `mono.paid:${invoiceId.slice(0, 80)}`, value: { orderId: String(orderId) }, updatedBy: "mono:acquiring" } });
+        await prisma.setting.create({ data: { key: monoPaidKey(invoiceId), value: { orderId: String(orderId) }, updatedBy: "mono:acquiring" } });
         return true;
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false;
@@ -836,7 +847,13 @@ export async function buildContainer() {
           .create({ data: { orderId: o.id, type: "warning", actor: "mono:acquiring", payload: { kind: "mono_amount_short", paid: p.amountUah, due, invoiceId: p.invoiceId } } })
           .catch(() => undefined);
       }
-      const warn = short ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.` : "";
+      // Аудит 19.12.2026: нічого вже не треба було платити — можлива подвійна оплата (або менеджер уже записав цю саму).
+      const covered = due === 0 && o?.status !== "CANCELLED";
+      const warn = short
+        ? `\n⚠️ <b>Сума менша, ніж треба: очікувалось ${due} грн.</b> Не відправляйте, доки не з'ясуєте.`
+        : covered
+        ? "\n⚠️ <b>Замовлення вже було сплачене (або передоплату вже внесено)</b> — можлива подвійна оплата. Звірте в кабінеті Mono й за потреби поверніть зайве."
+        : "";
       // 18.12.2026: замовлення з сайту — оплату записуємо самі, і воно підтверджується (лише сайт; інші канали — як раніше).
       const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch((e) => {
             log.warn({ orderId: String(o.id), err: String(e) }, "mono.record_payment_failed");
@@ -857,6 +874,31 @@ export async function buildContainer() {
       if (!rec?.recorded && !cancelled) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);
     },
   };
+
+  // Аудит 19.12.2026: звірка Mono (таймер у main.ts) — інвойси за 48 год без mono.paid:<invoiceId> перепитуємо в банку;
+  // оплачені йдуть тим самим шляхом, що й вебхук (confirmPaid → claimOnce → onPaid).
+  const monoReconcile = () =>
+    reconcileMonoInvoices({
+      ...monoWebhook,
+      recentInvoices: async (since: Date): Promise<MonoInvoiceRecord[]> => {
+        const rows = await prisma.orderEvent.findMany({
+          where: { type: "pay_link", createdAt: { gte: since } },
+          select: { orderId: true, payload: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 1000,
+        });
+        return rows.flatMap((r) => {
+          const invoiceId = (r.payload as { invoiceId?: unknown } | null)?.invoiceId;
+          return typeof invoiceId === "string" && invoiceId ? [{ invoiceId, orderId: r.orderId, createdAt: r.createdAt }] : [];
+        });
+      },
+      claimed: async (invoiceIds: string[]) => {
+        if (!invoiceIds.length) return new Set<string>();
+        const rows = await prisma.setting.findMany({ where: { key: { in: invoiceIds.map(monoPaidKey) } }, select: { key: true } });
+        const keys = new Set(rows.map((r) => r.key));
+        return new Set(invoiceIds.filter((id) => keys.has(monoPaidKey(id))));
+      },
+    });
 
   return {
     config,
@@ -938,6 +980,7 @@ export async function buildContainer() {
     monoAcquiring,
     monoWebhook,
     monoPaymentLink,
+    monoReconcile,
     waitlist,
     mediaLibrary,
     clients,

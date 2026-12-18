@@ -222,3 +222,125 @@ export class MonoAcquiringService {
     return false;
   }
 }
+
+// ── Оплачений інвойс: один шлях для вебхука й для звірки ─────────────────────
+const hookLog = makeLogger("mono-webhook");
+
+/** Залежності обробки оплаченого інвойсу (вебхук і звірка — той самий шлях). */
+export type MonoPaidDeps = {
+  mono: Pick<MonoAcquiringService, "confirmPaid">;
+  orders: { markReceipt(id: bigint, actor: string, payload?: Record<string, unknown>): Promise<unknown> };
+  onPaid?: (p: { orderId: bigint; invoiceId: string; amountUah: number }) => Promise<void>;
+  /** Рев'ю 18.12.2026: оплату інвойсу обробляємо рівно раз (Mono повторює вебхуки). false = вже оброблено. */
+  claimOnce?: (invoiceId: string, orderId: bigint) => Promise<boolean>;
+};
+
+/**
+ * Статус "success" для інвойсу: звірка нашим токеном (confirmPaid) → рівно раз на інвойс (claimOnce) →
+ * «оплату отримано» (markReceipt) → onPaid. Не підтвердилось — лише «чек на перевірку» для менеджера.
+ */
+export async function processMonoPaid(deps: MonoPaidDeps, w: MonoWebhook, via: "webhook" | "reconcile" = "webhook"): Promise<boolean> {
+  const id = typeof w.reference === "string" && /^\d{1,18}$/.test(w.reference) ? BigInt(w.reference) : null;
+  if (!id) return false;
+  const confirmed = await deps.mono.confirmPaid(w);
+  // Звірка: статус уже «success», а повторна перевірка не вдалась (збій мережі) — не плодимо «чек на перевірку»
+  // кожні 10 хв; наступний прохід спробує знову.
+  if (!confirmed.ok && via === "reconcile") {
+    hookLog.info({ orderId: String(id), invoiceId: w.invoiceId, reason: confirmed.reason }, "mono.reconcile.unconfirmed");
+    return false;
+  }
+  if (confirmed.ok && deps.claimOnce && !(await deps.claimOnce(w.invoiceId, id))) {
+    hookLog.info({ orderId: String(id), invoiceId: w.invoiceId, via }, "mono.webhook.duplicate");
+    return false;
+  }
+  await deps.orders
+    .markReceipt(id, "mono:acquiring", { invoiceId: w.invoiceId, amount: w.amount, via: "mono", confirmed: confirmed.ok })
+    .catch((e) => hookLog.warn({ orderId: String(id), err: String(e) }, "mono.webhook.receipt_failed"));
+  if (!confirmed.ok) {
+    hookLog.warn({ orderId: String(id), invoiceId: w.invoiceId, reason: confirmed.reason, via }, "mono.webhook.unconfirmed");
+    return false;
+  }
+  await deps.onPaid?.({ orderId: id, invoiceId: w.invoiceId, amountUah: confirmed.amountUah }).catch((e) =>
+    hookLog.warn({ orderId: String(id), err: String(e) }, "mono.webhook.on_paid_failed"),
+  );
+  hookLog.info({ orderId: String(id), invoiceId: w.invoiceId, via }, "mono.webhook.paid");
+  return true;
+}
+
+// ── Звірка (аудит 19.12.2026): вебхук, що загубився під час рестарту / деплою, підхоплюємо самі ──
+/** Інвойс, створений для замовлення (подія pay_link з invoiceId). */
+export type MonoInvoiceRecord = { invoiceId: string; orderId: bigint; createdAt: Date };
+
+export const MONO_RECONCILE = {
+  /** Перевіряємо інвойси не старші 48 год. */
+  maxAgeMs: 48 * 3_600_000,
+  /** Наймолодші 2 хв не чіпаємо — вебхук зазвичай приходить сам. */
+  minAgeMs: 2 * 60_000,
+  /** Не більше стількох запитів до Mono за прохід. */
+  maxPerRun: 100,
+};
+
+const INVOICE_ID_RE = /^[A-Za-z0-9_-]{4,80}$/;
+
+/** Чиста: які інвойси перепитати в Mono — у вікні віку, ще не оброблені (немає mono.paid:<invoiceId>), без повторів. */
+export function invoicesToReconcile(
+  records: readonly MonoInvoiceRecord[],
+  claimed: ReadonlySet<string>,
+  now: number,
+  opts: { maxAgeMs: number; minAgeMs: number; maxPerRun: number } = MONO_RECONCILE,
+): MonoInvoiceRecord[] {
+  const seen = new Set<string>();
+  const out: MonoInvoiceRecord[] = [];
+  for (const r of [...records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())) {
+    if (!INVOICE_ID_RE.test(r.invoiceId) || seen.has(r.invoiceId)) continue;
+    seen.add(r.invoiceId);
+    const age = now - r.createdAt.getTime();
+    if (age < opts.minAgeMs || age > opts.maxAgeMs) continue;
+    if (claimed.has(r.invoiceId)) continue;
+    out.push(r);
+    if (out.length >= opts.maxPerRun) break;
+  }
+  return out;
+}
+
+/** Чиста: статус від Mono — успішна оплата САМЕ цього замовлення → «вебхук» для того самого шляху; інакше null. */
+export function reconcileWebhook(r: MonoInvoiceRecord, s: MonoWebhook | null): MonoWebhook | null {
+  if (!s || s.status !== "success") return null;
+  if ((s.reference ?? "") !== String(r.orderId)) return null;
+  return { invoiceId: r.invoiceId, status: "success", amount: s.amount, ccy: s.ccy, reference: String(r.orderId) };
+}
+
+export type MonoReconcileDeps = MonoPaidDeps & {
+  mono: Pick<MonoAcquiringService, "confirmPaid" | "getStatus" | "enabled">;
+  /** Інвойси, створені після since (з invoiceId). */
+  recentInvoices: (since: Date) => Promise<MonoInvoiceRecord[]>;
+  /** Які з цих інвойсів уже оброблені (є Setting mono.paid:<invoiceId>). */
+  claimed: (invoiceIds: string[]) => Promise<Set<string>>;
+};
+
+/**
+ * Прохід звірки: для необроблених інвойсів за 48 год питаємо статус у Mono; оплачені йдуть тим самим шляхом,
+ * що й вебхук (confirmPaid → claimOnce → onPaid), тож повтор безпечний. Без токена Mono — нічого не робимо.
+ */
+export async function reconcileMonoInvoices(deps: MonoReconcileDeps, now = Date.now()): Promise<{ checked: number; paid: number }> {
+  if (!(await deps.mono.enabled())) return { checked: 0, paid: 0 };
+  const records = await deps.recentInvoices(new Date(now - MONO_RECONCILE.maxAgeMs));
+  if (!records.length) return { checked: 0, paid: 0 };
+  const claimed = await deps.claimed([...new Set(records.map((r) => r.invoiceId))]);
+  const todo = invoicesToReconcile(records, claimed, now);
+  let paid = 0;
+  for (const r of todo) {
+    const w = reconcileWebhook(r, await deps.mono.getStatus(r.invoiceId));
+    if (!w) continue;
+    await processMonoPaid(deps, w, "reconcile").then(
+      (done) => {
+        if (!done) return;
+        paid++;
+        log.warn({ orderId: String(r.orderId), invoiceId: r.invoiceId }, "mono.reconcile.paid_without_webhook");
+      },
+      (e) => log.warn({ orderId: String(r.orderId), invoiceId: r.invoiceId, err: String(e) }, "mono.reconcile.handle_failed"),
+    );
+  }
+  if (todo.length) log.info({ checked: todo.length, paid }, "mono.reconcile.done");
+  return { checked: todo.length, paid };
+}

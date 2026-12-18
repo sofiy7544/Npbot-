@@ -712,7 +712,7 @@ function renderDrawer() {
   if (!n) { body.innerHTML = emptyCart(); foot.innerHTML = ""; return; }
   body.innerHTML = shipProgress(Cart.subtotal()) + linesHtml();
   foot.innerHTML = cartSummary() + '<a class="btn btn--primary btn--block" href="#checkout" data-go-checkout' + (Cart.unavailable().length ? ' aria-disabled="true"' : "") + ">Оформити замовлення</a>" +
-    '<p class="note" style="text-align:center">Без реєстрації · оплата при отриманні</p>';
+    '<p class="note" style="text-align:center">Без реєстрації · оплата карткою онлайн: передоплата ' + RULES.PREPAY_MIN + " ₴ або вся сума</p>";
 }
 let lastFocus = null;
 function openCart() {

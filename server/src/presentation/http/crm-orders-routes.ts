@@ -305,14 +305,26 @@ export async function registerCrmOrderRoutes(crm: FastifyInstance, deps: HttpDep
     if (o.isPaid || o.status === "CANCELLED" || ["DELIVERED", "REFUSED", "RETURNED"].includes(o.status)) {
       return reply.code(422).send({ ok: false, error: "Замовлення вже оплачене або закрите — посилання не потрібне" });
     }
+    // Аудит 19.12.2026: сума — лише ЗАЛИШОК (уже сплачене віднімаємо); нічого не лишилось — посилання не робимо.
     const due = amountDueNow(o);
-    if (o.paymentType === "COD" && o.prepaidAmount >= due) return reply.code(422).send({ ok: false, error: "Передоплату вже отримано — решту клієнт сплатить на пошті" });
+    if (due <= 0) {
+      const error = o.prepaidAmount <= 0
+        ? "Сума до сплати — 0 ₴: посилання на оплату не потрібне"
+        : o.paymentType === "COD"
+        ? "Передоплату вже отримано — решту клієнт сплатить на пошті"
+        : `Замовлення вже сплачено повністю (внесено ${o.prepaidAmount} ₴) — нове посилання не потрібне`;
+      return reply.code(422).send({ ok: false, error });
+    }
     if (!deps.payLink) return reply.code(503).send({ ok: false, error: "Еквайринг Mono не підключено (Налаштування → Реквізити ФОП → токен Mono)" });
-    const url = await deps.payLink({ amountUah: due, reference: String(o.id), destination: `Оплата замовлення ${o.number}` }).catch(() => null);
+    // Подію pay_link (сума, invoiceId, хто взяв) записує сам payLink (main.container.ts) — для звірки оплат Mono.
+    const link: { amountUah: number; reference: string; destination: string; actor?: string } = {
+      amountUah: due,
+      reference: String(o.id),
+      destination: `Оплата замовлення ${o.number}`,
+      actor: actor(req),
+    };
+    const url = await deps.payLink(link).catch(() => null);
     if (!url) return reply.code(502).send({ ok: false, error: "Mono не створив посилання — перевірте токен еквайрингу в Налаштуваннях" });
-    await deps.prisma.orderEvent
-      .create({ data: { orderId: o.id, type: "pay_link", actor: actor(req), payload: { amount: due } } })
-      .catch(() => undefined);
     return { ok: true, url, amount: due };
   });
 

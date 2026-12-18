@@ -2090,7 +2090,8 @@
           o.isPaid ? "так" : "ні", ship ? ship.ttn : ""]);
       });
       var csv = "﻿" + rows.map(function (r) {
-        return r.map(function (v) { v = String(v == null ? "" : v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";");
+        // Аудит 19.12.2026: значення з сайту (ім'я, кампанія) на = + - @ Tab CR Excel відкрив би як формулу — додаємо «'».
+        return r.map(function (v) { v = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[";\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";");
       }).join("\r\n");
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
