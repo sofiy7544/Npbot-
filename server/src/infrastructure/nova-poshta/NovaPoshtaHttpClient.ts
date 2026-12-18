@@ -394,10 +394,12 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     }
 
     // Накладений платіж: НП збирає гроші з отримувача і повертає відправнику.
+    // 18.12.2026: у ФОП із договором «Контроль оплати» (PostFinance) звичайний грошовий переказ недоступний
+    // («Передана послуга Післяплата недоступна») — тоді гроші йдуть на рахунок через AfterpaymentOnGoodsCost.
     if (input.codAmount && input.codAmount > 0) {
-      props.BackwardDeliveryData = [
-        { PayerType: "Recipient", CargoType: "Money", RedeliveryString: String(Math.round(input.codAmount)) },
-      ];
+      const cod = String(Math.round(input.codAmount));
+      if (await this.afterpaymentOnGoods(String(props.Sender ?? ""))) props.AfterpaymentOnGoodsCost = cod;
+      else props.BackwardDeliveryData = [{ PayerType: "Recipient", CargoType: "Money", RedeliveryString: cod }];
     }
 
     const r = await this.call<{ Ref: string; CostOnSite: number; EstimatedDeliveryDate: string; IntDocNumber: string }>(
@@ -431,6 +433,18 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     const d = r.value.data[0];
     if (!d) return err(new AppError("np.api_error", "TTN not found", { ttn }));
     return ok({ status: d.Status, statusCode: d.StatusCode, warehouseRecipient: d.WarehouseRecipient ?? null });
+  }
+
+  /** Чи має відправник «Контроль оплати» (накладений платіж на рахунок). Кеш на 6 год; помилка запиту — звичайна післяплата. */
+  private codOpt: { ref: string; at: number; value: boolean } | null = null;
+  private async afterpaymentOnGoods(senderRef: string): Promise<boolean> {
+    if (!senderRef) return false;
+    if (this.codOpt && this.codOpt.ref === senderRef && Date.now() - this.codOpt.at < 6 * 3600_000) return this.codOpt.value;
+    const r = await this.call<{ CanAfterpaymentOnGoodsCost?: boolean }>("Counterparty", "getCounterpartyOptions", { Ref: senderRef });
+    if (!r.ok) return false;
+    const value = r.value.data[0]?.CanAfterpaymentOnGoodsCost === true;
+    this.codOpt = { ref: senderRef, at: Date.now(), value };
+    return value;
   }
 
   async deleteTtn(ref: string): Promise<Result<true>> {

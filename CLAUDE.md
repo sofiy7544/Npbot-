@@ -279,6 +279,9 @@ shipment in status CREATED). Checks NP tracking first: only StatusCode 1 (create
 (`NovaPoshtaClient.deleteTtn?`, by `ttnRef`); 2 (already deleted in the NP cabinet) only clears CRM; anything else is refused. Then shipment →
 CANCELLED (row kept), order SHIPPED → CONFIRMED (site unpaid → NEW), stock back to reserve, a COD order wrongly marked `isPaid` loses it.
 Event `ttn_deleted` / `ttn_delete_failed`. Test: `test:stage10` (7.1e).
+COD on the owner's NP account: sender is a ФОП with «Контроль оплати» (`getCounterpartyOptions`: CanAfterpaymentOnGoodsCost, AfterpaymentType
+PostFinance) — classic `BackwardDeliveryData` Money fails with «Передана послуга Післяплата недоступна»; `NovaPoshtaHttpClient.createTtn` sends
+`AfterpaymentOnGoodsCost` instead when the sender can (option cached 6 h; lookup failure → old BackwardDeliveryData).
 
 ---
 
