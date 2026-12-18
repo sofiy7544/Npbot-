@@ -79,6 +79,8 @@ export type HttpDeps = {
   /** Еквайринг Mono: посилання на оплату з проставленою сумою для замовлень із сайту. null — не налаштовано. */
   payLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
   createTtn: CreateTtnForOrderUseCase;
+  /** 18.12.2026: видалити ТТН (поки посилку не передано НП). */
+  deleteTtn?: import("../../application/use-cases/orders/DeleteTtnForOrderUseCase.js").DeleteTtnForOrderUseCase;
   /** ТТН через підтвердження в групі Posta (коли ввімкнено й Posta ACTIVE). */
   ttnApproval?: import("../../application/use-cases/orders/TtnApprovalService.js").TtnApprovalService;
   sync: SyncOrderStatusesUseCase;

@@ -63,4 +63,6 @@ export interface NovaPoshtaClient {
   createTtn(input: CreateTtnInput): Promise<Result<CreateTtnOutput>>;
   trackTtn(ttn: string, phone: string): Promise<Result<{ status: string; statusCode: string; warehouseRecipient: string | null }>>;
   testConnection(): Promise<Result<{ ok: boolean; message: string }>>;
+  /** 18.12.2026: видалити ТТН у НП (лише поки посилку не передано). Необов'язковий — старі заглушки в тестах без нього. */
+  deleteTtn?(ref: string): Promise<Result<true>>;
 }

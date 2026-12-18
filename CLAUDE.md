@@ -274,6 +274,12 @@ admin hint. FOP requisites stay stored (owner-only setting, leak guard) but are 
 `shop-commands.ts`, `public/tg/app.js`, site `docs/` (+ `/go/` shows a pay button from `payUrl`). CRM: «💳 Посилання на оплату» →
 `POST /api/crm/orders/:id/pay-link` (amountDueNow, event `pay_link`) for manual channels (Instagram, phone, CRM orders).
 
+**Delete TTN** (18.12.2026, owner): `orders/DeleteTtnForOrderUseCase` + `POST /api/crm/orders/:id/ttn/delete`, CRM «🗑 Видалити ТТН» (live
+shipment in status CREATED). Checks NP tracking first: only StatusCode 1 (created, not handed over) is deleted via `InternetDocument.delete`
+(`NovaPoshtaClient.deleteTtn?`, by `ttnRef`); 2 (already deleted in the NP cabinet) only clears CRM; anything else is refused. Then shipment →
+CANCELLED (row kept), order SHIPPED → CONFIRMED (site unpaid → NEW), stock back to reserve, a COD order wrongly marked `isPaid` loses it.
+Event `ttn_deleted` / `ttn_delete_failed`. Test: `test:stage10` (7.1e).
+
 ---
 
 ## `docs/` — storefront (live site)

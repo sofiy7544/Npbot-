@@ -21,7 +21,7 @@
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
     paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
-    receipt: "Чек клієнта", receipt_checked: "Чек перевірено", pay_link: "Посилання на оплату", assigned: "Відповідальний",
+    receipt: "Чек клієнта", receipt_checked: "Чек перевірено", pay_link: "Посилання на оплату", ttn_deleted: "ТТН видалена", ttn_delete_failed: "Не вдалося видалити ТТН", assigned: "Відповідальний",
   };
   var WARN = {
     total_mismatch: "Сума на сайті не збігається з перерахунком",
@@ -975,6 +975,8 @@
     // Другорядні дії (без головної — вона внизу)
     var actions = [];
     if (ship) actions.push('<button class="btn btn--sm" data-act="refresh">🔄 Оновити статус</button>');
+    // 18.12.2026: ТТН ще не передано НП (статус «створено») — можна видалити, якщо щось не так.
+    if (ship && ship.status === "CREATED" && !closed) actions.push('<button class="btn btn--sm btn--danger" data-act="ttn-delete">🗑 Видалити ТТН</button>');
     var spw = closed || ship ? null : sitePayWait(o);
     if (o.status === "CONFIRMED" && !ship && !needAddress && !spw) actions.push('<button class="btn btn--sm" data-act="shipped">Позначити відправленим</button>');
     var cp = codPay(o);
@@ -1152,6 +1154,16 @@
     if (act === "receipt") return patch({ receiptChecked: true }, "Чек перевірено");
     if (act === "note") return patch({ managerNote: $("#note").value.trim() || null }, "Нотатку збережено");
     if (act === "prepaid") return patch({ prepaidAmount: Math.max(0, Math.round(Number($("#prepaid").value) || 0)) }, "Передоплату збережено");
+    if (act === "ttn-delete") {
+      var dship = liveShipment(o);
+      if (!window.confirm(t("Видалити ТТН") + " " + (dship ? dship.ttn : "") + "?\n" + t("Лише поки посилку не передано Новій Пошті. Замовлення повернеться в «Підтверджене», потім можна створити нову ТТН."))) return;
+      b.disabled = true;
+      return api("/orders/" + o.id + "/ttn/delete", { method: "POST" }).then(function (d) {
+        renderDrawer(d.order);
+        toast(t("ТТН видалено") + (d.unpaidFixed ? " · " + t("позначку «оплачено» знято") : ""));
+        refreshLists();
+      }).catch(function (ex) { b.disabled = false; toast(ex.message, true); });
+    }
     if (act === "ttn" || act === "refresh") {
       b.disabled = true;
       b.textContent = act === "ttn" ? "Створюю…" : "Оновлюю…";

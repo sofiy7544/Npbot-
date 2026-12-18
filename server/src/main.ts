@@ -67,6 +67,7 @@ async function main() {
         orders: container.orderService,
         payLink: container.monoPaymentLink,
         createTtn: container.createTtnForOrder,
+        deleteTtn: container.deleteTtnForOrder,
         ttnApproval: container.ttnApproval,
         sync: container.syncOrderStatuses,
         conversations: container.conversationService,

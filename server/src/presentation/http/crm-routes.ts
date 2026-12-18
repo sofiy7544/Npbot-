@@ -644,6 +644,16 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, ...r.value, order: await orders.get(id) };
     });
 
+    // 18.12.2026 (власник): «видаляти, якщо раптом щось не так» — лише поки посилку не передано НП.
+    crm.post("/orders/:id/ttn/delete", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = idOf(req);
+      if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });
+      if (!deps.deleteTtn) return reply.code(503).send({ ok: false, error: "Видалення ТТН недоступне" });
+      const r = await deps.deleteTtn.execute(id, actor(req));
+      if (!r.ok) return reply.code(r.error.code === "db.not_found" ? 404 : 422).send({ ok: false, error: r.error.message });
+      return { ok: true, ...r.value, order: await orders.get(id) };
+    });
+
     crm.post("/orders/:id/refresh-status", async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено" });

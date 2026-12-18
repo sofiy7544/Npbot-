@@ -405,6 +405,51 @@ async function main() {
     assert(r6.ok, "старий запис можна редагувати (нотатки тощо) — перевірка лише при зміні оплати");
   }
 
+  // 7.1e 18.12.2026: «🗑 Видалити ТТН» — лише поки посилку не передано НП; замовлення повертається, «оплачено» в наложки знімається.
+  {
+    const { DeleteTtnForOrderUseCase } = await import("../src/application/use-cases/orders/DeleteTtnForOrderUseCase.js");
+    await prisma.shipmentEvent.deleteMany({ where: { shipment: { ttn: { startsWith: "TS10DEL" } } } });
+    await prisma.shipment.deleteMany({ where: { ttn: { startsWith: "TS10DEL" } } });
+    await prisma.orderEvent.deleteMany({ where: { order: { number: { startsWith: "TS10-DEL-" } } } });
+    await prisma.order.deleteMany({ where: { number: { startsWith: "TS10-DEL-" } } });
+    const mkShip = async (n: number, extra: Record<string, unknown> = {}) => {
+      const o = await prisma.order.create({
+        data: { number: `TS10-DEL-${n}`, externalId: `conv-ts10-del-${n}`, source: "TELEGRAM", firstName: "Тест", lastName: "ТТН", phone: PH(960 + n), cityName: "Боярка",
+          paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200, prepaidAmount: 200, isPaid: true, status: "SHIPPED", shippedAt: new Date(), ...extra },
+      });
+      await prisma.shipment.create({
+        data: { orderId: o.id, idempotencyKey: `order:ts10del:${n}`, ttn: `TS10DEL${n}`, ttnRef: `ref-${n}`, recipientName: "Тест ТТН", recipientPhone: o.phone, cityName: "Боярка",
+          cityRef: "c", warehouseType: "BRANCH", cost: 2200, weightKg: 1, description: "Термос", paymentMethod: "CASH", payerType: "RECIPIENT", rawNpResponse: {} },
+      });
+      return o;
+    };
+    let code = "1";
+    const deleted: string[] = [];
+    const npDel = {
+      trackTtn: async () => ({ ok: true as const, value: { status: code === "1" ? "Відправник самостійно створив цю накладну" : "Прямує до міста", statusCode: code, warehouseRecipient: null } }),
+      deleteTtn: async (ref: string) => { deleted.push(ref); return { ok: true as const, value: true as const }; },
+    } as unknown as NovaPoshtaClient;
+    const uc = new DeleteTtnForOrderUseCase(prisma, npDel, null);
+    const a = await mkShip(1);
+    const r = await uc.execute(a.id, "crm:owner");
+    const a2 = await prisma.order.findUniqueOrThrow({ where: { id: a.id }, include: { shipments: true } });
+    assert(r.ok && deleted.join() === "ref-1" && a2.shipments[0]?.status === "CANCELLED" && a2.status === "CONFIRMED" && !a2.isPaid && a2.prepaidAmount === 200 && a2.shippedAt === null,
+      "ТТН видалено в НП (за Ref), відправка CANCELLED, замовлення «Підтверджене», помилкове «оплачено» знято (передоплата 200 лишається)", r.ok ? a2 : r.error.message);
+    assert(!!(await prisma.orderEvent.findFirst({ where: { orderId: a.id, type: "ttn_deleted" } })), "видалення записане в історію (ttn_deleted)");
+    const again = await uc.execute(a.id, "crm:owner");
+    assert(!again.ok && /немає ТТН/.test(again.error.message), "вдруге — «немає ТТН»");
+    code = "5";
+    const b = await mkShip(2);
+    const rb = await uc.execute(b.id, "crm:owner");
+    const b2 = await prisma.order.findUniqueOrThrow({ where: { id: b.id }, include: { shipments: true } });
+    assert(!rb.ok && /вже передано/.test(rb.error.message) && deleted.length === 1 && b2.status === "SHIPPED" && b2.shipments[0]?.status === "CREATED", "посилку вже передано НП — не видаляємо, нічого не змінюємо", rb.ok ? null : rb.error.message);
+    code = "2";
+    const c2 = await mkShip(3, { paymentType: "PREPAID", prepayRequired: 0, prepaidAmount: 2200, isPaid: true });
+    const rc = await uc.execute(c2.id, "crm:owner");
+    const c3 = await prisma.order.findUniqueOrThrow({ where: { id: c2.id } });
+    assert(rc.ok && rc.value.alreadyDeletedInNp && deleted.length === 1 && c3.status === "CONFIRMED" && c3.isPaid, "уже видалена в кабінеті НП — лише прибираємо з CRM; повна оплата лишається «оплачено»", rc.ok ? rc.value : rc.error.message);
+  }
+
   // 7.1d 18.12.2026: замовлення з кошика сайту — спершу оплата, потім підтвердження й ТТН. Інші канали — як раніше.
   {
     const sp = await import("../src/domain/site-payment.js");

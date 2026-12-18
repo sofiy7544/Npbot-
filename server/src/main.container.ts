@@ -28,6 +28,7 @@ import { IngestMessageUseCase } from "./application/use-cases/IngestMessageUseCa
 import { CreateTtnUseCase } from "./application/use-cases/CreateTtnUseCase.js";
 import { SyncNpWarehousesUseCase } from "./application/use-cases/SyncNpWarehousesUseCase.js";
 import { OrderService, type OrderStockHooks } from "./application/use-cases/orders/OrderService.js";
+import { DeleteTtnForOrderUseCase } from "./application/use-cases/orders/DeleteTtnForOrderUseCase.js";
 import { CreateTtnForOrderUseCase } from "./application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import { TtnApprovalService, type Button as TtnButton } from "./application/use-cases/orders/TtnApprovalService.js";
 import type { Order } from "@prisma/client";
@@ -235,6 +236,7 @@ export async function buildContainer() {
   };
   const orderService = new OrderService(prisma, liveNotifier, config.ORDER_NUMBER_PREFIX, orderHooks);
   const createTtnForOrder = new CreateTtnForOrderUseCase(prisma, np, liveNotifier, config, orderHooks);
+  const deleteTtnForOrder = new DeleteTtnForOrderUseCase(prisma, np, liveNotifier, orderHooks);
   const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier, orderHooks);
 
   // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
@@ -835,6 +837,7 @@ export async function buildContainer() {
     notifier,
     orderService,
     createTtnForOrder,
+    deleteTtnForOrder,
     ttnApproval,
     syncOrderStatuses,
     catalog,

@@ -433,6 +433,13 @@ export class NovaPoshtaHttpClient implements NovaPoshtaClient {
     return ok({ status: d.Status, statusCode: d.StatusCode, warehouseRecipient: d.WarehouseRecipient ?? null });
   }
 
+  async deleteTtn(ref: string): Promise<Result<true>> {
+    if (isMockMode()) return ok(true);
+    const r = await this.call<{ Ref: string }>("InternetDocument", "delete", { DocumentRefs: ref });
+    if (!r.ok) return err(r.error);
+    return ok(true);
+  }
+
   async testConnection(): Promise<Result<{ ok: boolean; message: string }>> {
     if (isMockMode()) return ok(await mockTestApiKey());
     const r = await this.findCity("Київ");
