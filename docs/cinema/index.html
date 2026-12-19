@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StanSmay · Stanley Quencher 40oz. Холод, що тримається</title>
+<meta name="description" content="Термокухоль Stanley Quencher 40oz у 11 кольорах. Холод до 11 годин, тепло до 7. Відправка з Одеси Новою Поштою за 1–2 дні. Незалежний магазин StanSmay.">
+<meta name="theme-color" content="#0F2219">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="uk_UA">
+<meta property="og:title" content="StanSmay · Холод, що тримається">
+<meta property="og:description" content="Stanley Quencher 40oz у 11 кольорах. Відправка з Одеси за 1–2 дні.">
+<link rel="canonical" href="https://stanleybrand.com.ua/cinema/">
+<meta property="og:url" content="https://stanleybrand.com.ua/cinema/">
+<meta property="og:image" content="https://stanleybrand.com.ua/cinema/assets/hero-ending.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F4A36'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-style='italic' text-anchor='middle' fill='%23D8B872'%3ES%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&family=Manrope:wght@400;600&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#0F2219;
+  --panel:#163226;
+  --panel-2:#1B3C2E;
+  --accent:#D8B872;
+  --accent-hover:#E8CF95;
+  --accent-muted:rgba(216,184,114,.28);
+  --line:rgba(244,235,221,.16);
+  --line-strong:rgba(244,235,221,.42);
+  --text-primary:#F4EBDD;
+  --text-secondary:#B7C4B6;
+  --ink:#10261B;
+  --ease:cubic-bezier(.22,.8,.24,1);
+  --ease-soft:cubic-bezier(.45,.05,.25,1);
+  --tshadow:0 1px 2px rgba(4,12,8,.95),0 3px 12px rgba(4,12,8,.78),0 10px 44px rgba(4,12,8,.8);
+  --display:"Playfair Display",Georgia,"Times New Roman",serif;
+  --body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{overflow-x:hidden;overflow-x:clip}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--text-primary);font-family:var(--body);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block}
+a{color:inherit}
+h1,h2,h3,p{margin:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.skip{position:fixed;left:16px;top:-80px;z-index:100;background:var(--accent);color:var(--ink);padding:10px 16px;border-radius:10px;font-weight:600;text-decoration:none;transition:top .3s var(--ease)}
+.skip:focus{top:16px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+#main:focus{outline:none}
+
+/* one fixed environment behind everything */
+.env{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--canvas)}
+.env__glow{position:absolute;inset:-30%;background:radial-gradient(ellipse 38% 34% at 68% 36%,rgba(47,90,68,.55),rgba(47,90,68,0) 70%),radial-gradient(ellipse 30% 30% at 22% 72%,rgba(31,74,54,.5),rgba(31,74,54,0) 70%);animation:envDrift 90s var(--ease-soft) -20s infinite alternate}
+@keyframes envDrift{from{transform:translate3d(-3%,-2%,0) scale(1)}to{transform:translate3d(4%,3%,0) scale(1.08)}}
+.env__grain{position:absolute;inset:0;opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+.frost{position:absolute;top:-4vh;width:3px;height:3px;border-radius:50%;background:var(--text-primary);opacity:.16;animation:frostFall linear infinite}
+@keyframes frostFall{from{transform:translate3d(0,0,0)}to{transform:translate3d(18px,112vh,0)}}
+body.paused *,body.paused *::before,body.paused *::after{animation-play-state:paused !important}
+
+/* nav */
+.nav{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:baseline;justify-content:space-between;gap:24px;padding:18px clamp(18px,4vw,56px) 30px;background:linear-gradient(to bottom,rgba(10,24,17,.96) 0%,rgba(10,24,17,.9) 55%,rgba(10,24,17,0) 100%)}
+.logo{font-family:var(--display);font-size:25px;text-decoration:none;letter-spacing:.005em;line-height:1}
+.logo i{color:var(--accent)}
+.nav__links{display:flex;align-items:baseline;gap:28px;list-style:none;margin:0;padding:0;font-size:15px}
+.nav__links a{text-decoration:none;color:var(--text-primary);text-shadow:0 1px 3px rgba(4,12,8,.9),0 2px 14px rgba(4,12,8,.7);transition:color .3s var(--ease)}
+.nav__links a:hover{color:var(--accent-hover)}
+.nav__links a.nav__cta{color:var(--accent);border-bottom:1px solid var(--accent-muted);padding-bottom:2px}
+.nav__links a.nav__cta:hover{color:var(--accent-hover)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;background:var(--accent);color:var(--ink);font-family:var(--body);font-weight:600;font-size:16px;line-height:1.2;padding:15px 26px;border-radius:999px;border:0;text-decoration:none;cursor:pointer;transition:background-color .35s var(--ease),transform .35s var(--ease);text-shadow:none}
+.btn:hover{background:var(--accent-hover);transform:translateY(-2px)}
+.btn svg{width:16px;height:16px;transition:transform .35s var(--ease)}
+.btn:hover svg{transform:translateX(3px)}
+.link{color:var(--text-secondary);text-underline-offset:4px;text-decoration-color:var(--line-strong);transition:color .3s var(--ease)}
+.link:hover{color:var(--text-primary)}
+.kicker{display:inline-block;font-family:var(--mono);font-size:12.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+
+/* ── hero ── */
+.hero{position:relative;height:520vh}
+.stage{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--canvas)}
+.poster,.hero video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background-size:cover;background-position:center}
+.hero video{opacity:0;transition:opacity .9s var(--ease);will-change:transform;transform:translateZ(0)}
+.stage.video-ready video{opacity:1}
+.stage.video-failed video{display:none}
+.scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 120% 90% at 62% 45%,rgba(6,16,11,0) 35%,rgba(6,16,11,.6) 100%),linear-gradient(to right,rgba(6,16,11,.5),rgba(6,16,11,0) 58%)}
+.band{position:absolute;left:clamp(22px,7vw,120px);top:50%;width:min(44vw,560px);transform:translateY(-50%);opacity:0;visibility:hidden;text-shadow:var(--tshadow);--k:0}
+.band::before{content:"";position:absolute;inset:-34% -26%;z-index:-1;pointer-events:none;opacity:calc(.25 + .75*var(--k,1));background:radial-gradient(ellipse 70% 62% at 46% 50%,rgba(4,12,8,.7) 0%,rgba(4,12,8,.46) 46%,rgba(4,12,8,0) 76%)}
+.band .kicker{display:block;margin-bottom:20px}
+.band__h{font-family:var(--display);font-weight:500;font-size:clamp(40px,5.4vw,84px);line-height:1.04;letter-spacing:-.01em;padding-bottom:.12em}
+.band__h em{font-style:italic;color:var(--accent)}
+.band__sub{margin-top:20px;font-size:clamp(17px,1.35vw,21px);color:var(--text-primary);max-width:30ch;opacity:var(--ks,1);transform:translateY(calc((1 - var(--ks,1))*14px))}
+.band__row{margin-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:22px;opacity:var(--kb,1);transform:translateY(calc((1 - var(--kb,1))*14px))}
+.band .btn{text-shadow:none}
+.w{display:inline-block;--kc:clamp(0,(var(--k,0) - var(--th,0))*2.8,1);opacity:var(--kc)}
+.b-rise .w{transform:translateY(calc((1 - var(--kc))*26px))}
+.b-drift .w{transform:translateY(calc((1 - var(--kc))*-30px))}
+.b-punch .w{--kc:clamp(0,(var(--k,0) - var(--th,0))*3,1);--ks2:clamp(0,(var(--k,0) - var(--th,0) - .12)*3.2,1);transform:scale(calc(.62 + .5*var(--kc) - .12*var(--ks2)));transform-origin:left 70%}
+.b-settle .w{transform:translateY(calc((1 - var(--kc))*26px))}
+.b-rise,.b-drift,.b-punch{--ks:clamp(0,(var(--k,0) - .6)*4,1)}
+.b-settle{--ks:clamp(0,(var(--k,0) - .62)*4,1);--kb:clamp(0,(var(--k,0) - .76)*5,1)}
+.cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--text-secondary);transition:opacity .6s var(--ease);text-shadow:0 1px 3px rgba(4,12,8,.85)}
+.cue.off{opacity:0}
+.cue svg{width:18px;height:18px;animation:cueBob 2.6s var(--ease-soft) -1.1s infinite}
+@keyframes cueBob{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
+.ring{position:absolute;right:26px;bottom:26px;width:34px;height:34px;color:var(--accent);transform:rotate(-90deg);transition:opacity .6s var(--ease)}
+.stage.video-ready .ring,.stage.video-failed .ring{opacity:0}
+.static-hero{display:none}
+
+/* the five static-hero gates (must match GATES in the script exactly) */
+@media (max-width: 720px),(orientation: portrait) and (max-width: 1024px),(orientation: portrait) and (pointer: coarse),(orientation: landscape) and (pointer: coarse) and (max-height: 560px),(prefers-reduced-motion: reduce){
+  .hero{height:auto}
+  .stage{position:relative;height:auto;min-height:100vh;min-height:100svh;display:flex;align-items:flex-end}
+  .poster,.hero video,.band,.cue,.ring{display:none}
+  .stage{background:var(--canvas) url("assets/hero-ending.jpg") 72% center/cover no-repeat}
+  .scrim{background:linear-gradient(to top,rgba(6,16,11,.94) 0%,rgba(6,16,11,.72) 42%,rgba(6,16,11,.18) 78%,rgba(6,16,11,.5) 100%)}
+  .static-hero{display:block;position:relative;width:100%;padding:120px clamp(22px,6vw,64px) 56px;text-shadow:var(--tshadow)}
+  .static-hero .kicker{display:block;margin-bottom:16px}
+  .static-hero .band__h{font-size:clamp(40px,11vw,68px)}
+  .static-hero .band__sub{opacity:1;transform:none;max-width:34ch}
+  .static-hero .band__row{opacity:1;transform:none}
+}
+/* portrait static hero: the cup sits whole in the upper part, the words below it */
+@media (orientation: portrait){
+  .stage{background-size:auto 46vh;background-size:auto 46svh;background-position:73% 60px}
+  .scrim{background:linear-gradient(to top,var(--canvas) 0%,var(--canvas) 30%,rgba(15,34,25,.9) 46%,rgba(15,34,25,0) 66%),linear-gradient(to bottom,rgba(6,16,11,.55) 0%,rgba(6,16,11,0) 22%)}
+}
+@media (max-height:560px){.cue{display:none}}
+
+/* ── sections ── */
+.sec{position:relative;padding:clamp(84px,12vw,168px) clamp(22px,6vw,96px)}
+.wrap{max-width:1180px;margin:0 auto}
+.h2{font-family:var(--display);font-weight:500;font-size:clamp(34px,4.2vw,62px);line-height:1.08;letter-spacing:-.01em;margin-top:18px;padding-bottom:.08em}
+.h2 em{font-style:italic;color:var(--accent)}
+.lede{margin-top:20px;color:var(--text-secondary);max-width:46ch}
+.sec .rv{opacity:0;transform:translateY(26px);transition:opacity .9s var(--ease),transform .9s var(--ease);transition-delay:calc(var(--i,0)*95ms)}
+.sec.in .rv{opacity:1;transform:none}
+.sec.done .rv{transition-delay:0s}
+
+/* colours */
+.colors__grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:center}
+.cup{position:relative;aspect-ratio:1/1;display:grid;place-items:center}
+.cup::before{content:"";position:absolute;inset:8%;border-radius:50%;background:radial-gradient(circle,var(--glow,#EFE9DA) 0%,rgba(0,0,0,0) 66%);opacity:.26;transition:opacity .8s var(--ease);animation:cupGlow 7s var(--ease-soft) -2.4s infinite alternate}
+@keyframes cupGlow{from{transform:scale(.94)}to{transform:scale(1.06)}}
+.cup__halo{position:absolute;inset:14%;border-radius:50%;border:1px solid var(--line)}
+.cup img{position:relative;width:78%;height:auto;filter:drop-shadow(0 30px 34px rgba(3,10,7,.55));transition:opacity .45s var(--ease),transform .7s var(--ease)}
+.cup.swap img{opacity:0;transform:translateY(14px) scale(.97)}
+.colors__name{margin-top:34px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.colors__name b{font-family:var(--display);font-weight:500;font-style:italic;font-size:clamp(26px,2.6vw,36px);color:var(--accent)}
+.colors__name span{font-family:var(--mono);font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-secondary)}
+.swatches{margin-top:22px;display:flex;flex-wrap:wrap;gap:12px;max-width:460px}
+.sw{width:44px;height:44px;border-radius:50%;border:2px solid transparent;padding:3px;background:none;cursor:pointer;transition:border-color .35s var(--ease),transform .35s var(--ease)}
+.sw i{display:block;width:100%;height:100%;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(244,235,221,.28)}
+.sw:hover{transform:translateY(-3px)}
+.sw[aria-checked="true"]{border-color:var(--accent)}
+.colors__cta{margin-top:36px;display:flex;flex-wrap:wrap;align-items:center;gap:20px}
+.note{margin-top:18px;font-size:14.5px;color:var(--text-secondary);max-width:44ch}
+
+/* cold: the hold moment */
+.cold{text-align:center}
+.cold .lede{margin-left:auto;margin-right:auto}
+.dial{position:relative;width:min(340px,74vw);aspect-ratio:1/1;margin:54px auto 0}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.dial__track{fill:none;stroke:var(--line);stroke-width:2}
+.dial__fill{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-dasharray:942;stroke-dashoffset:942}
+.dial__ticks{fill:none;stroke:var(--line-strong);stroke-width:8;stroke-dasharray:1.5 76.15}
+.dial::after{content:"";position:absolute;inset:-6%;border-radius:50%;pointer-events:none;box-shadow:0 0 70px 6px var(--accent-muted);opacity:.0;transition:opacity 1s var(--ease)}
+.cold.held .dial::after{opacity:.9;animation:dialGlow 5s var(--ease-soft) -1.5s infinite alternate}
+@keyframes dialGlow{from{opacity:.45}to{opacity:.95}}
+.hold{position:absolute;inset:13%;border-radius:50%;border:1px solid var(--line-strong);background:radial-gradient(circle at 50% 38%,var(--panel-2),var(--panel));color:var(--text-primary);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-family:var(--body);touch-action:pan-y;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;transition:border-color .4s var(--ease),transform .4s var(--ease)}
+.hold:hover{border-color:var(--accent)}
+.hold.on{transform:scale(.97)}
+.hold__num{font-family:var(--display);font-size:clamp(46px,7vw,68px);line-height:1}
+.hold__unit{font-family:var(--mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--text-secondary)}
+.hold__hint{margin-top:8px;font-size:14.5px;color:var(--accent)}
+.facts{margin:64px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;max-width:980px;background:var(--line);border:1px solid var(--line);border-radius:22px;overflow:hidden;text-align:left}
+.fact{background:var(--canvas);padding:30px 28px 32px}
+.fact > *{opacity:.7;transform:translateY(8px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+.cold.held .fact > *{opacity:1;transform:none}
+.cold.held .fact:nth-child(2) > *{transition-delay:.18s}
+.cold.held .fact:nth-child(3) > *{transition-delay:.36s}
+.fact b{display:block;font-family:var(--display);font-weight:500;font-size:clamp(26px,2.6vw,36px);line-height:1.1}
+.fact b em{font-style:italic;color:var(--accent)}
+.fact span{display:block;margin-top:10px;color:var(--text-secondary);font-size:15.5px}
+.src{margin-top:20px;font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-secondary)}
+
+/* honest answers */
+.faq__grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(28px,6vw,96px);align-items:start}
+.faq__head{position:sticky;top:110px}
+.qa{border-top:1px solid var(--line)}
+.qa:last-child{border-bottom:1px solid var(--line)}
+.qa summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:baseline;gap:20px;padding:24px 4px;font-family:var(--display);font-size:clamp(21px,1.9vw,27px);line-height:1.25;transition:color .3s var(--ease)}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary:hover{color:var(--accent)}
+.qa summary i{flex:none;width:14px;height:14px;position:relative;top:1px;transition:transform .45s var(--ease)}
+.qa summary i::before,.qa summary i::after{content:"";position:absolute;left:0;top:6px;width:14px;height:1.5px;background:var(--accent)}
+.qa summary i::after{transform:rotate(90deg);transition:transform .45s var(--ease)}
+.qa[open] summary i::after{transform:rotate(0deg)}
+.qa p{padding:0 4px 26px;color:var(--text-secondary);max-width:58ch;animation:qaIn .6s var(--ease) both}
+@keyframes qaIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+/* steps */
+.steps{position:relative;margin-top:64px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(22px,4vw,64px)}
+.steps__line{position:absolute;left:0;right:0;top:21px;height:1px;background:linear-gradient(to right,var(--accent),var(--accent-muted));transform:scaleX(0);transform-origin:left center;transition:transform 2.2s var(--ease-soft) .3s}
+.sec.in .steps__line{transform:scaleX(1)}
+.step{position:relative}
+.step__n{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--canvas);border:1px solid var(--accent);font-family:var(--mono);font-size:13px;color:var(--accent)}
+.step__n::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1px solid var(--accent-muted);animation:stepPulse 5s var(--ease-soft) infinite}
+.step:nth-child(3) .step__n::after{animation-delay:-1.6s}
+.step:nth-child(4) .step__n::after{animation-delay:-3.2s}
+@keyframes stepPulse{0%,100%{transform:scale(.92);opacity:.2}50%{transform:scale(1.12);opacity:.9}}
+.step h3{margin-top:26px;font-family:var(--display);font-weight:500;font-size:clamp(23px,2vw,29px);line-height:1.2}
+.step p{margin-top:12px;color:var(--text-secondary);max-width:30ch}
+
+/* final call */
+.final{padding:0}
+.final__in{position:relative;min-height:92vh;display:flex;align-items:center;overflow:hidden;padding:clamp(84px,12vw,168px) clamp(22px,6vw,96px)}
+.final__bg{position:absolute;inset:-4%;background:center/cover no-repeat;-webkit-mask-image:linear-gradient(to bottom,transparent 3%,#000 34%);mask-image:linear-gradient(to bottom,transparent 3%,#000 34%);animation:finalDrift 40s var(--ease-soft) -12s infinite alternate}
+@keyframes finalDrift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(-1.5%,-1%,0)}}
+.final__in::after{content:"";position:absolute;inset:0;-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 30%);mask-image:linear-gradient(to bottom,transparent 0%,#000 30%);background:linear-gradient(to right,rgba(8,20,14,.93) 0%,rgba(8,20,14,.72) 44%,rgba(8,20,14,.12) 78%)}
+.final__copy{position:relative;z-index:1;max-width:560px;text-shadow:var(--tshadow)}
+.final__copy .btn{margin-top:36px}
+.final__alt{margin-top:22px;font-size:15.5px;color:var(--text-secondary);text-shadow:none}
+
+/* footer */
+.foot{border-top:1px solid var(--line);padding:44px clamp(22px,6vw,96px) 56px;font-size:14.5px;color:var(--text-secondary)}
+.foot__row{max-width:1180px;margin:0 auto;display:flex;flex-wrap:wrap;gap:22px 48px;justify-content:space-between;align-items:baseline}
+.foot__links{display:flex;gap:26px;list-style:none;margin:0;padding:0}
+.foot p{max-width:70ch;margin-top:14px}
+
+@media (max-width:900px){
+  .nav__links li:not(:last-child){display:none}
+  .colors__grid,.faq__grid{grid-template-columns:minmax(0,1fr)}
+  .faq__head{position:static}
+  .cup{max-width:420px;margin:0 auto}
+  .facts{grid-template-columns:minmax(0,1fr)}
+  .steps{grid-template-columns:minmax(0,1fr);gap:40px}
+  .steps__line{display:none}
+  .final__in::after{background:linear-gradient(to top,rgba(8,20,14,.95) 0%,rgba(8,20,14,.74) 55%,rgba(8,20,14,.3) 100%)}
+  .final__in{align-items:flex-end;min-height:86vh}
+}
+@media (pointer:coarse){
+  .btn{min-height:48px;display:inline-flex;align-items:center;justify-content:center}
+  .nav__links a{display:inline-flex;align-items:center;min-height:44px}
+  .sw{width:48px;height:48px}
+  .band__row .link,.foot__links a,.logo{display:inline-flex;align-items:center;min-height:44px}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important;transition-delay:0s !important}
+  html{scroll-behavior:auto}
+  .sec .rv{opacity:1;transform:none}
+  .steps__line{transform:scaleX(1)}
+  .fact > *{opacity:1;transform:none}
+  .frost{display:none}
+}
+body.rm .sec .rv{opacity:1;transform:none}
+body.rm .steps__line{transform:scaleX(1)}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Перейти до вмісту</a>
+
+<div class="env" aria-hidden="true">
+  <div class="env__glow"></div>
+  <div class="env__grain"></div>
+</div>
+
+<nav class="nav" aria-label="Головна навігація">
+  <a class="logo" href="#top" aria-label="StanSmay, на початок">Stan<i>Smay</i></a>
+  <ul class="nav__links">
+    <li><a href="#colors">Кольори</a></li>
+    <li><a href="#cold">Холод</a></li>
+    <li><a href="#answers">Питання</a></li>
+    <li><a class="nav__cta" data-shop href="https://stanleybrand.com.ua/">Замовити</a></li>
+  </ul>
+</nav>
+
+<main id="main" tabindex="-1">
+<header class="hero" id="top">
+  <h1 class="sr">StanSmay. Термокухоль Stanley Quencher 40oz: холод, що тримається</h1>
+  <p class="sr">Quencher тримає холод до 11 годин. 1,18 літра, одна ручка, вузьке дно стає в підстаканник авто. 11 кольорів, відправка з Одеси за 1–2 дні.</p>
+  <div class="stage" id="stage">
+    <div class="poster" aria-hidden="true"></div>
+    <video id="heroVideo" preload="none" muted playsinline aria-hidden="true" tabindex="-1"></video>
+    <div class="scrim" aria-hidden="true"></div>
+
+    <div class="band b-rise" data-a="0" data-b="0.21">
+      <span class="kicker">StanSmay · термокухлі Stanley</span>
+      <p class="band__h" data-split>Холод, що <em>тримається.</em></p>
+      <p class="band__sub">Stanley Quencher 40oz. Гортайте вниз.</p>
+    </div>
+    <div class="band b-drift" data-a="0.26" data-b="0.48">
+      <p class="band__h" data-split>Лід зранку. Лід <em>увечері.</em></p>
+      <p class="band__sub">Quencher тримає холод до 11 годин.</p>
+    </div>
+    <div class="band b-punch" data-a="0.53" data-b="0.75">
+      <p class="band__h" data-split>1,18 літра. Одна <em>ручка.</em></p>
+      <p class="band__sub">Вузьке дно стає в підстаканник авто.</p>
+    </div>
+    <div class="band b-settle" data-a="0.8" data-b="1">
+      <p class="band__h" data-split>Оберіть свій <em>колір.</em></p>
+      <p class="band__sub">11 кольорів Quencher 40oz. Відправка з Одеси за 1–2 дні.</p>
+      <div class="band__row">
+        <a class="btn" data-shop href="https://stanleybrand.com.ua/">Замовити Quencher 40oz <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+        <a class="link" href="#colors">Подивитися кольори</a>
+      </div>
+    </div>
+
+    <div class="static-hero">
+      <span class="kicker">StanSmay · термокухлі Stanley</span>
+      <p class="band__h">Холод, що <em>тримається.</em></p>
+      <p class="band__sub">Stanley Quencher 40oz. Холод до 11 годин, 11 кольорів, відправка з Одеси за 1–2 дні.</p>
+      <div class="band__row">
+        <a class="btn" data-shop href="https://stanleybrand.com.ua/">Замовити Quencher 40oz <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+        <a class="link" href="#colors">Подивитися кольори</a>
+      </div>
+    </div>
+
+    <div class="cue" id="cue" aria-hidden="true">Гортайте<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l5 5 5-5"/></svg></div>
+    <svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="126" style="stroke-dashoffset:var(--ld,126)"/></svg>
+  </div>
+</header>
+
+<section class="sec colors" id="colors" aria-labelledby="colorsTitle">
+  <div class="wrap colors__grid">
+    <div class="cup rv" id="cup" style="--i:0">
+      <span class="cup__halo" aria-hidden="true"></span>
+      <img id="cupImg" src="assets/q40/q40-cream-front.webp" width="640" height="640" alt="Stanley Quencher 40oz, колір Ваніль" decoding="async">
+    </div>
+    <div>
+      <span class="kicker rv" style="--i:1">01 · Кольори</span>
+      <h2 class="h2 rv" id="colorsTitle" style="--i:2">Одинадцять кольорів. Один <em>ваш.</em></h2>
+      <p class="lede rv" style="--i:3">Ручка, трубочка та кришка FlowState. Оберіть колір і переходьте до замовлення.</p>
+      <div class="colors__name rv" style="--i:4"><b id="colorName">Ваніль</b><span>Quencher 40oz · 1,18 л</span></div>
+      <div class="swatches rv" id="swatches" role="radiogroup" aria-label="Колір Quencher 40oz" style="--i:5"></div>
+      <div class="colors__cta rv" style="--i:6">
+        <a class="btn" id="colorCta" data-shop href="https://stanleybrand.com.ua/">Замовити цей колір <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      </div>
+      <p class="note rv" style="--i:7">Ціну й наявність кожного кольору показуємо в магазині. Там вони завжди актуальні.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec cold" id="cold" aria-labelledby="coldTitle">
+  <div class="wrap">
+    <span class="kicker rv" style="--i:0">02 · Холод</span>
+    <h2 class="h2 rv" id="coldTitle" style="--i:1">Перевірте <em>самі.</em></h2>
+    <p class="lede rv" style="--i:2">Натисніть і тримайте кнопку. Так минає день із Quencher: години йдуть, а напій лишається холодним.</p>
+    <div class="dial rv" style="--i:3">
+      <svg viewBox="0 0 320 320" aria-hidden="true">
+        <circle class="dial__track" cx="160" cy="160" r="150"/>
+        <circle class="dial__ticks" cx="160" cy="160" r="150"/>
+        <circle class="dial__fill" id="dialFill" cx="160" cy="160" r="150"/>
+      </svg>
+      <button class="hold" id="hold" type="button">
+        <span class="hold__num" id="holdNum">0</span>
+        <span class="hold__unit">год холоду</span>
+        <span class="hold__hint" id="holdHint">Тримайте</span>
+      </button>
+      <button class="sr" type="button" id="holdSkip">Показати показники холоду без утримання</button>
+      <span class="sr" id="holdStatus" role="status"></span>
+    </div>
+    <div class="facts rv" style="--i:4">
+      <div class="fact"><b>до <em>11</em> годин</b><span>Холодний напій лишається холодним.</span></div>
+      <div class="fact"><b>до <em>7</em> годин</b><span>Гарячий напій лишається гарячим.</span></div>
+      <div class="fact"><b>Сталь <em>18/8</em></b><span>Подвійні стінки з вакуумом. Без BPA.</span></div>
+    </div>
+    <p class="src rv" style="--i:5">Показники за даними виробника</p>
+  </div>
+</section>
+
+<section class="sec" id="answers" aria-labelledby="answersTitle">
+  <div class="wrap faq__grid">
+    <div class="faq__head">
+      <span class="kicker rv" style="--i:0">03 · Чесно</span>
+      <h2 class="h2 rv" id="answersTitle" style="--i:1">Що питають перед <em>покупкою.</em></h2>
+      <p class="lede rv" style="--i:2">Відповідаємо прямо. Якщо лишилися сумніви, напишіть нам у <a class="link" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram</a>.</p>
+    </div>
+    <div class="rv" style="--i:3">
+      <details class="qa" open>
+        <summary>Це оригінальний Stanley?<i aria-hidden="true"></i></summary>
+        <p>Так, ми продаємо оригінальну продукцію Stanley. StanSmay є незалежним магазином, а не офіційним представником бренду. Найпростіше переконатися самому: оберіть накладений платіж і огляньте термокухоль на відділенні до оплати.</p>
+      </details>
+      <details class="qa">
+        <summary>Кришка протікає?<i aria-hidden="true"></i></summary>
+        <p>Кришка FlowState має три положення: для трубочки, для пиття ковтками і закрите. Вона захищає від бризок, але це не герметичний термос. Повний кухоль догори дном у сумці краще не носити.</p>
+      </details>
+      <details class="qa">
+        <summary>А якщо прийде подряпаний або не той?<i aria-hidden="true"></i></summary>
+        <p>Якщо обрали накладений платіж, огляньте посилку на відділенні Нової Пошти до оплати. Товар із браком чи пошкодженням або не той, що ви замовляли, обміняємо за наш рахунок: надішліть нам фото чи відео. Якщо кухоль просто не підійшов, обміняємо протягом 14 днів, поки ним не користувались і збережено упаковку. Доставку такого обміну оплачує покупець.</p>
+      </details>
+      <details class="qa">
+        <summary>Чи треба платити наперед?<i aria-hidden="true"></i></summary>
+        <p>Так, щонайменше 200 ₴. Є два варіанти. Накладений платіж із передоплатою 200 ₴ карткою онлайн: решту платите на пошті, а Нова Пошта бере за накладений платіж 20 ₴ + 2%. Або повна оплата карткою онлайн без комісії. Доставку в обох випадках оплачуєте окремо за тарифами Нової Пошти.</p>
+      </details>
+      <details class="qa">
+        <summary>Скільки чекати?<i aria-hidden="true"></i></summary>
+        <p>Відправляємо з Одеси Новою Поштою за 1–2 дні після оплати. Зазвичай ще 1–2 дні в дорозі. Номер накладної надсилаємо в месенджер.</p>
+      </details>
+      <details class="qa">
+        <summary>Він не заважкий?<i aria-hidden="true"></i></summary>
+        <p>Quencher 40oz вміщує 1,18 л, тож повний важить відчутно. Зате в нього зручна ручка, а вузьке дно стає в підстаканник авто.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="how" aria-labelledby="howTitle">
+  <div class="wrap">
+    <span class="kicker rv" style="--i:0">04 · Як це працює</span>
+    <h2 class="h2 rv" id="howTitle" style="--i:1">Три кроки до свого <em>кухля.</em></h2>
+    <div class="steps">
+      <span class="steps__line" aria-hidden="true"></span>
+      <div class="step rv" style="--i:2"><span class="step__n">01</span><h3>Оформлюєте за хвилину</h3><p>Без реєстрації. Телефон, ім'я та відділення Нової Пошти.</p></div>
+      <div class="step rv" style="--i:3"><span class="step__n">02</span><h3>Обираєте оплату</h3><p>Передоплата 200 ₴ або повна сума. Apple Pay, Google Pay чи картка.</p></div>
+      <div class="step rv" style="--i:4"><span class="step__n">03</span><h3>Відправляємо з Одеси</h3><p>За 1–2 дні. Номер накладної приходить у месенджер.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec final" id="order" aria-labelledby="finalTitle">
+  <div class="final__in">
+    <div class="final__bg" id="finalBg" aria-hidden="true"></div>
+    <div class="final__copy">
+      <span class="kicker rv" style="--i:0">StanSmay · Одеса</span>
+      <h2 class="h2 rv" id="finalTitle" style="--i:1">Лишилось обрати <em>колір.</em></h2>
+      <p class="lede rv" style="--i:2">Оберіть Quencher 40oz у магазині StanSmay. Оформлення займає хвилину.</p>
+      <div class="rv" style="--i:3"><a class="btn" data-shop href="https://stanleybrand.com.ua/">Замовити Quencher 40oz <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a></div>
+      <p class="final__alt rv" style="--i:4">Або напишіть нам у <a class="link" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram</a> чи <a class="link" href="https://www.instagram.com/stansmay.ua/" target="_blank" rel="noopener">Instagram</a>. Допоможемо обрати колір.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="foot__row">
+    <a class="logo" href="#top" aria-label="StanSmay, на початок">Stan<i>Smay</i></a>
+    <ul class="foot__links">
+      <li><a class="link" href="https://stanleybrand.com.ua/" data-shop-home>Магазин</a></li>
+      <li><a class="link" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram</a></li>
+      <li><a class="link" href="https://www.instagram.com/stansmay.ua/" target="_blank" rel="noopener">Instagram</a></li>
+    </ul>
+  </div>
+  <div class="foot__row">
+    <div>
+      <p>StanSmay є незалежним магазином-реселером. Не пов'язаний зі Stanley / PMI (Pacific Market International) і не є їхнім офіційним представником. Stanley є торговельною маркою її власника.</p>
+      <p>Відео на цій сторінці створено за допомогою ШІ на основі фото товару.</p>
+      <p>© 2026 StanSmay · ФОП, Україна</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const smoothstep = (p, e0, e1) => { const t = clamp((p - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+
+/* ── the one call to action: the existing shop, with a campaign tag so the CRM can tell these orders apart ── */
+const SHOP = 'https://stanleybrand.com.ua/?utm_source=cinema&utm_medium=landing&utm_campaign=stansmay-cinema';
+let colorKey = 'cream';
+const shopUrl = () => SHOP + '#product?id=stanley-quencher-40&c=' + colorKey;
+function syncShopLinks() { $$('[data-shop]').forEach(a => { a.href = shopUrl(); }); }
+$$('[data-shop-home]').forEach(a => { a.href = SHOP; });
+syncShopLinks();
+
+/* ── colours ── */
+const COLORS = [
+  ['cream', 'cream', 'Ваніль', '#EFE9DA'], ['rose', 'rose', 'Рожевий кварц', '#D8A5A0'],
+  ['peach', 'peach', 'Персиковий', '#E8B59A'], ['lilac', 'lilac', 'Бузковий', '#C4B6D6'],
+  ['peri', 'peri', 'Перивінкл', '#9AA6D6'], ['purpleDust', 'purple', 'Пурпуровий', '#7D6B9E'],
+  ['frost', 'frost', 'Іній', '#CFD9D8'], ['springGreen', 'spring', 'Весняна зелень', '#B9C9A6'],
+  ['daffodil', 'daffodil', 'Нарцис', '#F2D774'], ['ash', 'ash', 'Попелястий', '#B7B2A8'],
+  ['black', 'black', 'Чорний', '#2B2B2B']
+];
+const cup = $('#cup'), cupImg = $('#cupImg'), colorName = $('#colorName'), swBox = $('#swatches');
+let swapTimer = 0, swapSeq = 0;
+function pickColor(i, focus) {
+  const [key, file, name, hex] = COLORS[i];
+  if (key === colorKey && !focus) return;
+  colorKey = key;
+  $$('.sw', swBox).forEach((b, n) => { b.setAttribute('aria-checked', n === i ? 'true' : 'false'); b.tabIndex = n === i ? 0 : -1; });
+  if (focus) swBox.children[i].focus();
+  colorName.textContent = name;
+  cup.style.setProperty('--glow', hex);
+  syncShopLinks();
+  const src = 'assets/q40/q40-' + file + '-front.webp';
+  cup.classList.add('swap');
+  clearTimeout(swapTimer);
+  const seq = ++swapSeq;
+  const next = new Image();
+  const show = () => { if (seq !== swapSeq) return; cupImg.src = src; cupImg.alt = 'Stanley Quencher 40oz, колір ' + name; cup.classList.remove('swap'); };
+  swapTimer = setTimeout(() => { if (next.complete) show(); else { next.onload = show; next.onerror = show; } }, 300);
+  next.src = src;
+}
+COLORS.forEach(([key, file, name, hex], i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'sw'; b.setAttribute('role', 'radio');
+  b.setAttribute('aria-label', name); b.setAttribute('aria-checked', i === 0 ? 'true' : 'false');
+  b.tabIndex = i === 0 ? 0 : -1; b.style.setProperty('--c', hex);
+  b.innerHTML = '<i></i>';
+  b.addEventListener('click', () => pickColor(i));
+  b.addEventListener('keydown', e => {
+    const d = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 0;
+    if (!d) return; e.preventDefault(); pickColor((i + d + COLORS.length) % COLORS.length, true);
+  });
+  swBox.appendChild(b);
+});
+
+/* ── whisper-level frost in the fixed environment ── */
+(function frost() {
+  const env = $('.env'); let s = 7;
+  const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 16; i++) {
+    const d = document.createElement('i'); d.className = 'frost';
+    const dur = 26 + r() * 30;
+    d.style.cssText = 'left:' + (r() * 100).toFixed(1) + '%;animation-duration:' + dur.toFixed(1) + 's;animation-delay:-' + (r() * dur).toFixed(1) + 's;opacity:' + (.08 + r() * .14).toFixed(2);
+    env.appendChild(d);
+  }
+})();
+document.addEventListener('visibilitychange', () => document.body.classList.toggle('paused', document.hidden));
+
+/* ── section entrances ── */
+const secIO = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  e.target.classList.add('in');
+  setTimeout(() => e.target.classList.add('done'), 1900);
+  secIO.unobserve(e.target);
+}), { threshold: 0.16 });
+$$('.sec').forEach(s => secIO.observe(s));
+
+/* the final section reuses the hero's ending frame; load it only when it is near */
+const finalBg = $('#finalBg');
+const bgIO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { finalBg.style.backgroundImage = "url('assets/hero-ending.jpg')"; bgIO.disconnect(); } }, { rootMargin: '600px' });
+bgIO.observe(finalBg);
+
+/* ── the hold moment ── */
+const coldSec = $('#cold'), hold = $('#hold'), holdNum = $('#holdNum'), holdHint = $('#holdHint'), dialFill = $('#dialFill'), holdStatus = $('#holdStatus');
+const CIRC = 942, HOLD_MS = 2600;
+let hp = 0, holding = false, held = false, forced = false, hRaf = null, hLast = 0, lastNum = '0', lastOff = -1;
+const rmq = matchMedia('(prefers-reduced-motion: reduce)');
+function paintHold() {
+  const off = Math.round(CIRC * (1 - hp));
+  if (off !== lastOff) { lastOff = off; dialFill.style.strokeDashoffset = off; }
+  const n = String(Math.round(hp * 11));
+  if (n !== lastNum) { lastNum = n; holdNum.textContent = n; }
+}
+function finishHold(byForce) {
+  hp = 1; held = true; forced = !!byForce; holding = false; paintHold();
+  coldSec.classList.add('held'); hold.classList.remove('on');
+  holdHint.textContent = 'Досі холодний';
+  holdStatus.textContent = 'Минуло 11 годин. Напій досі холодний.';
+}
+function resetHold() {
+  hp = 0; held = false; forced = false; paintHold();
+  coldSec.classList.remove('held'); holdHint.textContent = 'Тримайте'; holdStatus.textContent = '';
+}
+function hTick(now) {
+  const dt = Math.min(100, now - (hLast || now)); hLast = now;
+  if (holding) hp = Math.min(1, hp + dt / HOLD_MS);
+  else hp = Math.max(0, hp - dt / 900 * (0.35 + hp));
+  paintHold();
+  if (hp >= 1) { finishHold(false); hRaf = null; hLast = 0; return; }
+  if (!holding && hp <= 0) { hRaf = null; hLast = 0; return; }
+  hRaf = requestAnimationFrame(hTick);
+}
+function startHold() {
+  if (held) return;
+  if (rmq.matches) { finishHold(false); return; }
+  holding = true; hold.classList.add('on');
+  if (hRaf === null) hRaf = requestAnimationFrame(hTick);
+}
+function endHold() { if (!holding) return; holding = false; hold.classList.remove('on'); }
+hold.addEventListener('pointerdown', e => { if (e.button) return; try { hold.setPointerCapture(e.pointerId); } catch (_) {} startHold(); });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => hold.addEventListener(t, endHold));
+hold.addEventListener('contextmenu', e => e.preventDefault());
+hold.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); startHold(); } });
+hold.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); endHold(); } });
+hold.addEventListener('click', e => { if (!held && e.detail === 0) finishHold(false); });
+$('#holdSkip').addEventListener('click', () => { if (!held) finishHold(false); });
+hold.addEventListener('blur', endHold);
+
+/* ── hero scrub ── */
+const hero = $('.hero'), stage = $('#stage'), video = $('#heroVideo'), ring = $('.ring'), cue = $('#cue'), posterLayer = $('.poster');
+const VIDEO_URL = 'assets/hero-scrub.mp4';
+const VIDEO_BYTES = 1662482; /* real byte size of assets/hero-scrub.mp4, the fallback when Content-Length is missing */
+const GATES = [
+  '(max-width: 720px)',
+  '(orientation: portrait) and (max-width: 1024px)',
+  '(orientation: portrait) and (pointer: coarse)',
+  '(orientation: landscape) and (pointer: coarse) and (max-height: 560px)',
+  '(prefers-reduced-motion: reduce)'
+];
+
+/* split headlines into words once, with a seeded generator so offsets never change between loads */
+function rng(seed) { let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+$$('[data-split]').forEach((el, n) => {
+  const r = rng(11 + n * 97);
+  const full = el.textContent.replace(/\s+/g, ' ').trim();
+  const words = [];
+  el.childNodes.forEach(node => {
+    const em = node.nodeType === 1;
+    node.textContent.split(/\s+/).filter(Boolean).forEach(w => words.push([w, em]));
+  });
+  const vis = document.createElement('span'); vis.setAttribute('aria-hidden', 'true');
+  words.forEach(([w, em], i) => {
+    const s = document.createElement('span'); s.className = 'w';
+    s.style.setProperty('--th', (i / words.length * 0.42 + r() * 0.05).toFixed(3));
+    if (em) { const e = document.createElement('em'); e.textContent = w; s.appendChild(e); } else s.textContent = w;
+    vis.appendChild(s);
+    if (i < words.length - 1) vis.appendChild(document.createTextNode(' '));
+  });
+  const sr = document.createElement('span'); sr.className = 'sr'; sr.textContent = full;
+  el.textContent = ''; el.appendChild(sr); el.appendChild(vis);
+});
+
+const bands = $$('.band').map((el, i, all) => ({
+  el, a: +el.dataset.a, b: +el.dataset.b, first: i === 0, last: i === all.length - 1,
+  ramp: +el.dataset.ramp || 0, op: -1, k: -1, vis: null
+}));
+
+let target = 0, shown = 0, rafId = null, lastTick = 0, heroOnScreen = true, scrubOn = false, heroInit = false;
+let loadK = 0, loadStart = 0, cueOff = null;
+let seekBusy = false, pendingTime = null;
+
+function heroProgress() {
+  const range = hero.offsetHeight - innerHeight;
+  if (range <= 0) return 0;
+  return clamp((scrollY - hero.offsetTop) / range, 0, 1);
+}
+function requestSeek(t) {
+  if (!video.duration || !isFinite(video.duration)) return;
+  t = clamp(t, 0, video.duration - 0.04);
+  if (seekBusy) { pendingTime = t; return; }
+  if (Math.abs(video.currentTime - t) < 0.008) return;
+  seekBusy = true;
+  video.currentTime = t;
+}
+video.addEventListener('seeked', () => {
+  seekBusy = false;
+  if (pendingTime !== null) { const t = pendingTime; pendingTime = null; requestSeek(t); }
+});
+video.addEventListener('error', () => { seekBusy = false; pendingTime = null; failVideo(); });
+
+function updateCaptions(p) {
+  for (const bd of bands) {
+    const { a, b } = bd;
+    const f = Math.min(0.02, (b - a) / 3);
+    let op = (bd.first ? (p <= b ? 1 : 0) : smoothstep(p, a, a + f)) * (bd.last ? 1 : 1 - smoothstep(p, b - f, b));
+    if (bd.first) op = 1 - smoothstep(p, b - f, b);
+    let k = clamp((p - a) / (bd.ramp || Math.min(0.025, (b - a) * 0.35)), 0, 1);
+    if (bd.first) k = Math.max(k, loadK);
+    if (Math.abs(op - bd.op) > 0.004 || (op === 0 || op === 1) && op !== bd.op) {
+      bd.op = op; bd.el.style.opacity = op.toFixed(3);
+      const vis = op > 0.01;
+      if (vis !== bd.vis) { bd.vis = vis; bd.el.style.visibility = vis ? 'visible' : 'hidden'; }
+    }
+    if (Math.abs(k - bd.k) > 0.008 || (k === 0 || k === 1) && k !== bd.k) { bd.k = k; bd.el.style.setProperty('--k', k.toFixed(3)); }
+  }
+  const off = p > 0.03;
+  if (off !== cueOff) { cueOff = off; cue.classList.toggle('off', off); }
+}
+function tick(now) {
+  const dt = Math.min(100, now - (lastTick || now)); lastTick = now;
+  const k = 0.16;
+  shown += (target - shown) * (1 - Math.pow(1 - k, dt / 16.667));
+  let loading = false;
+  if (loadK < 1) { loadK = clamp((now - loadStart) / 1500, 0, 1); loadK = loadK * loadK * (3 - 2 * loadK); loading = loadK < 1; }
+  const settled = Math.abs(target - shown) < 0.0005;
+  if (settled) shown = target;
+  requestSeek(shown * (video.duration || 0));
+  updateCaptions(shown);
+  if (settled && !loading) { rafId = null; lastTick = 0; }
+  else rafId = requestAnimationFrame(tick);
+}
+function kick() { if (rafId === null && scrubOn && heroOnScreen) rafId = requestAnimationFrame(tick); }
+function onScroll() { target = heroProgress(); kick(); }
+
+new IntersectionObserver(es => { heroOnScreen = es[es.length - 1].isIntersecting; if (heroOnScreen) onScroll(); }).observe(hero);
+
+function failVideo() {
+  if (stage.classList.contains('video-failed')) return;
+  stage.classList.add('video-failed');           /* the poster carries the journey, captions keep working */
+}
+async function loadHeroBlob() {
+  const ctrl = new AbortController();
+  let watchdog = setTimeout(() => ctrl.abort(), 20000);
+  const res = await fetch(VIDEO_URL, { priority: 'low', signal: ctrl.signal });
+  if (!res.ok || !res.body) throw new Error('video ' + res.status);
+  const total = Number(res.headers.get('Content-Length')) || VIDEO_BYTES;
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0, lastRing = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    clearTimeout(watchdog); watchdog = setTimeout(() => ctrl.abort(), 20000);
+    chunks.push(value); got += value.length;
+    const frac = Math.min(1, got / total), now = performance.now();
+    if (now - lastRing > 100 || frac === 1) { lastRing = now; ring.style.setProperty('--ld', Math.round(126 * (1 - frac))); }
+  }
+  clearTimeout(watchdog);
+  ring.style.setProperty('--ld', 0);
+  video.preload = 'auto';
+  video.src = URL.createObjectURL(new Blob(chunks, { type: 'video/mp4' }));
+  video.load();
+  const giveUp = setTimeout(failVideo, 8000);
+  video.addEventListener('loadeddata', () => {
+    clearTimeout(giveUp);
+    stage.classList.remove('video-failed');
+    requestSeek(heroProgress() * video.duration);
+    stage.classList.add('video-ready');
+    kick();
+  }, { once: true });
+}
+function initHeroOnce() {
+  if (heroInit) return; heroInit = true;
+  posterLayer.style.backgroundImage = "url('assets/hero-poster.jpg')";
+  let started = false;
+  const start = () => { if (started) return; started = true; loadHeroBlob().catch(failVideo); };
+  const img = new Image(); img.onload = start; img.onerror = start; img.src = 'assets/hero-poster.jpg';
+  setTimeout(start, 4000);
+}
+function enableScrub() {
+  if (scrubOn) return; scrubOn = true;
+  initHeroOnce();
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', onScroll, { passive: true });
+  bands.forEach(b => { b.op = -1; b.k = -1; b.vis = null; });
+  document.body.classList.remove('rm');
+  if (forced) resetHold();
+  if (!loadStart) loadStart = performance.now();
+  target = shown = heroProgress();
+  updateCaptions(shown);
+  onScroll();
+}
+function disableScrub() {
+  if (!scrubOn) return; scrubOn = false;
+  removeEventListener('scroll', onScroll);
+  removeEventListener('resize', onScroll);
+  if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; lastTick = 0; }
+}
+function pinToFinalStates() {
+  document.body.classList.add('rm');
+  if (hRaf !== null) { cancelAnimationFrame(hRaf); hRaf = null; hLast = 0; }
+  if (!held) finishHold(true);
+}
+function applyHeroMode() {
+  if (GATES.some(q => matchMedia(q).matches)) disableScrub(); else enableScrub();
+  if (!rmq.matches) { document.body.classList.remove('rm'); if (forced) resetHold(); }
+}
+const MQLS = GATES.map(q => matchMedia(q));
+MQLS.forEach(m => m.addEventListener('change', applyHeroMode));
+rmq.addEventListener('change', e => { if (e.matches) pinToFinalStates(); else applyHeroMode(); });
+applyHeroMode();
+if (rmq.matches) pinToFinalStates();
+})();
+</script>
+</body>
+</html>
