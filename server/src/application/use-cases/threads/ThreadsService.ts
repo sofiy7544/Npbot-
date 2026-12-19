@@ -25,6 +25,7 @@ import { makeLogger } from "../../../shared/logger.js";
 import type { SettingsService } from "../admin/SettingsService.js";
 import { aiHandoffReason, handoffReason, replyProblem, withReplyUtm } from "./auto-reply-rules.js";
 import { shownOldPrice } from "../../../domain/product-specs.js";
+import { deletionAlertText, deletionScope, maskThreadsId, type DeletionScope } from "./data-deletion.js";
 
 const log = makeLogger("threads");
 
@@ -92,6 +93,8 @@ export type ThreadsDeps = {
 
 /** Redis: відбиток токена, з яким фонові задачі Threads призупинено (новий токен → знову працюють). */
 export const THREADS_PAUSE_KEY = "threads:paused";
+/** Redis: id останнього підключеного акаунта магазину — щоб упізнати запит Meta на видалення й після відключення в CRM. */
+export const THREADS_SHOP_ID_KEY = "threads:shop-user-id";
 
 /** Помилка, після якої повтори безглузді, доки власник не підключить Threads знову. */
 export function isFatalThreadsError(e: unknown): boolean {
@@ -332,6 +335,7 @@ export class ThreadsService {
     await this.rt.set(values, actor, "integration.connect");
     this.profileCache = null;
     await this.d.redis.del(THREADS_PAUSE_KEY).catch(() => 0);
+    if (values.THREADS_USER_ID) await this.d.redis.set(THREADS_SHOP_ID_KEY, values.THREADS_USER_ID).catch(() => null);
   }
 
   /**
@@ -387,25 +391,36 @@ export class ThreadsService {
   }
 
   /**
-   * Запит Meta на видалення даних (або відключення застосунку): токен і все, що отримано з Threads —
-   * діалоги THREADS (коментарі, чернетки), знайдені пости, наші коментарі, пости за посиланням.
-   * «Пам'ять Threads» — узагальнені прийоми без чужих текстів — лишається. Повертає код підтвердження.
+   * Запит Meta на видалення даних (або відключення застосунку).
+   * Акаунт магазину (user_id = підключений THREADS_USER_ID) → токен і все, що отримано з Threads: діалоги THREADS
+   * (коментарі, чернетки), знайдені пости, наші коментарі, пости за посиланням. «Пам'ять Threads» — узагальнені
+   * прийоми без чужих текстів — лишається.
+   * Інший користувач (тестовий акаунт, перевіряльник Meta) → токен магазину НЕ чіпаємо. Даних за його id ми не
+   * зберігаємо (діалоги й пости — лише за ніком), тож видаляти нічого. В обох випадках — код підтвердження,
+   * запис у журнал і одне сповіщення адмінам.
    */
-  async deleteUserData(userId: string | undefined, actor = "meta:data-deletion"): Promise<{ code: string }> {
+  async deleteUserData(userId: string | undefined, actor = "meta:data-deletion"): Promise<{ code: string; scope: DeletionScope }> {
     const code = randomBytes(9).toString("base64url");
-    await this.d.prisma.$transaction([
-      this.d.prisma.conversation.deleteMany({ where: { channel: "THREADS" } }),
-      this.d.prisma.threadsComment.deleteMany(),
-      this.d.prisma.threadsObserved.deleteMany(),
-      this.d.prisma.threadsLink.deleteMany(),
-    ]);
-    await this.rt.disconnect(["THREADS_TOKEN", "THREADS_USER_ID", "THREADS_USERNAME", "THREADS_TOKEN_ISSUED", "THREADS_TOKEN_EXPIRES"], actor);
-    await this.d.redis.del(OWN_MEDIA_KEY).catch(() => 0);
-    await this.d.redis.set(`threads:deletion:${code}`, JSON.stringify({ at: this.now().toISOString(), user: userId ?? null }), "EX", 180 * 86_400);
-    this.profileCache = null;
-    this.emit("token", "Meta: дані Threads видалено на запит", false);
-    log.info({ code }, "threads.data_deleted");
-    return { code };
+    const lastId = (await this.d.redis.get(THREADS_SHOP_ID_KEY).catch(() => null)) ?? "";
+    const scope = deletionScope(userId, { connected: this.connected, connectedId: this.rt.get("THREADS_USER_ID") || "", lastId });
+    if (scope === "shop") {
+      await this.d.prisma.$transaction([
+        this.d.prisma.conversation.deleteMany({ where: { channel: "THREADS" } }),
+        this.d.prisma.threadsComment.deleteMany(),
+        this.d.prisma.threadsObserved.deleteMany(),
+        this.d.prisma.threadsLink.deleteMany(),
+      ]);
+      await this.rt.disconnect(["THREADS_TOKEN", "THREADS_USER_ID", "THREADS_USERNAME", "THREADS_TOKEN_ISSUED", "THREADS_TOKEN_EXPIRES"], actor);
+      await this.d.redis.del(OWN_MEDIA_KEY, THREADS_SHOP_ID_KEY).catch(() => 0);
+      this.profileCache = null;
+      this.emit("token", "Meta: дані Threads видалено на запит", false);
+    }
+    await this.d.redis.set(`threads:deletion:${code}`, JSON.stringify({ at: this.now().toISOString(), user: userId ?? null, scope }), "EX", 180 * 86_400);
+    log.info({ code, scope, user: maskThreadsId(userId) }, "threads.data_deletion_request");
+    if (this.d.alert) {
+      await this.d.alert(deletionAlertText(scope, userId)).catch((err) => log.warn({ err: String(err) }, "threads.deletion_alert_failed"));
+    }
+    return { code, scope };
   }
 
   async deletionStatus(code: string): Promise<{ at: string } | null> {
@@ -527,6 +542,10 @@ export class ThreadsService {
   async pollReplies(): Promise<number> {
     const token = this.token();
     if (!token) return 0;
+    // Пам'ятаємо id акаунта магазину й поки підключено: запит Meta на видалення даних після відключення в CRM
+    // має впізнати, що це саме магазин (див. deletionScope).
+    const shopId = this.rt.get("THREADS_USER_ID");
+    if (shopId) await this.d.redis.set(THREADS_SHOP_ID_KEY, shopId).catch(() => null);
     const own = (this.rt.get("THREADS_USERNAME") || "").toLowerCase();
     const since = this.now().getTime() - WATCH_DAYS * DAY;
     const all = await this.d.client.posts(token, WATCH_POSTS);

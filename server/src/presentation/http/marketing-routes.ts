@@ -5,7 +5,10 @@
  *   POST  /marketing/ads/campaigns/:id/status {status}     пауза / увімкнення кампанії (лише власник)
  *   GET   /marketing/pages?refresh=1                       підключені сторінки й перевірки
  *   GET   /marketing/autopilot                             налаштування, черга, історія
- *   PATCH /marketing/autopilot                             налаштування автопілота (лише власник)
+ *   PATCH /marketing/autopilot                             налаштування автопілота (лише власник); вимкнули або
+ *         «повністю сам» → «з підтвердженням» — заплановані пости автопілота назад у чернетки
+ *   POST  /marketing/content/stop-all                      «⛔ Зупинити всі публікації»: автопілот вимкнено, усі
+ *         заплановані пости (Instagram, Facebook, Threads) — назад у чернетки (лише власник)
  *   POST  /marketing/content {kind, sku?, channels?, text?, mediaId?}  «Згенерувати зараз» → чернетка;
  *         text — власний підпис (ІІ не викликається), mediaId — фото з медіатеки; kind POST +
  *         channels ["THREADS"] без sku і mediaId — пост у Threads лише з текстом (етап 10)
@@ -18,7 +21,7 @@ import type { ContentPost } from "@prisma/client";
 import { z } from "zod";
 import type { AdsService } from "../../application/use-cases/marketing/AdsService.js";
 import type { PagesService } from "../../application/use-cases/marketing/PagesService.js";
-import { ContentError, type ContentService } from "../../application/use-cases/marketing/ContentService.js";
+import { autopilotState, ContentError, type ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import type { SettingsService } from "../../application/use-cases/admin/SettingsService.js";
 import { SettingsPatchSchema } from "../../application/use-cases/admin/SettingsService.js";
 import { explainMetaError, MetaApiError } from "../../infrastructure/meta/MetaGraphClient.js";
@@ -40,6 +43,7 @@ export type MarketingDeps = {
 export const MARKETING_OWNER_ONLY: { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/api\/crm\/marketing\/ads\/campaigns\/[^/]+\/status$/ },
   { method: "PATCH", path: /^\/api\/crm\/marketing\/autopilot$/ },
+  { method: "POST", path: /^\/api\/crm\/marketing\/content\/stop-all$/ },
 ];
 
 const idParam = (req: FastifyRequest): bigint | null => {
@@ -130,14 +134,27 @@ export async function registerMarketingRoutes(
     if (Object.keys(body.data).some((k) => !(AUTOPILOT_KEYS as readonly string[]).includes(k))) {
       return reply.code(400).send({ ok: false, error: "Тут змінюються лише налаштування автопілота" });
     }
-    const merged = { ...(await settings.all()), ...body.data };
+    const current = await settings.all();
+    const merged = { ...current, ...body.data };
     if (merged["autopilot.hourFrom"] >= merged["autopilot.hourTo"]) {
       return reply.code(400).send({ ok: false, error: "Вікно публікацій: «з» має бути раніше, ніж «до»" });
     }
     const all = await settings.update(body.data, actor(req));
     // Увімкнули — одразу заповнюємо чергу, не чекаючи наступного проходу планувальника.
     if (body.data["autopilot.enabled"] === true) void content.plan().catch(() => 0);
-    return { ok: true, settings: Object.fromEntries(AUTOPILOT_KEYS.map((k) => [k, all[k]])) };
+    // Вимкнули або перейшли на «з підтвердженням» — уже заплановані пости автопілота самі не вийдуть.
+    // Збій тут не скасовує збережені налаштування: планувальник (tick) повторить.
+    const held = await content.autopilotChanged(autopilotState(current), autopilotState(all)).catch((e) => (req.log.warn({ err: String(e) }, "content.autopilot_hold_failed"), 0));
+    return { ok: true, settings: Object.fromEntries(AUTOPILOT_KEYS.map((k) => [k, all[k]])), held };
+  });
+
+  // «⛔ Зупинити всі публікації» (Instagram, Facebook, Threads): автопілот вимкнено + уся черга — у чернетки.
+  crm.post("/marketing/content/stop-all", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+    const current = await settings.all();
+    const all = await settings.update({ "autopilot.enabled": false }, actor(req));
+    const autopilot = await content.autopilotChanged(autopilotState(current), autopilotState(all));
+    const rest = await content.stopAll();
+    return { ok: true, stopped: autopilot + rest, settings: Object.fromEntries(AUTOPILOT_KEYS.map((k) => [k, all[k]])) };
   });
 
   // ── Публікації ────────────────────────────────────────────

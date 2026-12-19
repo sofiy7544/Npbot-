@@ -32,6 +32,15 @@ import { Phone } from "../../domain/value-objects/Phone.js";
 
 const log = makeLogger("usecase.createTtn");
 
+/** Аудит 19.12.2026: найстаріша чернетка з тексту, з якої ще можна створити ТТН кнопкою. */
+export const DRAFT_MAX_AGE_MS = 24 * 3_600_000;
+export const DRAFT_TOO_OLD_TEXT = "Чернетка застаріла — надішліть замовлення ще раз";
+
+/** true — чернетка старша за 24 год (кнопку «✅ Створити ТТН» більше не приймаємо). */
+export function draftTooOld(createdAt: Date, now: Date = new Date()): boolean {
+  return now.getTime() - createdAt.getTime() > DRAFT_MAX_AGE_MS;
+}
+
 export type CreateTtnInput = {
   draftId: bigint;
   actorUserId: bigint;       // who confirmed
@@ -62,6 +71,12 @@ export class CreateTtnUseCase {
         log.info({ draftId: draft.id, ttn: existing.ttn }, "ttn.already_created.idempotent");
         return ok(existing);
       }
+    }
+    // Аудит 19.12.2026: воркер, що прострочує чернетки, у продакшні не запущений — стару кнопку «✅ Створити ТТН»
+    // (чернетка старша за 24 год) не приймаємо, щоб не створити ТТН за давнім повідомленням.
+    if (draftTooOld(draft.createdAt)) {
+      log.warn({ draftId: draft.id, createdAt: draft.createdAt }, "ttn.draft_too_old");
+      return err(new AppError("validation.invalid_input", DRAFT_TOO_OLD_TEXT, { draftId: draft.id }));
     }
 
     // ── 2. Validate completeness ───────────────────────────────

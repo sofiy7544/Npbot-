@@ -14,3 +14,12 @@ Autopilot photos come only from media tagged with this exact product (`photoMatc
 product photo (`requireProductPhoto`). Threads posts: `threadsFormat` — 4 useful (tip/question/story/compare/fact, text only, no price
 or links) per 1 «sell» (`nextThreadsFormat`). «⛔ Зупинити все» also turns off `autopilot.threads` and removes Threads from the queue.
 Test: `npm run test:content`.
+
+**19.12.2026 (audit):** autopilot off → `publishDue` skips its posts (`slotKey`); turning it off or auto→approve moves its
+SCHEDULED posts back to DRAFT (`autopilotChanged`, called by PATCH /marketing/autopilot and detected in `tick` for changes
+made elsewhere; approve → new ✅ cards). `POST /marketing/content/stop-all` (owner) = autopilot off + every SCHEDULED post
+→ DRAFT. Product cards are redrawn with the CURRENT price right before publishing; headline/subline go through the price
+and sale check (`card` in `contentProblems`). The product photo is loaded BEFORE the LLM call; a SKU whose photo failed is
+skipped by `pickProduct` for 24 h (in memory) with one admin DM per SKU/day. «Опублікувати»/✅ after an attempt keeps
+attempts = 1 and the slot time → `findRecent` runs first (no double post). Pure test:
+`npx tsx src/application/use-cases/marketing/content-autopilot.test.ts`.

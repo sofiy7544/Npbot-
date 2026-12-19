@@ -1,4 +1,4 @@
-# docs/ — the live storefront (GitHub Pages, stanleybrand.com.ua)
+# Storefront `docs/` — notes for AI (kept OUT of docs/: everything in docs/ is public on the site) (GitHub Pages, stanleybrand.com.ua)
 
 Static, no build: `cd docs && python3 -m http.server 8000`. Published from the live branch (see root CLAUDE.md).
 - SPA = `index.html` + `app.js` (catalog, cart, checkout, hash routes). `shop.html`, `catalog.html`, `product.html` are

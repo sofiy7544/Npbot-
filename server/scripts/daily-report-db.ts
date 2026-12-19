@@ -2,6 +2,7 @@
  * Щоденний звіт на справжній базі (лише локальна тестова БД!): цифри, один раз на добу,
  * вимикач, повтор, якщо Telegram не доставив. Запуск: DATABASE_URL=… npx tsx scripts/daily-report-db.ts
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { PrismaClient } from "@prisma/client";
 import { DailyReportService } from "../src/application/use-cases/admin/DailyReportService.js";
 

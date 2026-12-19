@@ -7,6 +7,7 @@
  *   - тексти груп: екранування, без зайвого.
  * Запуск: DATABASE_URL=… npx tsx scripts/group-posts-db.ts
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { PrismaClient } from "@prisma/client";
 import { TtnApprovalService, type Button } from "../src/application/use-cases/orders/TtnApprovalService.js";
 import { TelegramChatService } from "../src/application/use-cases/admin/TelegramChatService.js";

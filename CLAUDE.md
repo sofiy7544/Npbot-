@@ -1,7 +1,7 @@
 # CLAUDE.md — StanSmay (Stanley tumblers shop, Ukraine)
 
 Start here; read more only for the area you touch. Folder rules load automatically when you open files there
-(`server/CLAUDE.md`, `server/src/application/use-cases/<area>/CLAUDE.md`, `docs/CLAUDE.md`, …).
+(`server/CLAUDE.md`, `server/src/application/use-cases/<area>/CLAUDE.md`, …).
 
 ## What & stack
 
@@ -29,7 +29,7 @@ Owner is not a programmer; customer/manager texts are Ukrainian (CRM also ru/en)
 | Mini App | `…/use-cases/miniapp/`, `server/public/tg/` |
 | pure business rules | `server/src/domain/` (no I/O — test here first) |
 | DB schema / migrations | `server/prisma/` |
-| site | `docs/` |
+| site | `docs/` — read `notes/site-docs.md` first (nothing internal may live in `docs/`: it is all public) |
 
 Wiring of everything: `server/src/main.container.ts`. Layers & conventions: `server/CLAUDE.md`. Why it is built this way:
 `notes/DECISIONS.md`. Don't open `server/src/legacy/` (old bot, not in production).

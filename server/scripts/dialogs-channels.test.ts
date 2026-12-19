@@ -13,6 +13,7 @@
  *  - Telegram: ІІ відповідає, нагадування йде; з вимкненим Telegram нагадування немає;
  *  - канал увімкнули назад: усе видно, дані цілі, ІІ знову відповідає, авто-відповідь Threads іде.
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";
 import type { Conversation } from "@prisma/client";

@@ -1,4 +1,5 @@
 /** Середовище для test:stage4 — імпортується першим, до будь-якого модуля, що читає конфіг. */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

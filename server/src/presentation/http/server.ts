@@ -210,8 +210,10 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
       probe(() => deps.redis.ping()),
     ]);
     const healthy = db.ok && redis.ok;
+    // Аудит 19.12.2026: текст помилки драйвера (внутрішні адреси й порти) — лише в лог сервера, назовні — тільки ok.
+    if (!healthy) log.warn({ postgres: db.error ?? null, redis: redis.error ?? null }, "health.degraded");
     reply.code(healthy ? 200 : 503);
-    return { status: healthy ? "ok" : "degraded", uptimeSec: Math.round((Date.now() - startedAt) / 1000), checks: { postgres: db, redis } };
+    return { status: healthy ? "ok" : "degraded", uptimeSec: Math.round((Date.now() - startedAt) / 1000), checks: { postgres: { ok: db.ok }, redis: { ok: redis.ok } } };
   });
 
   // ── Orders from the site ───────────────────────────────────

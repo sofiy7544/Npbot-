@@ -6,6 +6,7 @@
  *   - адмін /start → що бот йому надсилатиме.
  * Потрібні Postgres + Redis (як smoke:e2e). Запуск: TG_BOT_TOKEN=123:AAFake npx tsx scripts/bot-roles.test.ts
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import type { Message, Update, UserFromGetMe } from "grammy/types";
 import { buildContainer } from "../src/main.container.js";
 import { TelegramBot } from "../src/infrastructure/telegram/TelegramBot.js";

@@ -1,4 +1,5 @@
 /** Середовище для test:stage3 — імпортується першим, до будь-якого модуля, що читає конфіг. */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 process.env.TG_BOT_DISABLED = "true";
 process.env.TG_BOT_TOKEN = "";
 process.env.LOG_LEVEL = process.env.LOG_LEVEL ?? "fatal";

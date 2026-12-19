@@ -201,7 +201,8 @@ export async function registerThreadsRoutes(
     const s = await d.settings.all();
     if (!s["threadsObs.enabled"]) return reply.code(409).send({ ok: false, error: "Спершу увімкніть спостерігача" });
     if (!d.service.connected) return reply.code(409).send({ ok: false, error: "Threads не підключено" });
-    const found = await d.observer.discover();
+    // Ручний запуск: шукаємо й під час паузи після відмови в дозволі (власник міг щойно отримати дозвіл).
+    const found = await d.observer.discover({ manual: true });
     const drafted = await d.observer.draftNew();
     return { ok: true, found: found.found, topics: found.topics, drafted };
   });

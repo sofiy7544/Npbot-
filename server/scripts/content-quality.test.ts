@@ -189,7 +189,7 @@ try {
   // 1) Неправильна ціна в тексті ІІ — блок одразу, без спроб публікації, сповіщення власниці.
   let p = await mk({ caption: ok.replace("2 200", "1 900"), imageFile: img });
   p = await svc.publishOne(p.id);
-  assert(p.status === "FAILED" && p.attempts === 1 && calls.publish === 0, "ціна ≠ ціні товару → не публікуємо, одразу «помилка»", p);
+  assert(p.status === "FAILED" && p.attempts === 0 && calls.publish === 0, "ціна ≠ ціні товару → не публікуємо, одразу «помилка»", p);
   assert(p.error?.startsWith("⚠️ Перевірка якості") && alerts.at(-1)?.includes("не пройшла перевірка"), "причина в CRM і повідомлення в Telegram", alerts.at(-1));
 
   // 2) Товар закінчився до часу публікації.

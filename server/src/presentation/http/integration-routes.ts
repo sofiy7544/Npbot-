@@ -415,8 +415,10 @@ export async function registerPublicStage5Routes(app: FastifyInstance, d: Integr
       const signed = typeof body.signed_request === "string" ? body.signed_request : "";
       const data = signed ? d.threads.verifySignedRequest(signed) : null;
       if (!data) return reply.code(400).send({ ok: false, error: "invalid signed_request" });
+      // Стерти все й відключити Threads — лише якщо user_id = акаунт магазину; інший користувач — токен не чіпаємо.
       const r = await d.threads.deleteUserData(data.user_id);
-      d.bus.emitEvent({ node: "threads", kind: "integration", text: "Meta: запит на видалення даних Threads виконано", ok: false, path: ["threads", "api"] });
+      const text = r.scope === "shop" ? "Meta: запит на видалення даних Threads виконано" : "Meta: запит на видалення даних іншого користувача Threads (дані магазину не чіпали)";
+      d.bus.emitEvent({ node: "threads", kind: "integration", text, ok: false, path: ["threads", "api"] });
       const base = d.threads.publicBase();
       return { url: `${base}/api/integrations/threads/deletion?code=${r.code}`, confirmation_code: r.code };
     });

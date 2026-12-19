@@ -9,6 +9,7 @@
  *     два акаунти — дві окремі теки профілю.
  * Запуск: DATABASE_URL=… npx tsx scripts/social-browser-db.ts   (SKIP_CHROME=1 — без браузера)
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";

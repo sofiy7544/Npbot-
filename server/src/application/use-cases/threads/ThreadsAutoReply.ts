@@ -11,6 +11,7 @@
  *    посилання, ціни з каталогу, персональні дані, повтори) і ліміти (100/добу, ≥ 60 с + пауза).
  * «⛔ Зупинити все» вимикає перемикач — check() одразу відмовляє.
  */
+import { randomBytes } from "node:crypto";
 import type { Conversation, PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
 import type { SettingsService } from "../admin/SettingsService.js";
@@ -23,6 +24,9 @@ import { makeLogger } from "../../../shared/logger.js";
 const log = makeLogger("threads.auto");
 
 export const AUTO_NEXT_KEY = "threads:auto:nextAt";
+/** Redis: замок processDue — таймер (щохвилини) і опитування (afterPoll) не надсилають одночасно. */
+export const AUTO_LOCK_KEY = "threads:auto:lock";
+const AUTO_LOCK_SEC = 300;
 
 export type AutoReplyDeps = {
   prisma: PrismaClient;
@@ -96,6 +100,19 @@ export class ThreadsAutoReply implements ThreadsAutoGate {
    * Повертає, скільки надіслано.
    */
   async processDue(max = 1): Promise<number> {
+    // Два одночасні проходи прочитали б ту саму паузу (≥ 60 с) і надіслали б дві відповіді за секунду.
+    // Замок зайнятий — цей прохід пропускаємо: наступний буде за хвилину.
+    const lock = randomBytes(8).toString("hex");
+    const locked = await this.d.redis.set(AUTO_LOCK_KEY, lock, "EX", AUTO_LOCK_SEC, "NX").catch(() => null);
+    if (!locked) return 0;
+    try {
+      return await this.sendDue(max);
+    } finally {
+      if ((await this.d.redis.get(AUTO_LOCK_KEY).catch(() => null)) === lock) await this.d.redis.del(AUTO_LOCK_KEY).catch(() => 0);
+    }
+  }
+
+  private async sendDue(max: number): Promise<number> {
     const s = await this.d.settings.all();
     if (!s["threadsReplies.auto"] || !this.d.threads.connected) return 0;
     if (!s["dialogs.channels"].includes("THREADS")) return 0;

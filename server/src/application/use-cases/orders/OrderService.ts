@@ -323,7 +323,8 @@ export class OrderService {
       include: { items: true },
     });
     log.info({ orderId: order.id, number: order.number, changes }, "order.revised");
-    if (changes.length) void this.notifier.orderUpdate(order, `✏️ Замовлення ${order.number} змінено клієнтом: ${changes.join("; ")}.`).catch((e) => log.warn({ err: String(e) }, "order.revise_notify_failed"));
+    // Аудит 19.12.2026: текст іде в Telegram як HTML — номер відділення й інші значення від клієнта екрануємо.
+    if (changes.length) void this.notifier.orderUpdate(order, `✏️ Замовлення ${esc(order.number)} змінено клієнтом: ${esc(changes.join("; "))}.`).catch((e) => log.warn({ err: String(e) }, "order.revise_notify_failed"));
     return ok({ order, revised: true });
   }
 

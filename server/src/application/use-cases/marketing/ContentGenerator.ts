@@ -115,6 +115,8 @@ export class ContentGenerator {
             channels: ["INSTAGRAM"],
             caption: text.caption,
             headline: text.headline,
+            // Заголовок і підзаголовок малюються на картці поруч із ціною — суми й акція мають збігатися.
+            card: { headline: text.headline, subline: text.subline },
             product: { price: input.product.price, oldPrice: input.product.oldPrice },
             generated: true,
           });

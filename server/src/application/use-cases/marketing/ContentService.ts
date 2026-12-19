@@ -30,6 +30,8 @@ const DRAFT_EXPIRE_MS = 12 * 3_600_000;
 const STUCK_MS = 15 * 60_000;
 /** Проти повторів у Threads: порівнюємо з постами за стільки днів. */
 const THREADS_REPEAT_DAYS = 30;
+/** Товар, фото якого не завантажилось, автопілот обходить стільки часу; сповіщення — не частіше. */
+const NO_PHOTO_MS = 24 * 3_600_000;
 
 export type ApprovalRef = { chatId: number; messageId: number };
 
@@ -94,6 +96,50 @@ export function planSlots(s: AutopilotSettings, now: Date, horizonH = HORIZON_H)
     for (let k = 0; k < posts; k++) add("POST", day, from * 60 + ((k + 0.5) * windowMin) / posts + 25);
   }
   return slots.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** Стан автопілота, від якого залежить черга. */
+export type AutopilotState = { enabled: boolean; mode: "approve" | "auto" };
+
+export const autopilotState = (s: Pick<Settings, "autopilot.enabled" | "autopilot.mode">): AutopilotState => ({ enabled: s["autopilot.enabled"], mode: s["autopilot.mode"] });
+
+/**
+ * Що зробити з уже запланованими публікаціями автопілота, коли змінились налаштування:
+ * «off» — автопілот вимкнули: усе з черги назад у чернетки; «approve» — перейшли з «повністю сам» на
+ * «з підтвердженням»: назад у чернетки й на ✅ у Telegram; null — нічого.
+ */
+export function autopilotHold(before: AutopilotState | null, after: AutopilotState): "off" | "approve" | null {
+  if (!before?.enabled) return null;
+  if (!after.enabled) return "off";
+  return before.mode === "auto" && after.mode === "approve" ? "approve" : null;
+}
+
+/**
+ * Які заплановані пости publishDue публікує сам: автопілот вимкнено — лише ручні (без slotKey) і ті, що вже
+ * пробували публікувати (натиснули «Опублікувати» / ✅ і був тимчасовий збій — повтори мають іти далі).
+ * Ручні («Згенерувати зараз», власний текст) виходять завжди.
+ */
+export function dueFilter(autopilotEnabled: boolean): Prisma.ContentPostWhereInput {
+  return autopilotEnabled ? {} : { AND: [{ OR: [{ slotKey: null }, { attempts: { gt: 0 } }] }] };
+}
+
+/** Картка товару справді показується: Instagram / Facebook або Threads-пост «продаж» (корисні Threads-пости — лише текст). */
+export function usesProductCard(post: Pick<ContentPost, "channels" | "threadsFormat" | "mediaId">): boolean {
+  if (post.mediaId) return false;
+  return post.channels.some((c) => c !== "THREADS") || !post.threadsFormat || post.threadsFormat === "sell";
+}
+
+/**
+ * «Опублікувати» / ✅ ще раз (після помилки): якщо спроба вже була (attempts > 0), пост міг вийти, хоча відповідь
+ * не дійшла. Тоді attempts = 1 — publishOne спершу шукає його в Instagram / Facebook / Threads і публікує лише
+ * туди, де його ще немає, — і час слоту лишається (з нього шукаємо). Без спроб — як раніше (attempts = 0).
+ * approve: майбутній слот зберігається; publishNow: публікуємо зараз.
+ */
+export function republishFields(p: { attempts: number; scheduledAt: Date | null }, now: Date, mode: "approve" | "now"): { attempts: number; scheduledAt: Date } {
+  const attempted = p.attempts > 0;
+  if (attempted && p.scheduledAt && p.scheduledAt <= now) return { attempts: 1, scheduledAt: p.scheduledAt };
+  const keep = mode === "approve" && p.scheduledAt && p.scheduledAt > now;
+  return { attempts: attempted ? 1 : 0, scheduledAt: keep ? p.scheduledAt! : now };
 }
 
 export type ContentDeps = {
@@ -188,7 +234,7 @@ export class ContentService {
   }
 
   /** Проблеми якості публікації (порожньо — можна публікувати). */
-  private async qualityProblems(post: Pick<ContentPost, "id" | "kind" | "channels" | "caption" | "headline" | "threadsCaption" | "mediaId" | "createdBy">, product: Product | null): Promise<string[]> {
+  private async qualityProblems(post: Pick<ContentPost, "id" | "kind" | "channels" | "caption" | "headline" | "subline" | "threadsCaption" | "threadsFormat" | "mediaId" | "createdBy">, product: Product | null): Promise<string[]> {
     const generated = isGenerated(post.createdBy);
     const threads = post.kind === "POST" && post.channels.includes("THREADS");
     return contentProblems({
@@ -196,6 +242,8 @@ export class ContentService {
       channels: post.channels,
       caption: post.caption,
       headline: generated && !post.mediaId ? post.headline : undefined,
+      // Картка товару (не фото з медіатеки): заголовок і підзаголовок намальовані поруч із ціною.
+      card: product && usesProductCard(post) ? { headline: post.headline, subline: post.subline } : null,
       threadsCaption: threads ? (post.threadsCaption ?? post.caption) : null,
       product: product ? { price: product.price, oldPrice: shownOldPrice(product) } : null,
       generated,
@@ -213,12 +261,15 @@ export class ContentService {
       return p;
     }
     const chosen = await this.d.settings.get("autopilot.skus");
-    const candidates = (
+    const sellable = (
       await this.d.prisma.product.findMany({
         where: { isActive: true, inStock: true, ...(chosen.length ? { sku: { in: chosen } } : {}) },
       })
     ).filter((p) => isSellable(p));
-    if (!candidates.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
+    if (!sellable.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
+    // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ІІ кожні 5 хв).
+    const candidates = sellable.filter((p) => !this.photoFailedRecently(p.sku));
+    if (!candidates.length) throw new ContentError("Немає товарів у наявності з фото для публікації — додайте фото в «Товари» або в медіатеку", 422);
     const since = new Date(this.now().getTime() - 30 * 86_400_000);
     const [sold, recent] = await Promise.all([
       this.d.prisma.orderItem.groupBy({ by: ["sku"], where: { order: { createdAt: { gte: since } } }, _sum: { qty: true } }),
@@ -277,6 +328,8 @@ export class ContentService {
     }
     const meta = channels.filter((c) => c !== "THREADS");
     if (!photo && !product && meta.length) throw new ContentError("Для Instagram і Facebook потрібне фото — оберіть фото з медіатеки або товар", 422);
+    // Картка товару: фото товару завантажуємо ДО виклику ІІ — без фото не витрачаємо платні запити.
+    const cardPhoto = !photo && product ? await this.productPhoto(product) : null;
 
     let text: { headline: string; subline: string; caption: string };
     let by: string = input.by;
@@ -300,11 +353,11 @@ export class ContentService {
     const imageFile = photo
       ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await photoCard(input.kind, photo.data))
       : product
-        ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels)
+        ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels, cardPhoto)
         : null; // Threads без фото — лише текст
     // Перевірка якості: автопілот у режимі «повністю сам» з проблемою — не в чергу, а на ✅ людині.
     const createdBy = ownText ? input.by : by;
-    const problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, threadsCaption, mediaId: photo?.id ?? null, createdBy }, product);
+    const problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption, threadsFormat, mediaId: photo?.id ?? null, createdBy }, product);
     let status = input.status ?? "DRAFT";
     if (problems.length && status === "SCHEDULED" && input.by === "autopilot") status = "DRAFT";
     const post = await this.d.prisma.contentPost.create({
@@ -337,38 +390,85 @@ export class ContentService {
     return rows.map((r) => r.headline).filter(Boolean);
   }
 
-  private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[]): Promise<string> {
-    return this.d.media.save(prefix, await this.renderJpg(kind, product, headline, subline, channels));
+  private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[], photo?: Buffer | null): Promise<string> {
+    return this.d.media.save(prefix, await this.renderJpg(kind, product, headline, subline, channels, photo));
   }
 
-  private async renderJpg(kind: ContentKind, product: Product, headline: string, subline: string, channels: readonly string[]): Promise<Buffer> {
-    const photo = await this.d.loadPhoto(product.imageUrl);
+  /** photo — уже завантажене фото товару (undefined — завантажити тут). */
+  private async renderJpg(kind: ContentKind, product: Product, headline: string, subline: string, channels: readonly string[], preloaded?: Buffer | null): Promise<Buffer> {
+    const photo = preloaded !== undefined ? preloaded : await this.d.loadPhoto(product.imageUrl);
     if (!photo && this.d.requireProductPhoto) {
       throw new ContentError(`Не вдалося завантажити фото товару «${product.name}» — картку з порожньою рамкою не робимо`, 422);
     }
     return renderCard({ kind, headline, subline, price: product.price, oldPrice: shownOldPrice(product), photo, footer: cardFooter(channels) });
   }
 
+  /** Артикул → коли не вдалося завантажити фото товару (у пам'яті процесу; сервер один). */
+  private readonly noPhoto = new Map<string, number>();
+
+  private photoFailedRecently(sku: string): boolean {
+    const at = this.noPhoto.get(sku);
+    return at !== undefined && this.now().getTime() - at < NO_PHOTO_MS;
+  }
+
+  /**
+   * Фото товару для картки — ДО виклику ІІ. Не завантажилось (у продакшені): товар на добу випадає з
+   * автопілота, адмінам — одне повідомлення на добу про цей товар, і ContentError (запитів до ІІ не було).
+   */
+  private async productPhoto(product: Product): Promise<Buffer | null> {
+    const photo = await this.d.loadPhoto(product.imageUrl).catch((e) => (log.warn({ sku: product.sku, err: String(e) }, "content.photo_load_failed"), null));
+    if (photo) {
+      this.noPhoto.delete(product.sku);
+      return photo;
+    }
+    if (!this.d.requireProductPhoto) return null;
+    if (!this.photoFailedRecently(product.sku)) {
+      this.noPhoto.set(product.sku, this.now().getTime());
+      log.warn({ sku: product.sku }, "content.product_photo_missing");
+      await this.alert(
+        `🖼 Автопілот пропускає товар «${esc(product.name)}» (${esc(product.sku)}) — не вдалося завантажити його фото.\n\nДодайте фото в CRM → «Товари» або в медіатеку з позначкою цього товару. Автопілот спробує його знову через добу.`,
+      );
+    }
+    throw new ContentError(`Не вдалося завантажити фото товару «${product.name}» — картку з порожньою рамкою не робимо`, 422);
+  }
+
   /**
    * Картинка є на диску? Якщо ні (диск Railway очищується при кожному перезапуску) — малюємо знову з тих самих
    * даних і кладемо під ТИМ САМИМ ім'ям: посилання в CRM, Telegram і Meta лишаються робочими.
    */
-  private async ensureImage(post: ContentPost): Promise<ContentPost> {
+  private async ensureImage(post: ContentPost, fresh?: Product | null): Promise<ContentPost> {
     if (!post.imageFile && !post.mediaId) return post; // Threads-пост лише з текстом
-    if (await this.d.media.exists(post.imageFile)) return post;
+    // Перед публікацією картку товару малюємо знову з ПОТОЧНОЮ ціною й акцією: її готували заздалегідь
+    // (до 48 год), а ціну могли змінити. Фото з медіатеки цін не містить — його не чіпаємо.
+    const redraw = usesProductCard(post) && !!fresh && fresh.sku === post.productSku;
+    if (!redraw && (await this.d.media.exists(post.imageFile))) return post;
     let jpg: Buffer;
     if (post.mediaId) {
       const data = this.d.library ? await this.d.library.bytes(post.mediaId) : null;
       if (!data) throw new ContentError("Фото цієї публікації видалено з медіатеки — оберіть інше", 422);
       jpg = await photoCard(post.kind, data);
     } else {
-      const product = post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
+      const product = redraw ? fresh : post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
       if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
       jpg = await this.renderJpg(post.kind, product, post.headline, post.subline, post.channels);
     }
+    if (redraw && post.imageFile) {
+      // Ціна змінилась → нова картинка під НОВИМ ім'ям: старе посилання могли закешувати (Meta, браузер, /media
+      // віддається з кешем на добу), і писати поверх файлу, який саме зараз віддають, небезпечно.
+      const oldFile = post.imageFile;
+      const old = await this.d.media.read(oldFile);
+      if (old && old.equals(jpg)) return post;
+      if (old) {
+        const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, jpg);
+        const updated = await this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
+        await this.d.media.remove(oldFile);
+        log.info({ id: String(post.id), file: imageFile }, "content.image_redrawn");
+        return updated;
+      }
+    }
     if (post.imageFile && MediaStore.isSafeName(post.imageFile)) {
       await this.d.media.saveAs(post.imageFile, jpg);
-      log.info({ id: String(post.id), file: post.imageFile }, "content.image_restored");
+      log.info({ id: String(post.id), file: post.imageFile }, redraw ? "content.image_redrawn" : "content.image_restored");
       return post;
     }
     const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, jpg);
@@ -412,12 +512,15 @@ export class ContentService {
     const p = await this.get(id);
     if (!["DRAFT", "FAILED", "REJECTED"].includes(p.status)) throw new ContentError("Цю публікацію вже підтверджено або опубліковано", 409);
     const now = this.now();
-    const at = p.scheduledAt && p.scheduledAt > now ? p.scheduledAt : now;
+    // Після помилки — з пошуком, чи пост уже вийшов (не задвоюємо), див. republishFields.
+    const { attempts, scheduledAt: at } = republishFields(p, now, "approve");
     const post = await this.d.prisma.contentPost.update({
       where: { id },
-      data: { status: "SCHEDULED", scheduledAt: at, attempts: 0, nextAttemptAt: null, error: null },
+      data: { status: "SCHEDULED", scheduledAt: at, attempts, nextAttemptAt: null, error: null },
     });
-    await this.resolveApproval(post, `✅ Підтверджено (${who(actor)}) — вийде ${fmtWhen(at, now)}`);
+    // Пост автопілота при вимкненому автопілоті сам не вийде (publishDue його пропускає).
+    const held = post.slotKey && !(await this.d.settings.get("autopilot.enabled"));
+    await this.resolveApproval(post, `✅ Підтверджено (${who(actor)}) — ${held ? "вийде, коли автопілот знову увімкнуть (або «Опублікувати» в CRM)" : `вийде ${fmtWhen(at, now)}`}`);
     return post;
   }
 
@@ -437,14 +540,16 @@ export class ContentService {
     await this.resolveApproval(p, `🔄 Замінено іншим варіантом (${who(actor)})`);
     const s = await this.d.settings.all();
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [] });
+    // Фото — ДО виклику ІІ: немає ні фото з медіатеки, ні фото товару → не витрачаємо запити.
+    const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
+    const cardPhoto = photo ? null : await this.productPhoto(product);
     const avoid = [p.headline, ...(await this.recentHeadlines())];
     const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
     const th = p.channels.includes("THREADS") ? await this.makeThreadsText(product, s["autopilot.notes"]) : null;
-    const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, threadsCaption: th?.text ?? null, mediaId: null, createdBy: by }, product);
-    const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
+    const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption: th?.text ?? null, threadsFormat: th?.format ?? null, mediaId: photo?.id ?? null, createdBy: by }, product);
     const imageFile = photo
       ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await photoCard(p.kind, photo.data))
-      : await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`, p.channels);
+      : await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`, p.channels, cardPhoto);
     if (photo) await this.d.library?.markUsed(photo.id);
     await this.d.media.remove(p.imageFile);
     let post = await this.d.prisma.contentPost.update({
@@ -502,9 +607,11 @@ export class ContentService {
     const p = await this.get(id);
     if (p.status === "PUBLISHED") throw new ContentError("Вже опубліковано", 409);
     if (p.status === "PUBLISHING") throw new ContentError("Вже публікується", 409);
+    // Після помилки — з пошуком, чи пост уже вийшов (не задвоюємо), див. republishFields.
+    const { attempts, scheduledAt } = republishFields(p, this.now(), "now");
     await this.d.prisma.contentPost.update({
       where: { id },
-      data: { status: "SCHEDULED", scheduledAt: this.now(), attempts: 0, nextAttemptAt: null, error: null },
+      data: { status: "SCHEDULED", scheduledAt, attempts, nextAttemptAt: null, error: null },
     });
     await this.resolveApproval(p, `🚀 Опубліковано вручну (${who(actor)})`);
     return this.publishOne(id);
@@ -585,11 +692,12 @@ export class ContentService {
     return created;
   }
 
-  /** Опублікувати все, чому настав час. */
+  /** Опублікувати все, чому настав час. Автопілот вимкнено — його пости (slotKey) не виходять. */
   async publishDue(): Promise<number> {
     const now = this.now();
+    const enabled = await this.d.settings.get("autopilot.enabled");
     const due = await this.d.prisma.contentPost.findMany({
-      where: { status: "SCHEDULED", scheduledAt: { lte: now }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+      where: { status: "SCHEDULED", scheduledAt: { lte: now }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }], ...dueFilter(enabled) },
       orderBy: { scheduledAt: "asc" },
       take: 5,
     });
@@ -639,7 +747,57 @@ export class ContentService {
     return posts.length;
   }
 
+  /** Останній відомий стан автопілота (null — ще не читали після запуску). */
+  private lastAutopilot: AutopilotState | null = null;
+
+  /**
+   * Налаштування автопілота змінились (CRM або помічено в tick): вимкнули → його заплановані пости назад у
+   * чернетки; «повністю сам» → «з підтвердженням» → назад у чернетки й на ✅ у Telegram. Повертає, скільки повернуто.
+   */
+  async autopilotChanged(before: AutopilotState | null, after: AutopilotState): Promise<number> {
+    const hold = autopilotHold(before, after);
+    const n = hold
+      ? await this.holdScheduled(
+          { slotKey: { not: null } },
+          hold === "off" ? "⏸ Автопілот вимкнено — публікацію знято з черги; щоб вона вийшла, підтвердіть її ще раз" : "⏸ Автопілот переведено в режим «з підтвердженням» — підтвердіть публікацію",
+          hold === "approve",
+        )
+      : 0;
+    // Запам'ятовуємо лише після успіху: збій — tick спробує ще раз.
+    this.lastAutopilot = after;
+    if (n) log.warn({ count: n, hold }, "content.autopilot_queue_held");
+    return n;
+  }
+
+  /**
+   * «⛔ Зупинити всі публікації» (Instagram, Facebook, Threads): усі заплановані пости — і автопілота, і ручні —
+   * назад у чернетки. Ті, що вже публікуються цієї хвилини, зупинити не можна. Повертає, скільки знято.
+   */
+  async stopAll(): Promise<number> {
+    const n = await this.holdScheduled({}, "⛔ Зупинено кнопкою «Зупинити всі публікації» — щоб пост вийшов, підтвердіть його ще раз", false);
+    log.warn({ count: n }, "content.all_stopped");
+    return n;
+  }
+
+  /** Заплановані пости → чернетки (умовно: лише ті, що досі SCHEDULED). ask — знову на ✅ у Telegram. */
+  private async holdScheduled(where: Prisma.ContentPostWhereInput, note: string, ask: boolean): Promise<number> {
+    const posts = await this.d.prisma.contentPost.findMany({ where: { status: "SCHEDULED", ...where }, select: { id: true } });
+    let n = 0;
+    for (const { id } of posts) {
+      const r = await this.d.prisma.contentPost.updateMany({ where: { id, status: "SCHEDULED" }, data: { status: "DRAFT", nextAttemptAt: null, error: note } });
+      if (!r.count) continue;
+      n++;
+      if (ask) await this.askApproval(await this.get(id));
+    }
+    return n;
+  }
+
   async tick(): Promise<void> {
+    // Налаштування автопілота могли змінити не через «Маркетинг» (напр. CRM → Налаштування) — ловимо зміну тут.
+    await this.d.settings
+      .all()
+      .then((s) => this.autopilotChanged(this.lastAutopilot, autopilotState(s)))
+      .catch((e) => log.warn({ err: String(e) }, "content.autopilot_sync_failed"));
     await this.recoverStuck().catch((e) => log.warn({ err: String(e) }, "content.recover_failed"));
     await this.expireDrafts().catch((e) => log.warn({ err: String(e) }, "content.expire_failed"));
     await this.plan().catch((e) => log.warn({ err: String(e) }, "content.plan_tick_failed"));
@@ -669,7 +827,8 @@ export class ContentService {
       }
       if (blocked) throw new ContentError(blocked);
 
-      post = await this.ensureImage(post);
+      // Картка товару — з поточною ціною (перемальовуємо під тим самим ім'ям).
+      post = await this.ensureImage(post, product);
       const base = this.d.publicUrl().replace(/\/$/, "");
       const meta = post.channels.filter((c): c is PublishChannel => c === "INSTAGRAM" || c === "FACEBOOK");
       if (meta.length && !this.d.publisher.isMock && !/^https:\/\//.test(base)) {
@@ -683,7 +842,12 @@ export class ContentService {
           if (done[ch]) continue;
           if (retry && typeof this.d.publisher.findRecent === "function") {
             try {
-              const found = await this.d.publisher.findRecent(ch, post.kind, post.caption, since);
+              let found = await this.d.publisher.findRecent(ch, post.kind, post.caption, since);
+              // Сторіс шукаються без порівняння тексту: знайдена може належати іншому нашому посту — тоді вона не наша.
+              if (found && post.kind === "STORY") {
+                const owner = await this.d.prisma.contentPost.findFirst({ where: { id: { not: post.id }, externalIds: { path: [ch, "id"], equals: found.id } }, select: { id: true } });
+                if (owner) found = null;
+              }
               if (found) {
                 done[ch] = results[ch] = { ...found, recovered: true } as PublishedRef;
                 log.warn({ id: String(id), channel: ch }, "content.already_published_found");
@@ -741,7 +905,9 @@ export class ContentService {
       this.d.onEvent?.("content.published", { id: String(id), kind: post.kind, channels: Object.keys(externalIds) });
       return this.verifyPublished(post, results);
     }
-    const attempts = post.attempts + 1;
+    // Блок перевірки — не спроба публікації (у Meta нічого не надсилали): інакше повторне «Опублікувати» шукало б
+    // «вже опублікований» пост і могло прийняти за нього чужу сторіс.
+    const attempts = blocked ? post.attempts : post.attempts + 1;
     const final = !!blocked || attempts >= MAX_ATTEMPTS;
     post = await this.d.prisma.contentPost.update({
       where: { id },
@@ -755,7 +921,11 @@ export class ContentService {
     });
     this.d.onEvent?.("content.failed", { id: String(id), kind: post.kind, final, error: errors[0] });
     if (blocked) {
-      await this.alert(`⛔ Автопілот не опублікував ${KIND_UK[post.kind]} #${id} — не пройшла перевірка перед виходом:\n${esc(blocked)}\n\nВиправте текст у CRM → Маркетинг → Автопілот і натисніть «Опублікувати», або пропустіть.`);
+      // Текст на картинці в CRM не редагується — лише «Інший варіант» (нова картка з поточною ціною).
+      const fix = blocked.includes("Картинка:")
+        ? "Натисніть «Інший варіант» у CRM → Маркетинг → Автопілот (нова картинка з поточною ціною) або пропустіть."
+        : "Виправте текст у CRM → Маркетинг → Автопілот і натисніть «Опублікувати», або пропустіть.";
+      await this.alert(`⛔ Автопілот не опублікував ${KIND_UK[post.kind]} #${id} — не пройшла перевірка перед виходом:\n${esc(blocked)}\n\n${fix}`);
     } else if (final) {
       const went = Object.keys(externalIds).filter((k) => CH_UK[k]).map((k) => CH_UK[k]);
       await this.alert(

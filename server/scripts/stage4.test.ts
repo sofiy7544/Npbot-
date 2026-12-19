@@ -471,7 +471,7 @@ async function main() {
   const r3 = (await prisma.contentPost.findUnique({ where: { id: p3.id } }))!;
   assert(r3.status === "FAILED" && r3.attempts === 3, "після 3 невдалих спроб → помилка в CRM", r3.status);
   const okAgain = await svc2.approve(p3.id, "crm:owner");
-  assert(okAgain.status === "SCHEDULED" && okAgain.attempts === 0, "з помилки можна підтвердити ще раз");
+  assert(okAgain.status === "SCHEDULED" && okAgain.attempts === 1, "з помилки можна підтвердити ще раз (з пошуком, чи пост уже вийшов)");
 
   // Без https PUBLIC_URL справжня публікація неможлива — зрозуміла помилка.
   const svc3 = mkService(flaky, { publicUrl: "" });

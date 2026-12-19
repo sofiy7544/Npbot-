@@ -4,6 +4,7 @@
  * однієї людини за телефоном, прихід з реклами.
  * Потрібна локальна тестова БД (DATABASE_URL). Run: npx tsx scripts/meta-dialogs.test.ts
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { createHmac } from "node:crypto";
 import Fastify from "fastify";
 import { PrismaClient, type Channel } from "@prisma/client";

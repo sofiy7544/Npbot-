@@ -3,7 +3,8 @@
  *
  * Що ловимо: порожній / задовгий текст (замість мовчазного обрізання), заглушки й відмови ІІ («Lorem», «TODO», «[назва]», «as an AI»,
  * «Вибачте, я не можу»), не українська мова (для текстів ІІ), ціна в тексті ≠ ціні товару, задовгий
- * текст Threads, майже повтор недавнього поста Threads. Повертає список проблем — порожній = можна публікувати.
+ * текст Threads, майже повтор недавнього поста Threads, сума чи акція на картці товару ≠ поточній ціні.
+ * Повертає список проблем — порожній = можна публікувати.
  */
 import { detectLang, nearDuplicate } from "./text-similarity.js";
 
@@ -14,6 +15,11 @@ export type QualityInput = {
   channels: readonly string[];
   caption: string;
   headline?: string;
+  /**
+   * Текст, НАМАЛЬОВАНИЙ на картці товару поруч із ціною (заголовок + підзаголовок). null — картки немає
+   * (фото з медіатеки або пост без товару). Звіряємо суми й знижку з поточною ціною товару.
+   */
+  card?: { headline: string; subline: string } | null;
   threadsCaption?: string | null;
   /** Ціни товару (поточна й закреслена). null — пост без товару: ціну не звіряємо. */
   product?: { price: number; oldPrice: number | null } | null;
@@ -53,6 +59,34 @@ export function mentionedAmounts(text: string): number[] {
     if (Number.isFinite(n)) out.push(n);
   }
   return out;
+}
+
+/** Знижка у відсотках, згадана в тексті: «−20%», «-15 %», «знижка 20%», «знижка до 25%», «20% знижки». */
+export function mentionedDiscounts(text: string): number[] {
+  const out: number[] = [];
+  const re = /[−–-]\s*(\d{1,2})\s*%|знижк\p{L}*\s+(?:до\s+)?(\d{1,2})\s*%|(\d{1,2})\s*%\s*знижк/giu;
+  for (const m of text.matchAll(re)) out.push(Number(m[1] ?? m[2] ?? m[3]));
+  return out;
+}
+
+/** Слова про акцію: «акція», «знижка», «розпродаж», «sale» (будь-яка форма слова). */
+const SALE_WORDS = /(?<!\p{L})(акці\p{L}*|знижк\p{L}*|розпродаж\p{L}*|sale)(?!\p{L})/iu;
+
+/** Поточна знижка товару у відсотках (як у шаблоні «Акція: −N%»); null — акції немає. */
+export function currentDiscount(product: { price: number; oldPrice: number | null }): number | null {
+  return product.oldPrice && product.oldPrice > product.price ? Math.round((1 - product.price / product.oldPrice) * 100) : null;
+}
+
+/**
+ * Акція на картці збігається з поточною ціною? Картку малюють заздалегідь (до 48 год), а ціну чи акцію могли
+ * змінити: «Акція: −20%» поруч із ціною без знижки — проблема. Допуск ±1% — на округлення.
+ */
+export function saleProblem(text: string, label: string, product: { price: number; oldPrice: number | null }): string | null {
+  const actual = currentDiscount(product);
+  const pcts = mentionedDiscounts(text);
+  if (actual === null && (pcts.length || SALE_WORDS.test(text))) return `${label}: згадано акцію або знижку, але зараз товар без знижки`;
+  const wrong = actual === null ? [] : pcts.filter((n) => Math.abs(n - actual) > 1);
+  return wrong.length ? `${label}: знижка ${wrong.join(", ")}% не збігається з поточною (${actual}%)` : null;
 }
 
 export const HEADLINE_LIMIT = 40;
@@ -112,6 +146,14 @@ export function contentProblems(p: QualityInput): string[] {
       const price = priceProblem(p.caption, "Підпис", p.product);
       if (price) out.push(price);
     }
+  }
+  // Текст на картці (його бачать і в сторіс, де підпису немає) — ціни й акція мають бути поточними.
+  if (p.card && p.product) {
+    const text = [p.card.headline, p.card.subline].filter((x) => x?.trim()).join(" · ");
+    const price = priceProblem(text, "Картинка", p.product);
+    if (price) out.push(price);
+    const sale = saleProblem(text, "Картинка", p.product);
+    if (sale) out.push(sale);
   }
   if (threads) {
     const t = (p.threadsCaption ?? "").trim();

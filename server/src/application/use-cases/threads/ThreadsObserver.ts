@@ -26,6 +26,7 @@ import {
   AUTHOR_COOLDOWN_MS,
   DUP_WINDOW,
   MAX_POST_AGE_MS,
+  SEARCH_PAUSE_MS,
   asksForRecommendation,
   canPublish,
   detectLang,
@@ -33,6 +34,7 @@ import {
   kyivDay,
   matchTopics,
   nextSlot,
+  searchAllowed,
   similarity,
   skipReason,
   standoutReplies,
@@ -170,7 +172,8 @@ export class ThreadsObserver {
       this.d.redis.get("thobs:limit:repliesBlocked"),
       this.d.redis.get("thobs:limit:searchBlocked"),
     ]);
-    return { searchOwnOnly: own === "1", repliesBlocked: rep === "1", searchBlocked: blocked === "1", noLikeCounts: true };
+    // searchBlocked: до 19.12.2026 — «1», тепер — до якого моменту (мс) пошук на паузі; ключ живе стільки ж.
+    return { searchOwnOnly: own === "1", repliesBlocked: rep === "1", searchBlocked: !!blocked, noLikeCounts: true };
   }
 
   // ── 1. Пошук ─────────────────────────────────────────────
@@ -189,10 +192,15 @@ export class ThreadsObserver {
     return used <= SEARCH_BUDGET;
   }
 
-  async discover(): Promise<{ found: number; topics: string[] }> {
+  /** opts.manual — кнопка в CRM: пробує шукати й під час паузи після 403. */
+  async discover(opts: { manual?: boolean } = {}): Promise<{ found: number; topics: string[] }> {
     const s = await this.settings();
     const token = this.d.threads.token();
     if (!s["threadsObs.enabled"] || !token) return { found: 0, topics: [] };
+    // Meta відмовила в дозволі threads_keyword_search → пошук на паузі (добу), а не 48 марних запитів на день.
+    // Решта спостерігача (пости за посиланням, чернетки, публікація) працює далі.
+    const blocked = Number((await this.d.redis.get("thobs:limit:searchBlocked")) ?? 0) || null;
+    if (!searchAllowed(blocked, this.now(), opts.manual)) return { found: 0, topics: [] };
     const topics = await this.nextTopics(s["threadsObs.topics"]);
     const own = (await this.ownUsername()).toLowerCase();
     let found = 0;
@@ -207,8 +215,11 @@ export class ThreadsObserver {
           rows = await this.d.client.search(token, topic, { type, limit: 25 });
         } catch (e) {
           if (e instanceof ThreadsApiError && e.isPermission) {
-            await this.d.redis.set("thobs:limit:searchBlocked", "1", "EX", 86_400);
-            this.emit("search", "Пошук Threads недоступний: немає дозволу threads_keyword_search", false);
+            // Один запис у журнал і одна червона подія на паузу; наступна спроба — після паузи.
+            const until = this.now().getTime() + SEARCH_PAUSE_MS;
+            await this.d.redis.set("thobs:limit:searchBlocked", String(until), "PX", SEARCH_PAUSE_MS);
+            log.warn({ until: new Date(until).toISOString(), err: explainThreadsError(e) }, "threads.search_paused");
+            this.emit("search", "Пошук Threads недоступний: немає дозволу threads_keyword_search — наступна спроба через добу", false);
             return { found, topics };
           }
           log.warn({ topic, err: explainThreadsError(e) }, "threads.search_failed");

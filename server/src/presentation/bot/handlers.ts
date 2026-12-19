@@ -8,7 +8,7 @@ import type { WaitlistService } from "../../application/use-cases/waitlist/Waitl
 import type { Bot, Context } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { IngestMessageUseCase } from "../../application/use-cases/IngestMessageUseCase.js";
-import type { CreateTtnUseCase } from "../../application/use-cases/CreateTtnUseCase.js";
+import { DRAFT_TOO_OLD_TEXT, draftTooOld, type CreateTtnUseCase } from "../../application/use-cases/CreateTtnUseCase.js";
 import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
@@ -103,6 +103,48 @@ export const ADMIN_WELCOME = [
   "",
   "🧪 Перевірити, як бачить бота клієнт — /client (повернутися — /admin)",
 ].join("\n");
+
+/**
+ * Аудит 19.12.2026: не-текстові повідомлення клієнта, які раніше губилися. Документи й фото (чеки) сюди не входять —
+ * для них окремий обробник; venue (місце на карті) приходить разом із location.
+ */
+export const NON_TEXT_FILTERS = [
+  "message:voice",
+  "message:video_note",
+  "message:video",
+  "message:audio",
+  "message:sticker",
+  "message:animation",
+  "message:location",
+] as const;
+
+type NonTextMessage = {
+  voice?: unknown;
+  video_note?: unknown;
+  video?: unknown;
+  audio?: unknown;
+  sticker?: { emoji?: string };
+  animation?: unknown;
+  location?: unknown;
+  caption?: string;
+};
+
+/**
+ * Позначка для «Діалогів» замість тексту. Пояснення «бот не може прослухати» бачить і менеджер у CRM,
+ * і ІІ-продавець — щоб він попросив написати текстом, а не вигадував зміст. null — не наш тип.
+ */
+export function nonTextPlaceholder(m: NonTextMessage): { kind: string; text: string } | null {
+  const withCaption = (t: string) => (m.caption?.trim() ? `${t}\n${m.caption.trim()}` : t);
+  // animation раніше за video/document: GIF у Telegram має кілька полів одночасно.
+  if (m.animation) return { kind: "animation", text: withCaption("[GIF-анімація]") };
+  if (m.voice) return { kind: "voice", text: withCaption("[голосове повідомлення — бот не може його прослухати]") };
+  if (m.video_note) return { kind: "video_note", text: "[відеоповідомлення — бот не може його переглянути]" };
+  if (m.video) return { kind: "video", text: withCaption("[відео — бот не може його переглянути]") };
+  if (m.audio) return { kind: "audio", text: withCaption("[аудіо — бот не може його прослухати]") };
+  if (m.sticker) return { kind: "sticker", text: m.sticker.emoji ? `[стікер ${m.sticker.emoji}]` : "[стікер]" };
+  if (m.location) return { kind: "location", text: "[геолокація]" };
+  return null;
+}
 
 const ADMIN_CLIENT_HINT = "\n\n🧪 Перевірити, як бот спілкується з клієнтами — /client (повернутися — /admin)";
 
@@ -435,7 +477,9 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   });
 
   // Етап 10: клієнт надіслав фото / файл (чек оплати) — у діалог; після реквізитів — «чек отримано — перевірити».
-  bot.on(["message:photo", "message:document"], async (ctx) => {
+  bot.on(["message:photo", "message:document"], async (ctx, next) => {
+    // GIF у Telegram приходить і як document — це не чек, його бере обробник нижче («[GIF-анімація]»).
+    if (ctx.message.animation) return next();
     if (!isCustomer(ctx) || !deps.customerChat) return;
     const doc = ctx.message.document;
     const kind = ctx.message.photo ? "image" : doc?.mime_type === "application/pdf" ? "pdf" : doc?.mime_type?.startsWith("image/") ? "image" : "file";
@@ -452,6 +496,31 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       });
     } catch (e) {
       log.error({ err: e instanceof Error ? e.message : String(e) }, "customer_chat.media_failed");
+    }
+  });
+
+  // Аудит 19.12.2026: голосові, відеоповідомлення, відео, аудіо, стікери, GIF, геолокація від клієнта раніше
+  // мовчки губилися. Тепер — у діалог із позначкою (CRM «Діалоги», сповіщення менеджерам — як для тексту).
+  // Лише явний перелік типів (не весь "message"), щоб не ловити службові повідомлення; текст, фото/файли,
+  // контакт і команди обробляються вище й сюди не доходять. Співробітників і групи не чіпаємо.
+  bot.on([...NON_TEXT_FILTERS], async (ctx) => {
+    if (!isCustomer(ctx) || !deps.customerChat) return;
+    const p = nonTextPlaceholder(ctx.message);
+    if (!p) return;
+    const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
+    try {
+      await ctx.api.sendChatAction(ctx.chat.id, "typing").catch(() => {});
+      await deps.customerChat.execute({
+        channel: "TELEGRAM",
+        externalThreadId: String(ctx.chat.id),
+        externalId: String(ctx.message.message_id),
+        text: p.text,
+        at: new Date(ctx.message.date * 1000),
+        title: name,
+        meta: { username: ctx.from.username ?? null, languageCode: ctx.from.language_code ?? null, attachments: [p.kind], hasAttachments: true },
+      });
+    } catch (e) {
+      log.error({ err: e instanceof Error ? e.message : String(e), kind: p.kind }, "customer_chat.non_text_failed");
     }
   });
 
@@ -614,6 +683,12 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     }
     if (action === "create" && draft.status === "CANCELLED") {
       await ctx.answerCallbackQuery({ text: "Чернетку скасовано. Надішли замовлення ще раз.", show_alert: true });
+      return;
+    }
+    // Аудит 19.12.2026: чернетка старша за 24 год — ТТН не створюємо, кнопки під старим повідомленням прибираємо.
+    if (action === "create" && draft.status !== "TTN_CREATED" && draftTooOld(draft.createdAt)) {
+      await ctx.answerCallbackQuery({ text: DRAFT_TOO_OLD_TEXT, show_alert: true });
+      await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
       return;
     }
 

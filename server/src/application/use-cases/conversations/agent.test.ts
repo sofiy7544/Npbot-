@@ -6,6 +6,7 @@
  * з каталогу, сповіщення в Telegram, відповідь клієнту від «ai»; передачу менеджеру;
  * роботу без ключа; блокування від подвійних відповідей; дедуплікацію; відмову моделі.
  */
+import "../../../../scripts/_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Conversation, Order } from "@prisma/client";

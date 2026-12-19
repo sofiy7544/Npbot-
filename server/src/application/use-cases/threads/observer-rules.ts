@@ -26,6 +26,19 @@ export const HOUR_FROM = 9;
 export const HOUR_TO = 22;
 export const MAX_COMMENT_LEN = 300;
 
+/** Пошук (keyword_search) відхилено через дозвіл (403) — не пробуємо стільки часу (повтор — раз на добу). */
+export const SEARCH_PAUSE_MS = DAY_MS;
+
+/**
+ * Чи можна зараз шукати. blockedUntil — до якого моменту (мс) пошук на паузі; null — паузи немає.
+ * Старе значення «1» (до 19.12.2026) — це 1 мс, тобто пауза вже минула. Ручний запуск з CRM пробує завжди:
+ * власник міг щойно отримати дозвіл.
+ */
+export function searchAllowed(blockedUntil: number | null, now: Date, manual = false): boolean {
+  if (manual) return true;
+  return !blockedUntil || !Number.isFinite(blockedUntil) || now.getTime() >= blockedUntil;
+}
+
 export const DEFAULT_TOPICS: string[] = [
   // UA
   "термокухоль", "Stanley", "Quencher", "подарунок", "кава з собою", "спортзал", "тренування", "навчання", "мама", "офіс", "термос",

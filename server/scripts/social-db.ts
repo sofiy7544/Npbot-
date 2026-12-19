@@ -6,6 +6,7 @@
  *   - сервер НІКОЛИ не надсилає в ручний діалог: ІІ/бот — відмова, менеджер — лише запис «надіслано вручну».
  * Запуск: DATABASE_URL=… npx tsx scripts/social-db.ts
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { PrismaClient } from "@prisma/client";
 import { SocialService, SocialError } from "../src/application/use-cases/social/SocialService.js";
 import { ConversationService } from "../src/application/use-cases/conversations/ConversationService.js";

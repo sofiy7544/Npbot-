@@ -16,6 +16,7 @@
  *
  * Exit code 0 = every step passed; 1 = something broke (details printed).
  */
+import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import type { Message, Update, UserFromGetMe } from "grammy/types";
 import { buildContainer } from "../src/main.container.js";
 import { TelegramBot } from "../src/infrastructure/telegram/TelegramBot.js";
