@@ -113,6 +113,7 @@ async function main() {
           prisma: container.prisma,
           requisites: container.requisites,
           monoAcquiring: container.monoAcquiring,
+          monoStatement: container.monoStatement,
           clients: container.clients,
           media: container.mediaLibrary,
           waitlist: container.waitlist,
@@ -324,6 +325,11 @@ async function main() {
     const monoReconcile = () => void withLock("mono-reconcile", 300, () => container.monoReconcile());
     stage10Timers.push(setInterval(monoReconcile, 10 * 60_000));
     setTimeout(monoReconcile, 2 * 60_000).unref();
+    // 19.12.2026: виписка рахунку ФОП (monobank) — перекази за реквізитами. Без токена нічого не робить;
+    // між запитами до банку ≥ 61 с (замок і пауза — у MonoStatementService, спільні з «Перевірити зараз» у CRM).
+    const monoStatement = () => void container.monoStatement.tick().catch((e) => log.warn({ err: (e as { code?: string })?.code ?? (e as Error)?.name ?? "error" }, "mono_statement.tick_failed"));
+    stage10Timers.push(setInterval(monoStatement, 5 * 60_000));
+    setTimeout(monoStatement, 3 * 60_000).unref();
   }
 
   // ── Нагляд за базою: одне повідомлення адмінам, коли Postgres недоступна, і одне — коли повернулася ──

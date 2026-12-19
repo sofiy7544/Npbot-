@@ -21,7 +21,8 @@ from the site cart (`externalId` "site:…", any attribution `source`, not `call
 CRM ("crm:…") keep their own rules — channels have different rules, don't widen it. Until paid (COD: prepayment ≥ 200 / whole
 sum if cheaper; PREPAID: isPaid) `OrderService.update` refuses CONFIRMED/SHIPPED (`validation.site_unpaid`), `CreateTtnForOrderUseCase`
 and `TtnApprovalService.request` refuse a TTN. Recording the payment on a NEW site order auto-confirms it. Mono webhook →
-`OrderService.recordOnlinePayment` (site only, amount ≥ due) records prepayment/isPaid itself. Site + server reject phones whose
+`OrderService.recordBankPayment` records prepayment/isPaid itself (since 19.12.2026 in ALL channels, but only site orders
+change status; FOP transfers from the monobank statement use it too — `../payments/CLAUDE.md`). Site + server reject phones whose
 last 7 digits are all the same (`sitePhoneLooksFake`). CRM: `sitePayWait` hides the main action and shows a notice. Test: `test:stage10` (7.1d, 9.2).
 
 **Delete TTN** (18.12.2026, owner): `orders/DeleteTtnForOrderUseCase` + `POST /api/crm/orders/:id/ttn/delete`, CRM «🗑 Видалити ТТН» (live

@@ -94,6 +94,8 @@ import { TelegramAdminNotifier } from "./infrastructure/telegram/TelegramAdminNo
 import { TelegramThreadsNotifier, askEdit, editKey } from "./infrastructure/telegram/TelegramThreadsNotifier.js";
 import { RequisitesService } from "./application/use-cases/admin/RequisitesService.js";
 import { MonoAcquiringService, reconcileMonoInvoices, type MonoInvoiceRecord } from "./application/use-cases/payments/MonoAcquiringService.js";
+import { MonoStatementService } from "./application/use-cases/payments/MonoStatementService.js";
+import type { CandidateOrder } from "./domain/bank-statement.js";
 import { WaitlistService } from "./application/use-cases/waitlist/WaitlistService.js";
 import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
@@ -854,18 +856,20 @@ export async function buildContainer() {
         : covered
         ? "\n⚠️ <b>Замовлення вже було сплачене (або передоплату вже внесено)</b> — можлива подвійна оплата. Звірте в кабінеті Mono й за потреби поверніть зайве."
         : "";
-      // 18.12.2026: замовлення з сайту — оплату записуємо самі, і воно підтверджується (лише сайт; інші канали — як раніше).
-      const rec = o && !short ? await orderService.recordOnlinePayment(o.id, p.amountUah, "mono:acquiring").catch((e) => {
-            log.warn({ orderId: String(o.id), err: String(e) }, "mono.record_payment_failed");
+      // 19.12.2026 (власник): оплату записуємо самі в УСІХ каналах (раніше — лише сайт). Статус змінюється лише
+      // для замовлень із сайту (автопідтвердження); бот / Mini App / Instagram / CRM — лише поля оплати.
+      // Недоплата або «вже сплачено» (можлива подвійна оплата) — не записуємо, менеджер звіряє.
+      const cancelled = o?.status === "CANCELLED";
+      const rec = o && !short && !covered && !cancelled ? await orderService.recordBankPayment(o.id, p.amountUah, "mono:acquiring", { invoiceId: p.invoiceId.slice(0, 80), via: "mono_link" }).catch((e) => {
+            log.warn({ orderId: String(o.id), err: (e as { code?: string })?.code ?? (e as Error)?.name ?? "error" }, "mono.record_payment_failed");
             return null;
           }) : null;
-      const cancelled = o?.status === "CANCELLED";
       const next = cancelled
         ? "⚠️ <b>Але замовлення СКАСОВАНЕ</b> — не відправляйте, поверніть клієнту гроші в кабінеті Mono."
         : rec?.recorded
         ? rec.confirmed
           ? "Оплату записано, замовлення з сайту підтверджено автоматично — можна створювати ТТН."
-          : "Оплату записано в замовлення."
+          : `Оплату записано в замовлення (${rec.isPaid ? "оплачено" : `передоплата ${rec.prepaidAmount ?? 0} грн`}).`
         : "Перевірте й підтвердьте відправку.";
       await adminNotifier
         .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${esc(o.number)}` : ""}${who ? ` · ${esc(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
@@ -899,6 +903,44 @@ export async function buildContainer() {
         return new Set(invoiceIds.filter((id) => keys.has(monoPaidKey(id))));
       },
     });
+
+  // 19.12.2026 (власник): виписка рахунку ФОП у monobank — перекази за реквізитами (Instagram) записуємо самі, коли
+  // збіг надійний; інакше — одне повідомлення адмінам. Таймер — main.ts (кожні 5 хв), вимикач — немає токена.
+  const monoStatement = new MonoStatementService({
+    prisma,
+    box: secretBox,
+    redis,
+    candidates: async (from: Date, to: Date): Promise<CandidateOrder[]> => {
+      const rows = await prisma.order.findMany({
+        where: { createdAt: { gte: from, lte: to }, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
+        select: {
+          id: true, number: true, lastName: true, firstName: true, createdAt: true, paymentType: true, total: true, shippingCost: true, prepaidAmount: true, prepayRequired: true, isPaid: true, status: true,
+          // Скільки передоплати записано автоматично з відомим переказом / інвойсом (решту внесли вручну).
+          events: { where: { type: "payment_recorded" }, select: { payload: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      });
+      return rows.map(({ events, ...o }) => ({
+        ...o,
+        autoPrepaid: events.reduce((sum, e) => {
+          const p = (e.payload ?? {}) as { amount?: unknown; txId?: unknown; invoiceId?: unknown };
+          const known = (typeof p.txId === "string" && p.txId) || (typeof p.invoiceId === "string" && p.invoiceId);
+          return known && Number.isFinite(Number(p.amount)) ? sum + Math.round(Number(p.amount)) : sum;
+        }, 0),
+      }));
+    },
+    record: (orderId, amountUah, actor, source) => orderService.recordBankPayment(orderId, amountUah, actor, source),
+    recordedTx: async (txId: string) => {
+      const ev = await prisma.orderEvent.findFirst({
+        where: { type: "payment_recorded", payload: { path: ["txId"], equals: txId } },
+        select: { orderId: true, order: { select: { number: true } } },
+      });
+      return ev ? { orderId: ev.orderId, number: ev.order.number } : null;
+    },
+    notify: (html: string) => adminNotifier.send(html),
+    crmUrl: crmLink,
+  });
 
   return {
     config,
@@ -981,6 +1023,7 @@ export async function buildContainer() {
     monoWebhook,
     monoPaymentLink,
     monoReconcile,
+    monoStatement,
     waitlist,
     mediaLibrary,
     clients,

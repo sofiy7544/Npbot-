@@ -83,6 +83,8 @@ export type ErrorCode =
   | "db.connection_lost"
   | "db.transaction_failed"
   | "db.not_found"
+  /** 19.12.2026: замовлення змінили між читанням і записом (оптимістичне оновлення). */
+  | "db.conflict"
 
   // Redis / Queue
   | "redis.connection_lost"

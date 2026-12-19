@@ -41,6 +41,10 @@ assert.equal(owner("PATCH", "/api/crm/warehouse/settings#x"), true);
 assert.equal(owner("PATCH", "/api/crm/marketing/autopilot#x"), true);
 assert.equal(owner("PATCH", "/api/crm/threads/auto#x"), true);
 assert.equal(owner("DELETE", "/api/crm/social/accounts/5#x"), true);
+// 19.12.2026: monobank — виписка ФОП (токен, перевірка) — лише власник, у будь-якій формі адреси.
+for (const [m, u] of [["GET", "/api/crm/settings/mono-statement"], ["PUT", "/api/crm/settings/mono-statement"], ["DELETE", "/api/crm/settings/mono-statement#x"], ["POST", "/api/crm/settings/mono-statement/check"], ["POST", "/api/crm/settings/mono-statement/check?x=1"], ["POST", "/api/crm/%73ettings/mono-statement/check"]] as const) {
+  assert.equal(owner(m, u), true, `${m} ${u} — лише власник`);
+}
 // Звичайні маршрути менеджера — не зачеплено.
 for (const [m, u] of [["GET", "/api/crm/orders"], ["GET", "/api/crm/orders#x"], ["GET", "/api/crm/products"], ["POST", "/api/crm/orders"], ["GET", "/api/crm/settingsx"], ["GET", "/api/crm/marketing/autopilot"], ["GET", "/api/crm/social/accounts/5"]] as const) {
   assert.equal(owner(m, u), false, `${m} ${u} — доступно менеджеру`);
@@ -64,6 +68,8 @@ assert.equal(crmOwnerOnly("GET", crmRoutePath("/api/crm/orders/:id")!), false);
         if (ownerOnly) return reply.code(403).send({ ok: false, error: "Доступно лише власнику" });
       });
       crm.get("/settings", async () => ({ ok: true }));
+      crm.post("/settings/mono-statement/check", async () => ({ ok: true }));
+      crm.put("/settings/mono-statement", async () => ({ ok: true }));
       crm.get("/orders", async () => ({ ok: true }));
       crm.delete("/social/accounts/:id", async (req) => ({ ok: true, id: (req.params as { id: string }).id }));
       crm.post("/marketing/ads/campaigns/:id/status", async (req) => ({ ok: true, id: (req.params as { id: string }).id }));
@@ -76,6 +82,8 @@ assert.equal(crmOwnerOnly("GET", crmRoutePath("/api/crm/orders/:id")!), false);
   assert.equal(await status("GET", "/api/crm/orders"), 200);
   assert.equal(await status("GET", "/api/crm/orders#x"), 200);
   assert.equal(await status("GET", "/api/crm/settings"), 403);
+  assert.equal(await status("POST", "/api/crm/settings/mono-statement/check"), 403, "«Перевірити зараз» — лише власник");
+  assert.equal((await app.inject({ method: "PUT", url: "/api/crm/settings/mono-statement", payload: { token: "x" } })).statusCode, 403, "токен виписки — лише власник");
   // inject сам відкидає «#…» з адреси (справжній HTTP-парсер Node — ні), тож «#» перевіряє блок crmGuardPath вище.
   assert.equal(await status("GET", "/api/crm/settings#x"), 403);
   assert.equal(await status("GET", "/api/crm/settings?a=1#x"), 403);

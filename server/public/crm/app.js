@@ -986,7 +986,7 @@
     } else {
       actions.push('<button class="btn btn--sm" data-act="paid">' + (o.isPaid ? "↩︎ Зняти «оплачено»" : "💰 Позначити оплаченим") + "</button>");
     }
-    // 18.12.2026: оплата лише карткою — менеджер бере посилання monobank і надсилає клієнту сам (Instagram, дзвінок).
+    // 18.12.2026: посилання monobank — менеджер надсилає клієнту сам (дзвінок; в Instagram з 19.12.2026 зазвичай переказ на реквізити ФОП).
     if (!closed && !o.isPaid && !(cp.isCod && (o.prepaidAmount || 0) >= cp.needPre)) actions.push('<button class="btn btn--sm" data-act="pay-link">💳 Посилання на оплату</button>');
     if (!closed && !ship) actions.push('<button class="btn btn--sm btn--danger" data-act="cancel">Скасувати</button>');
     if (o.status === "CANCELLED") actions.push('<button class="btn btn--sm" data-act="reopen">Відновити</button>');
@@ -2790,6 +2790,13 @@
   }
   $("#tab-settings").addEventListener("click", function (e) {
     if (e.target.closest("#monoTestBtn")) { e.preventDefault(); monoTest(); return; }
+    if (e.target.closest("#mstCheckBtn")) { e.preventDefault(); monoStmtCheck(); return; }
+    if (e.target.closest("#mstDelBtn")) {
+      e.preventDefault();
+      if (!confirm(t("mst.confirmDelete"))) return;
+      api("/settings/mono-statement", { method: "DELETE" }).then(function (d) { toast(t("mst.deleted")); renderMonoStmt(d); }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
     var o = e.target.closest("[data-set-open]");
     if (o) { setv.section = o.dataset.setOpen; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
     if (e.target.closest("[data-set-back]")) { setv.section = ""; applySetSection(); window.scrollTo(0, 0); onScroll(); return; }
@@ -2802,7 +2809,45 @@
       renderSettings(r[0], r[1], r[2]);
       loadRequisites();
       loadMono();
+      loadMonoStmt();
     }).catch(function (e) { toast(e.message, true); });
+  }
+  // ── monobank — виписка ФОП (токен лише записується; назад — перші 4 символи) ──
+  var MST_ERR = { bad_token: "mst.err.bad_token", no_fop: "mst.err.no_fop", rate_limit: "mst.err.rate_limit", network: "mst.err.network",
+    notify_failed: "mst.err.notify_failed", item_failed: "mst.err.item_failed", no_token: "mst.err.no_token", paused: "mst.err.paused", token_changed: "mst.err.token_changed" };
+  function mstErr(code) { return code ? (MST_ERR[code] ? t(MST_ERR[code]) : t("mst.err.other", { code: String(code).slice(0, 40) })) : ""; }
+  function loadMonoStmt() {
+    return api("/settings/mono-statement").then(renderMonoStmt).catch(function () {});
+  }
+  function renderMonoStmt(d) {
+    var el = $("#mstState");
+    if (!el) return;
+    var del = $("#mstDelBtn"), chk = $("#mstCheckBtn");
+    if (del) del.hidden = !d.set;
+    if (chk) chk.disabled = !d.set;
+    if (d.unreadable) { el.textContent = "⚠ " + t("mst.unreadable"); return; }
+    if (!d.set) { el.textContent = t("mst.off"); return; }
+    var acc = (d.accounts || []).map(function (a) { return a.iban; }).filter(Boolean).join(", ");
+    el.innerHTML = chip(!d.paused && !d.lastError, d.paused ? t("mst.paused") : t("mst.on")) +
+      ' <span translate="no" class="mono">' + esc(d.hint || "") + "…</span> · " + esc(t("mst.saved")) + " " + esc(dt(d.updatedAt)) +
+      "<br>" + esc(t("mst.accounts")) + " " + (acc ? '<span class="mono" translate="no">' + esc(acc) + "</span>" : esc(t("mst.accountsUnknown"))) +
+      "<br>" + esc(t("mst.lastCheck")) + " " + (d.lastCheckAt ? esc(dt(d.lastCheckAt)) : "—") +
+      (d.lastError ? '<br><span style="color:var(--danger)">' + esc(t("mst.lastError")) + " " + esc(mstErr(d.lastError)) + "</span>" : "") +
+      (d.stats ? "<br>" + esc(t("mst.stats", { r: d.stats.recorded || 0, n: d.stats.notified || 0 })) : "");
+  }
+  function monoStmtCheck() {
+    var el = $("#mstRes"), btn = $("#mstCheckBtn");
+    if (el) el.textContent = t("mst.checking");
+    if (btn) btn.disabled = true;
+    api("/settings/mono-statement/check", { method: "POST" }).then(function (d) {
+      var r = d.check || {};
+      if (d.state) renderMonoStmt(d.state);
+      if (!el) return;
+      if (r.waitSec) el.textContent = t("mst.wait", { s: r.waitSec });
+      else if (r.skipped === "busy") el.textContent = t("mst.busy");
+      else if (!r.ok) el.textContent = "✗ " + mstErr(r.error || r.skipped);
+      else el.textContent = "✓ " + t("mst.done", { c: r.checked, r: r.recorded, n: r.notified });
+    }).catch(function (e) { if (el) el.textContent = "✗ " + e.message; }).then(function () { if (btn) btn.disabled = false; });
   }
   function loadRequisites() {
     return api("/settings/requisites").then(function (d) {
@@ -2867,7 +2912,18 @@
     }).join("");
 
     $("#setBody").innerHTML = settingsRoot() +
-      '<section data-set-sec="integrations" hidden><p class="group__f">' + esc(t("ig.sub")) + '</p><div id="igWrap"><p class="sub">' + esc(t("common.loading")) + "</p></div></section>" +
+      '<section data-set-sec="integrations" hidden><p class="group__f">' + esc(t("ig.sub")) + '</p><div id="igWrap"><p class="sub">' + esc(t("common.loading")) + "</p></div>" +
+        // 19.12.2026: monobank — виписка ФОП (перекази за реквізитами з Instagram записуються самі). Лише власник.
+        '<form class="box" id="monoStmtForm" style="margin-top:12px">' +
+          '<h3 style="margin:0 0 6px">🏦 ' + esc(t("mst.title")) + "</h3>" +
+          '<p class="sub">' + esc(t("mst.sub")) + "</p>" +
+          '<p class="sub">' + esc(t("mst.how")) + "</p>" +
+          '<input class="inp" name="token" id="mstToken" type="password" autocomplete="off" spellcheck="false" maxlength="200" placeholder="' + esc(t("mst.ph")) + '">' +
+          '<div id="mstState" class="sub" style="margin-top:6px"></div>' +
+          '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">' + esc(t("ig.save")) + "</button> " +
+          '<button class="btn btn--sm" type="button" id="mstCheckBtn">' + esc(t("mst.check")) + "</button> " +
+          '<button class="btn btn--sm btn--ghost btn--danger" type="button" id="mstDelBtn">' + esc(t("mst.delete")) + "</button></div>" +
+          '<p class="sub" id="mstRes"></p></form></section>' +
 
       '<section data-set-sec="ai" hidden><form class="box" id="aiForm">' +
         '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в Instagram / Facebook / Telegram</label>" +
@@ -2891,7 +2947,7 @@
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). З 18.12.2026 клієнтам НЕ надсилаються — лише оплата карткою (Mono).
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
-        '<p class="sub">З 18.12.2026 реквізити ФОП клієнтам НЕ надсилаються — оплата лише карткою за посиланням monobank (налаштування нижче). Текст тут лише зберігається: бот не дасть ІІ написати клієнту реквізити.</p>' +
+        '<p class="sub">Бот, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — там оплата карткою за посиланням monobank (налаштування нижче). В Instagram клієнти платять переказом на ці реквізити (з 19.12.2026) — такі перекази сервер бачить через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається: бот не дасть ІІ написати клієнту реквізити.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
@@ -2931,6 +2987,17 @@
   }
   $("#tab-settings").addEventListener("submit", function (e) {
     if (onIgSubmit(e)) return;
+    if (e.target.id === "monoStmtForm") {
+      e.preventDefault();
+      var tok = String(new FormData(e.target).get("token") || "").trim();
+      if (!tok) { toast(t("mst.empty"), true); return; }
+      api("/settings/mono-statement", { method: "PUT", body: { token: tok } }).then(function (d) {
+        if ($("#mstToken")) $("#mstToken").value = "";
+        toast(t("mst.savedToast"));
+        renderMonoStmt(d);
+      }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
     e.preventDefault();
     var f = new FormData(e.target);
     var req;

@@ -4,7 +4,7 @@
  *   POST /webhooks/mono-acquiring   статус інвойсу; підпис X-Sign перевіряється публічним ключем Mono.
  *
  * reference інвойсу = id замовлення → на status "success" ставимо «оплату отримано» (markReceipt).
- * Оплату (onPaid → OrderService.recordOnlinePayment) зараховуємо лише після звірки статусу нашим токеном
+ * Оплату (onPaid → OrderService.recordBankPayment, усі канали з 19.12.2026) зараховуємо лише після звірки статусу нашим токеном
  * (`MonoAcquiringService.confirmPaid`); не підтвердилось — лишається «чек на перевірку» для менеджера.
  */
 import type { FastifyInstance } from "fastify";

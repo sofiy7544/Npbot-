@@ -9,6 +9,7 @@ import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
 import { sitePaymentApplies, sitePaymentDue, sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.js";
 import { codPaidShortfall, codPaidShortfallMessage, orderTerms, paymentState, prepayRequired } from "../../../domain/shop-rules.js";
+import { codPrepayNeed, incomingPaymentPlan } from "../../../domain/incoming-payment.js";
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
@@ -398,36 +399,59 @@ export class OrderService {
   }
 
   /**
-   * 18.12.2026: банк (Mono, підпис перевірено) підтвердив оплату замовлення З САЙТУ — записуємо її самі
-   * (наложка: передоплата; повна оплата: «оплачено»), і замовлення підтверджується (див. update).
-   * Інші канали та недоплата — нічого не змінюємо (менеджер звіряє, як і раніше). Повторний вебхук — без змін.
-   * Аудит 19.12.2026: кожен інвойс сюди потрапляє рівно раз (claimOnce mono.paid:<invoiceId>), тож другу оплату
-   * ДОДАЄМО до вже внесеного (раніше Math.max — друга оплата губилась, і НП збирала її вдруге).
+   * 19.12.2026 (власник): банк підтвердив оплату — записуємо її САМІ в будь-якому каналі (сайт, Mini App, бот,
+   * Instagram / CRM). Джерела: посилання Mono (після confirmPaid, actor "mono:acquiring") і переказ на рахунок ФОП
+   * із виписки monobank (actor "mono:statement"). Кожен платіж сюди потрапляє рівно раз (claimOnce mono.paid:<invoiceId> /
+   * bank.tx:<id>), тож оплату ДОДАЄМО до вже внесеного. Арифметика — domain/incoming-payment.ts (наложка «оплачено»
+   * лише за всю суму товарів). Статус змінюється лише для замовлень із сайту (автопідтвердження в update);
+   * інші канали — лише поля оплати. Не закриває крок (менше передоплати / решти) — нічого не змінюємо, менеджер звіряє.
+   * source — у подію payment_recorded (invoiceId / txId, сума, платник «Прізвище І.»). Подія пишеться в ТІЙ САМІЙ
+   * транзакції, що й оплата: є подія з txId ⇔ оплату записано (MonoStatementService так перевіряє збій посеред запису).
+   * Оптимістично: записуємо, лише якщо prepaidAmount / isPaid не змінились після читання (інакше — ще одна спроба),
+   * щоб одночасні вебхук / виписка / менеджер не загубили одне одного.
    */
-  async recordOnlinePayment(id: bigint, amountUah: number, actor: string): Promise<{ recorded: boolean; confirmed: boolean }> {
-    const o = await this.prisma.order.findUnique({ where: { id } });
-    if (!o || !sitePaymentApplies(o) || o.isPaid || o.status === "CANCELLED") return { recorded: false, confirmed: false };
-    const goods = Math.max(0, o.total - o.shippingCost);
-    const due = sitePaymentDue(o);
-    if (!(amountUah > 0) || due <= 0) return { recorded: false, confirmed: false };
-    // Передоплату вже було внесено (напр., менеджер записав її вручну, поки вебхук загубився) — сам не додаємо:
-    // це може бути та сама оплата. Менеджер звіряє («чек на перевірку»), як і раніше.
-    if (o.prepaidAmount >= due) return { recorded: false, confirmed: false };
-    const paid = Math.max(0, o.prepaidAmount) + Math.round(amountUah);
-    if (paid < due) return { recorded: false, confirmed: false };
-    const patch: OrderUpdate =
-      paid >= goods
-        ? { isPaid: true, ...(o.paymentType === "COD" ? { prepaidAmount: goods } : {}) }
-        : { prepaidAmount: Math.min(goods, paid) };
-    const r = await this.update(id, patch, actor);
-    if (!r.ok) {
-      log.warn({ orderId: String(id), err: r.error.message }, "order.online_payment_not_recorded");
-      return { recorded: false, confirmed: false };
+  async recordBankPayment(
+    id: bigint,
+    amountUah: number,
+    actor: string,
+    source: Record<string, string | number | null> = {},
+  ): Promise<{ recorded: boolean; confirmed: boolean; reason?: string; isPaid?: boolean; prepaidAmount?: number; overpaid?: number }> {
+    for (let attempt = 0; ; attempt++) {
+      const o = await this.prisma.order.findUnique({ where: { id } });
+      if (!o) return { recorded: false, confirmed: false, reason: "not_found" };
+      const plan = incomingPaymentPlan(o, amountUah);
+      if (!plan.ok) return { recorded: false, confirmed: false, reason: plan.reason };
+      const event: Prisma.OrderEventCreateWithoutOrderInput = {
+        type: "payment_recorded",
+        actor,
+        payload: { amount: Math.round(amountUah), paidTotal: plan.paidTotal, overpaid: plan.overpaid, ...source } as Prisma.InputJsonValue,
+      };
+      const r = await this.update(id, plan.patch, actor, { expect: { prepaidAmount: o.prepaidAmount, isPaid: o.isPaid }, events: [event] });
+      if (!r.ok) {
+        if (r.error.code === "db.conflict" && attempt === 0) continue; // хтось змінив оплату саме зараз — читаємо знову
+        log.warn({ orderId: String(id), err: r.error.code }, "order.bank_payment_not_recorded");
+        return { recorded: false, confirmed: false, reason: r.error.code };
+      }
+      return {
+        recorded: true,
+        confirmed: o.status === "NEW" && r.value.status === "CONFIRMED",
+        isPaid: r.value.isPaid,
+        prepaidAmount: r.value.prepaidAmount,
+        overpaid: plan.overpaid,
+      };
     }
-    return { recorded: true, confirmed: o.status === "NEW" && r.value.status === "CONFIRMED" };
   }
 
-  async update(id: bigint, patch: OrderUpdate, actor: string): Promise<Result<Order>> {
+  /**
+   * opts.expect — оптимістичне оновлення: записати, лише якщо prepaidAmount / isPaid досі такі (інакше db.conflict);
+   * opts.events — додаткові події в тій самій транзакції (payment_recorded).
+   */
+  async update(
+    id: bigint,
+    patch: OrderUpdate,
+    actor: string,
+    opts: { expect?: { prepaidAmount: number; isPaid: boolean }; events?: Prisma.OrderEventCreateWithoutOrderInput[] } = {},
+  ): Promise<Result<Order>> {
     const before = await this.prisma.order.findUnique({ where: { id } });
     if (!before) return err(new AppError("db.not_found", "Замовлення не знайдено", { id: String(id) }));
 
@@ -510,11 +534,24 @@ export class OrderService {
     }
     if (Object.keys(changed).length) events.push({ type: "edited", actor, payload: changed as Prisma.InputJsonValue });
 
+    if (opts.events?.length) events.push(...opts.events);
     if (!events.length) return ok(before);
     data.events = { create: events };
 
-    const order = await this.prisma.order.update({ where: { id }, data });
-    const need = before.prepayRequired > 0 ? before.prepayRequired : before.total;
+    let order: Order;
+    if (opts.expect) {
+      try {
+        order = await this.prisma.order.update({ where: { id, prepaidAmount: opts.expect.prepaidAmount, isPaid: opts.expect.isPaid }, data });
+      } catch (e) {
+        if ((e as { code?: string })?.code === "P2025") return err(new AppError("db.conflict", "Замовлення щойно змінили — спробуйте ще раз", { id: String(id) }));
+        throw e;
+      }
+    } else {
+      order = await this.prisma.order.update({ where: { id }, data });
+    }
+    // «Чеки» / подяка: наложка — щойно внесено передоплату (старі замовлення без prepayRequired — 200 ₴ або вся сума
+    // товарів, codPrepayNeed), повна оплата — prepayRequired або вся сума.
+    const need = before.paymentType === "COD" ? codPrepayNeed(before) : before.prepayRequired > 0 ? before.prepayRequired : before.total;
     const paidNow = (changed.isPaid === true && !before.isPaid) || ("prepaidAmount" in changed && order.prepaidAmount >= need && before.prepaidAmount < need && !before.isPaid);
     if (paidNow && this.onPaymentConfirmed) void this.onPaymentConfirmed(order, actor).catch((e) => log.warn({ orderId: String(id), err: String(e) }, "order.payment_hook_failed"));
     if (this.stock && patch.status && patch.status !== before.status) await this.stock.orderStatus(id, patch.status, actor);

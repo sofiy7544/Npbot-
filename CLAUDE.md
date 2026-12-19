@@ -45,8 +45,10 @@ Wiring of everything: `server/src/main.container.ts`. Layers & conventions: `ser
 
 ## Critical constraints
 
-- Customers pay **only via the Mono card link** (all channels); FOP requisites are never sent. Webhook money only after
-  `confirmPaid`, once per invoice.
+- Bot / Mini App / site: customers pay **only via the Mono card link**; FOP requisites are never sent by the bot. Instagram
+  customers pay by transfer to the FOP requisites (owner, 19.12.2026; managers send them, seen via the FOP statement). Webhook money only after
+  `confirmPaid`, once per invoice. Confirmed payments (link, FOP statement) are recorded in ALL channels via
+  `OrderService.recordBankPayment`; FOP statement auto-records only on a unique exact-amount match + number/last name.
 - Site orders: no CONFIRMED/SHIPPED/TTN until paid. COD `isPaid` only when the whole goods sum is paid;
   TTN COD = `total − shippingCost − prepaidAmount`. **Every TTN goes to the Posta group.**
 - Stock moves only through `StockService`. Exactly one server instance.

@@ -3,6 +3,8 @@
  *
  *   GET  /settings/requisites                  чи задані «Реквізити ФОП» (+ сам текст — лише власнику)
  *   PUT  /settings/requisites {text}           зберегти (шифрується SecretBox; порожньо — видалити)
+ *   GET|PUT|DELETE /settings/mono-statement {token}   monobank — виписка ФОП (токен лише записується; видно перші 4)
+ *   POST /settings/mono-statement/check        перевірити виписку зараз (≥ 61 с між запитами до банку)
  *   GET  /clients?q&segment&city&color&loss&buyers&page   база клієнтів з фільтрами
  *   GET  /clients/analytics                    картка «Клієнти»: сегменти, міста, кольори, причини втрати
  *   POST /clients/import  [ {name, phones[], igName, igLogin, loginHint, city, npBranch,
@@ -28,6 +30,7 @@ import { z } from "zod";
 import { BULK_MAX, bulkSummary } from "../../domain/bulk-rules.js";
 import type { RequisitesService } from "../../application/use-cases/admin/RequisitesService.js";
 import type { MonoAcquiringService } from "../../application/use-cases/payments/MonoAcquiringService.js";
+import type { MonoStatementService } from "../../application/use-cases/payments/MonoStatementService.js";
 import { CLIENT_SORTS, ClientError, ClientService } from "../../application/use-cases/clients/ClientService.js";
 import { MEDIA_MAX_BYTES, MediaError, type MediaLibrary } from "../../application/use-cases/media/MediaLibrary.js";
 import { WaitlistError, type WaitlistService } from "../../application/use-cases/waitlist/WaitlistService.js";
@@ -38,6 +41,7 @@ export type Stage10DepsHttp = {
   prisma: PrismaClient;
   requisites: RequisitesService;
   monoAcquiring?: MonoAcquiringService;
+  monoStatement?: MonoStatementService;
   clients: ClientService;
   media: MediaLibrary;
   waitlist: WaitlistService;
@@ -79,6 +83,28 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
     });
     // Перевірка підключення: пробний інвойс на 1 грн → посилання або текст помилки.
     crm.post("/settings/mono-acquiring/test", async () => mono.test());
+  }
+
+  // ── 19.12.2026: monobank — виписка ФОП (особистий токен; назад — лише перші 4 символи) ──
+  if (d.monoStatement) {
+    const st = d.monoStatement;
+    crm.get("/settings/mono-statement", async () => ({ ok: true, ...(await st.describe()) }));
+    crm.put("/settings/mono-statement", async (req, reply) => {
+      const b = z.object({ token: z.string().max(200) }).strict().safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ ok: false, error: "token: до 200 символів" });
+      await st.setToken(b.data.token, actor(req));
+      return { ok: true, ...(await st.describe()) };
+    });
+    crm.delete("/settings/mono-statement", async (req) => {
+      await st.setToken("", actor(req));
+      return { ok: true, ...(await st.describe()) };
+    });
+    // «Перевірити зараз»: той самий прохід, що й таймер; не чекає — monobank дозволяє 1 запит на 60 с (waitSec).
+    crm.post("/settings/mono-statement/check", { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async () => {
+      // ok: true — запит виконано; результат перевірки — у check (CRM api() вважає ok:false помилкою).
+      const check = await st.tick({ manual: true });
+      return { ok: true, check, state: await st.describe() };
+    });
   }
 
   // ── Клієнти ───────────────────────────────────────────────

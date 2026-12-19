@@ -71,6 +71,8 @@ const STAGE10_OWNER_ONLY: Array<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/crm\/media(\/|$)/ },
   { method: "PATCH", path: /^\/api\/crm\/media\// },
   { method: "DELETE", path: /^\/api\/crm\/media\// },
+  // 19.12.2026: monobank — виписка ФОП (особистий токен власника). /settings і так лише власник — тут явно, на додачу.
+  ...["GET", "PUT", "POST", "DELETE"].map((method) => ({ method, path: /^\/api\/crm\/settings\/mono-statement(\/|$)/ })),
 ];
 /**
  * Шлях для перевірки прав: без query і без «#…», розкодований (як його бачить маршрутизатор). Повертає null,

@@ -491,24 +491,55 @@ async function main() {
     const aEv = await prisma.orderEvent.findMany({ where: { orderId: a.id, type: "status_changed" } });
     assert(pre.ok && pre.value.status === "CONFIRMED" && !pre.value.isPaid && aEv.some((e) => JSON.stringify(e.payload).includes("CONFIRMED")), "«Передоплату отримано» → замовлення з сайту підтвердилось саме (наложка лишається)", pre.ok ? pre.value.status : pre.error.message);
 
-    // Mono: банк підтвердив оплату — записуємо й підтверджуємо самі (лише сайт).
+    // Mono: банк підтвердив оплату — записуємо самі; замовлення з сайту ще й підтверджується.
     const b = await mk(2, { paymentType: "PREPAID", prepayRequired: 0, total: 2999, subtotal: 2999 });
-    assert(!(await orders.recordOnlinePayment(b.id, 100, "mono:acquiring")).recorded && (await prisma.order.findUniqueOrThrow({ where: { id: b.id } })).status === "NEW", "mono: сплачено менше — нічого не підтверджуємо");
-    const rb = await orders.recordOnlinePayment(b.id, 2999, "mono:acquiring");
+    assert(!(await orders.recordBankPayment(b.id, 100, "mono:acquiring")).recorded && (await prisma.order.findUniqueOrThrow({ where: { id: b.id } })).status === "NEW", "mono: сплачено менше — нічого не підтверджуємо");
+    const rb = await orders.recordBankPayment(b.id, 2999, "mono:acquiring", { invoiceId: "inv-ts10" });
     const b2 = await prisma.order.findUniqueOrThrow({ where: { id: b.id } });
     assert(rb.recorded && rb.confirmed && b2.isPaid && b2.status === "CONFIRMED", "mono: повна оплата — «оплачено» і підтверджено", rb);
-    assert(!(await orders.recordOnlinePayment(b.id, 2999, "mono:acquiring")).recorded, "повторний вебхук — без змін");
+    assert((await prisma.orderEvent.count({ where: { orderId: b.id, type: "payment_recorded" } })) === 1, "подія payment_recorded з джерелом");
+    assert(!(await orders.recordBankPayment(b.id, 2999, "mono:acquiring")).recorded, "повторний вебхук — без змін");
     const d = await mk(3, {});
-    const rd = await orders.recordOnlinePayment(d.id, 200, "mono:acquiring");
+    const rd = await orders.recordBankPayment(d.id, 200, "mono:acquiring");
     const d2 = await prisma.order.findUniqueOrThrow({ where: { id: d.id } });
     assert(rd.confirmed && d2.prepaidAmount === 200 && !d2.isPaid && d2.status === "CONFIRMED", "mono: передоплата 200 — записано, підтверджено, наложка 2000 лишається", { p: d2.prepaidAmount, paid: d2.isPaid, st: d2.status });
+    // 19.12.2026: решта переказом (виписка ФОП) — ДОДАЄМО: тепер оплачено повністю, prepaid = товари (SB-1028).
+    const rd2 = await orders.recordBankPayment(d.id, 2000, "mono:statement", { txId: "tx-ts10" });
+    const d3 = await prisma.order.findUniqueOrThrow({ where: { id: d.id } });
+    assert(rd2.recorded && d3.isPaid && d3.prepaidAmount === 2200, "решта 2000 після передоплати → «оплачено», prepaid 2200", { p: d3.prepaidAmount, paid: d3.isPaid });
 
-    // Інші канали — без змін.
+    // 19.12.2026 (власник): інші канали теж — оплату записуємо, але СТАТУС не змінюємо (було: «бот: mono не підтверджує сам»).
     const e = await prisma.order.create({
       data: { number: "TS10-SP-9", externalId: "conv-ts10-sp-9", source: "TELEGRAM", firstName: "Бот", lastName: "Клієнт", phone: PH(939), cityName: "Київ", paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200 },
     });
-    assert(!(await orders.recordOnlinePayment(e.id, 200, "mono:acquiring")).recorded, "бот: mono не підтверджує сам (менеджер звіряє, як і раніше)");
-    assert((await orders.update(e.id, { status: "CONFIRMED" }, "crm:owner")).ok, "бот: менеджер підтверджує без передоплати — як і раніше");
+    const re = await orders.recordBankPayment(e.id, 200, "mono:acquiring");
+    const e2 = await prisma.order.findUniqueOrThrow({ where: { id: e.id } });
+    assert(re.recorded && !re.confirmed && e2.prepaidAmount === 200 && !e2.isPaid && e2.status === "NEW", "бот: mono записує передоплату, статус лишається NEW (підтверджує менеджер)", { p: e2.prepaidAmount, st: e2.status });
+    assert(!(await orders.recordBankPayment(e.id, 500, "mono:statement")).recorded, "частина решти (500 з 2000) — не записуємо (наложка «оплачено» лише за всю суму)");
+    assert((await orders.update(e.id, { status: "CONFIRMED" }, "crm:owner")).ok, "бот: менеджер підтверджує — як і раніше");
+    const ig = await prisma.order.create({
+      data: { number: "TS10-SP-10", externalId: "crm:ts10-sp-10", source: "INSTAGRAM", firstName: "Інста", lastName: "Клієнтка", phone: PH(940), cityName: "Львів", paymentType: "PREPAID", subtotal: 1500, total: 1500, prepayRequired: 0 },
+    });
+    const ri = await orders.recordBankPayment(ig.id, 1500, "mono:statement", { txId: "tx-ts10-ig" });
+    const ig2 = await prisma.order.findUniqueOrThrow({ where: { id: ig.id } });
+    assert(ri.recorded && ig2.isPaid && ig2.status === "NEW", "Instagram / CRM: повна оплата переказом — «оплачено», статус не чіпаємо");
+    const cx = await prisma.order.create({
+      data: { number: "TS10-SP-11", externalId: "crm:ts10-sp-11", source: "INSTAGRAM", firstName: "Скас", lastName: "Клієнт", phone: PH(941), cityName: "Львів", paymentType: "PREPAID", subtotal: 1500, total: 1500, prepayRequired: 0, status: "CANCELLED" },
+    });
+    assert((await orders.recordBankPayment(cx.id, 1500, "mono:acquiring")).reason === "cancelled", "скасоване — не записуємо");
+    // Оптимістичне оновлення: оплату саме змінили — db.conflict (а не перезапис чужої суми).
+    const cf = await orders.update(ig.id, { prepaidAmount: 100 }, "mono:statement", { expect: { prepaidAmount: 999, isPaid: false } });
+    assert(!cf.ok && cf.error.code === "db.conflict", "expect не збігся — db.conflict", cf.ok ? "ok" : cf.error.code);
+    // Старе замовлення з наложкою без prepayRequired: автоматична передоплата 200 → «Чеки» (codPrepayNeed), як і для нових.
+    const old = await prisma.order.create({
+      data: { number: "TS10-SP-12", externalId: "crm:ts10-sp-12", source: "INSTAGRAM", firstName: "Стара", lastName: "Наложка", phone: PH(942), cityName: "Київ", paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 0 },
+    });
+    const hookBefore = orders.onPaymentConfirmed;
+    const hooked: string[] = [];
+    orders.onPaymentConfirmed = async (o) => { hooked.push(String(o.id)); };
+    const ro = await orders.recordBankPayment(old.id, 200, "mono:statement", { txId: "tx-ts10-old" });
+    orders.onPaymentConfirmed = hookBefore;
+    assert(ro.recorded && hooked.includes(String(old.id)), "стара наложка (prepayRequired 0): передоплата 200 → «Чеки»", { ro, hooked });
 
     // 18.12.2026: «Оплату отримано» у «Чеки» / «Платежі ФОП» — дата, передоплата, наложка.
     const gp = await import("../src/domain/group-posts.js");

@@ -60,7 +60,7 @@
     "test:purchase-api": "tsx scripts/purchase-api.ts",
     "test:finance-api": "tsx scripts/finance-api.ts",
     "test:guards": "LOG_LEVEL=fatal tsx src/presentation/http/crm-guard.test.ts && LOG_LEVEL=fatal tsx src/infrastructure/telegram/TelegramBot.updates.test.ts && tsx scripts/_guard-test-db.test.ts && LOG_LEVEL=fatal tsx src/presentation/bot/non-text.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/threads/threads-safety.test.ts",
-    "test:payments": "LOG_LEVEL=fatal tsx src/application/use-cases/payments/MonoAcquiringService.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-reconcile.test.ts && LOG_LEVEL=fatal tsx src/presentation/http/mono-routes.test.ts",
+    "test:payments": "LOG_LEVEL=fatal tsx src/application/use-cases/payments/MonoAcquiringService.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-reconcile.test.ts && LOG_LEVEL=fatal tsx src/presentation/http/mono-routes.test.ts && tsx src/domain/bank-statement.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-statement.test.ts",
     "test:parser": "tsx src/infrastructure/parser/payment-classifier.test.ts && tsx src/infrastructure/parser/order-segmenter.test.ts"
   },
   "dependencies": {
