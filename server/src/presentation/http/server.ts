@@ -151,9 +151,30 @@ async function probe(fn: () => Promise<unknown>, ms = 2000): Promise<{ ok: boole
   }
 }
 
+/**
+ * Розбір env `TRUST_PROXY` у значення для Fastify `trustProxy`:
+ *  - ціле число → стільки довірених проксі-хопів (напр. "1");
+ *  - "true"/"false" → булеве (true лишаємо лише для явного опту);
+ *  - рядок з комами → список IP/CIDR довірених проксі;
+ *  - не задано → production: 1 хоп; інакше: loopback (лише локальні проксі).
+ */
+function parseTrustProxy(raw: string | undefined, nodeEnv: string): boolean | number | string[] {
+  if (raw == null || raw.trim() === "") return nodeEnv === "production" ? 1 : "loopback";
+  const t = raw.trim();
+  if (/^\d+$/.test(t)) return Number(t);
+  if (t === "true") return true;
+  if (t === "false") return false;
+  return t.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
 export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> {
   const { cfg } = deps;
-  const app = Fastify({ logger: false, trustProxy: true, bodyLimit: 256 * 1024 });
+  // SECURITY: `trustProxy: true` трустить увесь ланцюг X-Forwarded-For від будь-кого,
+  // що дозволяє підробити req.ip і обійти ліміти. Трустимо ЛИШЕ задане число
+  // проксі (env `TRUST_PROXY`: ціле = кількість хопів, або CIDR-список). Типово:
+  // production → 1 хоп (edge Railway), локально → loopback.
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, cfg.NODE_ENV);
+  const app = Fastify({ logger: false, trustProxy, bodyLimit: 256 * 1024 });
 
   // BigInt ids і Prisma Decimal → JSON
   app.setReplySerializer((payload) =>
