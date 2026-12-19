@@ -4,14 +4,14 @@
 # ───────────────────────────────────────────────────────────────────
 
 # ─── Stage 1: deps ────────────────────────────────────────────────
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN apk add --no-cache openssl3 && \
     npm ci --omit=dev --ignore-scripts
 
 # ─── Stage 2: build ───────────────────────────────────────────────
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache openssl3
 COPY package.json package-lock.json* ./
@@ -22,7 +22,7 @@ COPY src ./src
 RUN npx prisma generate && npx tsc -p tsconfig.json
 
 # ─── Stage 3: runtime ─────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 # font-dejavu + fontconfig: кирилиця на картинках сторіс/постів (sharp малює текст через SVG).
 # sharp ставить готовий libvips для musl із npm (@img/sharp-linuxmusl-x64) — компілювати нічого не треба.

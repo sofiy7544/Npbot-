@@ -57,6 +57,8 @@ Groups: `test:orders` (pure domain + parser, no DB), `test:payments` (no DB), `t
 `test:stage7api`, `test:group-posts`, `test:social`, `test:social-browser`, `test:purchase-api`, `test:finance-api`.
 Tests are `tsx` scripts with `assert` (not vitest): run one file with `npx tsx <file>`.
 Local env on the owner's Mac: `source ~/StanSmay-CRM/tools/env.sh` (node, gh, Postgres, Redis — see `notes/tasks/README.md`).
+Production runs Node 22 (Dockerfile); env.sh gives Node 20. To check on 22: `export PATH=~/StanSmay-CRM/tools/node22/bin:$PATH`
+(19.12.2026: lint, build, test:all, smoke, bot-roles, agent, group-posts, social all passed on 22.24.0).
 
 ## Gotchas
 

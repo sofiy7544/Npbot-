@@ -40,7 +40,7 @@
 
 ## Локальний запуск
 
-Потрібні Node 20, Postgres, Redis (або `docker compose up -d` у `server/`).
+Потрібні Node 22 (підходить і 20), Postgres, Redis (або `docker compose up -d` у `server/`).
 
 ```bash
 cd server

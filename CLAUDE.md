@@ -11,7 +11,7 @@ Start here; read more only for the area you touch. Folder rules load automatical
 | Storefront (static SPA) | `docs/` | GitHub Pages |
 | Business notes, decisions, task state | `notes/` | — |
 
-TypeScript ESM · Node 20 · Fastify 5 · grammY · Prisma/Postgres · Redis · zod · vanilla-JS front-ends (no build).
+TypeScript ESM · Node 22 (Docker image since 19.12.2026; Node 20 is EOL) · Fastify 5 · grammY · Prisma/Postgres · Redis · zod · vanilla-JS front-ends (no build).
 Owner is not a programmer; customer/manager texts are Ukrainian (CRM also ru/en). Match nearby strings.
 
 ## Map — where to look
