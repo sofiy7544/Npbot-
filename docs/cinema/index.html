@@ -81,20 +81,38 @@ body.paused *,body.paused *::before,body.paused *::after{animation-play-state:pa
 .link:hover{color:var(--text-primary)}
 .kicker{display:inline-block;font-family:var(--mono);font-size:12.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
 
-/* ── hero ── */
-/* Base: the still hero, the ending frame with fixed words. It is what shows without scripts, with reduced motion,
-   in data-saver mode, and whenever the film cannot play. */
-.hero{position:relative}
-.stage{position:relative;min-height:100vh;min-height:100svh;overflow:hidden;display:flex;align-items:flex-end;background:var(--canvas) url("assets/hero-ending.jpg") 72% center/cover no-repeat;--scrim-still:linear-gradient(to top,rgba(6,16,11,.94) 0%,rgba(6,16,11,.72) 42%,rgba(6,16,11,.18) 78%,rgba(6,16,11,.5) 100%)}
+/* ── hero: the New Year cover ── */
+/* Base: the still hero, the film's last frame with fixed words. It is what shows without scripts, with reduced motion,
+   in data-saver mode, and whenever the film cannot play.
+   The picture: three tumblers stand between 52% and 89% of the frame width and between 20% and 90% of its height.
+   Every position below is worked out from those four numbers, so the words never sit on a cup. */
+.hero{position:relative;--night:#08110D}
+.stage{position:relative;min-height:100vh;min-height:100svh;overflow:hidden;display:flex;align-items:flex-end;background:var(--night) url("assets/hero-ny-ending.jpg") 72% center/cover no-repeat;--hl:clamp(22px,6vw,120px);--scrim-still:linear-gradient(to right,rgba(5,11,8,.88) 0%,rgba(5,11,8,.6) 32%,rgba(5,11,8,0) 56%),linear-gradient(to bottom,rgba(5,11,8,.6) 0%,rgba(5,11,8,0) 22%)}
+/* the cover's own night colour eases into the page's green at its foot */
+.stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:clamp(64px,13vh,130px);z-index:0;pointer-events:none;background:linear-gradient(to bottom,rgba(15,34,25,0),var(--canvas))}
 .scrim{position:absolute;inset:0;pointer-events:none;background:var(--scrim-still)}
-.band{position:absolute;left:clamp(22px,7vw,120px);top:50%;width:min(44vw,560px);transform:translateY(-50%);opacity:0;visibility:hidden;text-shadow:var(--tshadow);--k:0}
-.band::before{content:"";position:absolute;inset:-34% -26%;z-index:-1;pointer-events:none;opacity:calc(.25 + .75*var(--k,1));background:radial-gradient(ellipse 70% 62% at 46% 50%,rgba(4,12,8,.7) 0%,rgba(4,12,8,.46) 46%,rgba(4,12,8,0) 76%)}
+/* slow snow and a few golden sparks, drawn by the script */
+.snow{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0;transition:opacity 1.8s var(--ease)}
+.snow.on{opacity:1}
+/* the screen opens like a cinema curtain when the film starts (wide screens only) */
+.lbx{display:none}
+.band{position:absolute;z-index:2;left:var(--hl);top:52%;width:min(40vw,560px);transform:translateY(-50%);opacity:0;visibility:hidden;text-shadow:var(--tshadow);--k:0}
+.band::before{content:"";position:absolute;inset:-34% -26%;z-index:-1;pointer-events:none;opacity:calc(.25 + .75*var(--k,1));background:radial-gradient(ellipse 70% 62% at 46% 50%,rgba(3,8,6,.7) 0%,rgba(3,8,6,.46) 46%,rgba(3,8,6,0) 76%)}
 .band .kicker{display:block;margin-bottom:20px}
+.hk__s{display:inline-grid;place-items:center;vertical-align:middle;position:relative;top:-1px;width:24px;height:24px;margin-right:12px;border-radius:6px;background:#1F4A36;box-shadow:0 0 0 1px var(--accent-muted);color:var(--accent);font-family:var(--display);font-style:italic;font-weight:500;font-size:16px;line-height:1;letter-spacing:0;text-transform:none;text-shadow:none}
 .band__h{font-family:var(--display);font-weight:500;font-size:clamp(40px,5.4vw,84px);line-height:1.04;letter-spacing:-.01em;padding-bottom:.12em}
 .band__h em{font-style:italic;color:var(--accent)}
 .band__sub{margin-top:20px;font-size:clamp(17px,1.35vw,21px);color:var(--text-primary);max-width:30ch;opacity:var(--ks,1);transform:translateY(calc((1 - var(--ks,1))*14px))}
-.band__row{margin-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:22px;opacity:var(--kb,1);transform:translateY(calc((1 - var(--kb,1))*14px))}
+/* the facts in one line under the title, the way a film card lists year, rating and length */
+.hmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:18px;font-size:14.5px;line-height:1.3;color:var(--text-primary);opacity:var(--ks,1);transform:translateY(calc((1 - var(--ks,1))*14px))}
+.hmeta b{font-weight:600;color:var(--accent)}
+.hmeta i{font-style:normal;padding:2px 8px;border:1px solid var(--line-strong);border-radius:5px;font-size:12.5px;letter-spacing:.05em;text-shadow:none}
+.band__row{margin-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;opacity:var(--kb,1);transform:translateY(calc((1 - var(--kb,1))*14px))}
 .band .btn{text-shadow:none}
+/* the second button: quiet glass beside the gold one */
+.hbtn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:14px 22px;border-radius:999px;border:1px solid var(--line-strong);background:rgba(244,235,221,.1);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:var(--text-primary);font-weight:600;font-size:15.5px;line-height:1.2;text-decoration:none;text-shadow:none;white-space:nowrap;transition:background-color .35s var(--ease),border-color .35s var(--ease)}
+.hbtn svg{width:15px;height:15px;flex:none}
+@media (hover:hover){.hbtn:hover{background:rgba(244,235,221,.18);border-color:var(--accent);color:var(--text-primary)}}
 .w{display:inline-block;--kc:clamp(0,(var(--k,0) - var(--th,0))*2.8,1);opacity:var(--kc)}
 .b-rise .w{transform:translateY(calc((1 - var(--kc))*26px))}
 .b-drift .w{transform:translateY(calc((1 - var(--kc))*-30px))}
@@ -102,49 +120,61 @@ body.paused *,body.paused *::before,body.paused *::after{animation-play-state:pa
 .b-settle .w{transform:translateY(calc((1 - var(--kc))*26px))}
 .b-rise,.b-drift,.b-punch{--ks:clamp(0,(var(--k,0) - .6)*4,1)}
 .b-settle{--ks:clamp(0,(var(--k,0) - .62)*4,1);--kb:clamp(0,(var(--k,0) - .76)*5,1)}
-.cue{position:absolute;left:clamp(22px,7vw,120px);bottom:30px;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--text-secondary);transition:opacity .6s var(--ease);text-shadow:0 1px 3px rgba(4,12,8,.85)}
+/* four short lines under the words: which part of the film is on */
+.reel{display:none}
+.reel i{position:relative;display:block;width:46px;height:2px;border-radius:2px;overflow:hidden;background:rgba(244,235,221,.24)}
+.reel i::after{content:"";position:absolute;inset:0;background:var(--accent);transform:scaleX(var(--f,0));transform-origin:left center}
+.cue{position:absolute;z-index:2;left:var(--hl);bottom:30px;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--text-secondary);transition:opacity .6s var(--ease);text-shadow:0 1px 3px rgba(4,12,8,.85)}
 .cue.off{opacity:0}
 .cue svg{width:18px;height:18px;animation:cueBob 2.6s var(--ease-soft) -1.1s infinite}
 @keyframes cueBob{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
 /* one small control for the film: pause, play, play again */
-.vctl{position:absolute;right:22px;bottom:22px;width:44px;height:44px;padding:0;border:0;background:none;color:var(--text-primary);cursor:pointer;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .6s var(--ease);-webkit-tap-highlight-color:transparent}
-.vctl::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid var(--line-strong);background:rgba(10,24,17,.55);transition:border-color .3s var(--ease)}
+.vctl{position:absolute;z-index:2;right:22px;bottom:22px;width:44px;height:44px;padding:0;border:0;background:none;color:var(--text-primary);cursor:pointer;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .6s var(--ease);-webkit-tap-highlight-color:transparent}
+.vctl::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid var(--line-strong);background:rgba(8,17,13,.55);transition:border-color .3s var(--ease)}
 @media (hover:hover){.vctl:hover::before{border-color:var(--accent)}}
 .vctl svg{position:relative;width:14px;height:14px;display:none}
 .stage.film-live .vctl{opacity:1;pointer-events:auto}
 .stage.is-playing .vctl .i-pause,.stage.is-paused .vctl .i-play,.stage.is-ended .vctl .i-replay{display:block}
-.static-hero{position:relative;width:100%;padding:120px clamp(22px,6vw,64px) 56px;text-shadow:var(--tshadow)}
+.static-hero{position:relative;z-index:2;width:100%;padding:120px clamp(22px,6vw,64px) 56px;text-shadow:var(--tshadow)}
 .static-hero .kicker{display:block;margin-bottom:16px}
 .static-hero .band__h{font-size:clamp(40px,11vw,68px)}
+.static-hero .hmeta{opacity:1;transform:none;margin-top:14px}
 .static-hero .band__sub{opacity:1;transform:none;max-width:34ch}
 .static-hero .band__row{opacity:1;transform:none}
 .hero video,.band,.cue,.vctl{display:none}
-/* upright screens: the cup sits whole in the upper part, the words below it */
+/* upright screens: the three cups sit whole in the upper part, the words below them */
 @media (orientation: portrait){
-  .stage{--bt:clamp(180px,100vh - 360px,max(46vh,100vh - 480px));--bw:max(100vw,var(--bt)*1360/768);--bh:calc(var(--bw)*768/1360);background-size:var(--bw) auto;background-position:73% 60px;--scrim-still:linear-gradient(to bottom,rgba(15,34,25,0) calc(60px + var(--bh)*.585),rgba(15,34,25,.65) calc(60px + var(--bh)*.9),var(--canvas) calc(60px + var(--bh) - 1px)),linear-gradient(to bottom,rgba(6,16,11,.55) 0%,rgba(6,16,11,0) 22%)}
-  .static-hero{padding-top:calc(50px + var(--bh))}
+  .stage{--bt:clamp(180px,100vh - 392px,max(44vh,100vh - 512px));--bw:max(100vw,var(--bt)*1360/768);--bh:calc(var(--bw)*768/1360);background-size:var(--bw) auto;background-position:93% 60px;--scrim-still:linear-gradient(to bottom,rgba(8,17,13,0) calc(60px + var(--bh)*.62),rgba(8,17,13,.6) calc(60px + var(--bh)*.9),var(--night) calc(60px + var(--bh) - 1px)),linear-gradient(to bottom,rgba(5,11,8,.55) 0%,rgba(5,11,8,0) 22%)}
+  .snow{height:calc(60px + var(--bh));-webkit-mask-image:linear-gradient(to bottom,#000 72%,transparent);mask-image:linear-gradient(to bottom,#000 72%,transparent)}
+  .static-hero{padding-top:calc(44px + var(--bh))}
   /* a short screen (a small phone with the browser bars showing): the words tighten a little so the order button stays on the first screen.
      --sq is how many px the screen is shorter than 700; it follows the small viewport height, so nothing jumps when the bars hide */
   .stage{--sq:clamp(0px,700px - 100vh,150px)}
   .static-hero .kicker{margin-bottom:calc(16px - var(--sq)*.037)}
   .static-hero .band__h{font-size:calc(clamp(40px,11vw,68px) - var(--sq)*.034)}
-  .static-hero .band__sub{margin-top:calc(20px - var(--sq)*.034)}
-  .static-hero .band__row{margin-top:calc(30px - var(--sq)*.075)}
+  .static-hero .hmeta{margin-top:calc(14px - var(--sq)*.03)}
+  .static-hero .band__sub{margin-top:calc(18px - var(--sq)*.034)}
+  .static-hero .band__row{margin-top:calc(28px - var(--sq)*.075)}
 }
 @supports (height:1svh){
-  @media (orientation: portrait){.stage{--bt:clamp(180px,100svh - 360px,max(46svh,100svh - 480px));--sq:clamp(0px,700px - 100svh,150px)}}
+  @media (orientation: portrait){.stage{--bt:clamp(180px,100svh - 392px,max(44svh,100svh - 512px));--sq:clamp(0px,700px - 100svh,150px)}}
   @media (orientation: landscape) and (max-height: 560px){.static-hero .band__h{font-size:clamp(30px,10.5svh,48px)}}
 }
-/* lying on its side: the words keep to the left of the cup */
+/* the narrowest phones: the label and the facts each keep to one line, so the order button stays on the first screen */
+@media (max-width: 350px){
+  .static-hero .hk__b,.static-hero .hmeta__x{display:none}
+  .static-hero .hmeta{font-size:13.5px;gap:6px 10px}
+}
+/* lying on its side: the words keep to the left of the cups */
 @media (orientation: landscape){
-  .static-hero{width:52%;padding-right:0}
+  .static-hero{width:50%;padding-right:0}
 }
 @media (orientation: landscape) and (max-height: 560px){
   .static-hero{padding-top:84px;padding-bottom:24px}
-  .static-hero .kicker{display:none}
+  .static-hero .kicker,.static-hero .hmeta{display:none}
   .static-hero .band__h{font-size:clamp(30px,10.5vh,48px)}
   .static-hero .band__sub{margin-top:10px;font-size:16px}
-  .static-hero .band__row{margin-top:16px;gap:8px 22px}
+  .static-hero .band__row{margin-top:16px;gap:8px 14px}
   .static-hero .btn{white-space:nowrap}
 }
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 999px){
@@ -153,29 +183,38 @@ body.paused *,body.paused *::before,body.paused *::after{animation-play-state:pa
 
 /* The film plays by itself. The small script in the head puts .film on <html> before first paint,
    unless the visitor asked for reduced motion or data saving; the main script takes it away again if the film cannot play. */
-/* wide screens: one screen tall, the captions are timed to the film and it rests on the last one */
-html.film .stage{display:block;height:100vh;height:100svh;min-height:540px;background-image:url("assets/hero-poster.jpg");background-size:cover;background-position:center}
-html.film .hero video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0;transition:opacity .9s var(--ease)}
+/* wide screens: one screen tall, the captions are timed to the film and it rests on the last one.
+   --fw is how wide the film is drawn, --fx where its left edge sits: centred, but never so far left that the right cup's handle leaves the screen;
+   --gx is where the left cup begins, and the words stop before it */
+html.film .stage{display:block;height:100vh;height:100svh;min-height:540px;--sh:max(100vh,540px);--fw:max(100vw,var(--sh)*1360/768);--fx:min((100vw - var(--fw))/2,100vw - 28px - var(--fw)*.889);--gx:calc(var(--fx) + var(--fw)*.52);background-image:url("assets/hero-ny-poster.jpg");background-size:cover;background-position:var(--fx) center}
+@supports (height:1svh){html.film .stage{--sh:max(100svh,540px)}}
+html.film .hero video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--fx) center;opacity:0;transition:opacity .9s var(--ease)}
 html.film .stage.video-ready video{opacity:1;transition-duration:.35s}
-html.film .scrim{background:radial-gradient(ellipse 120% 90% at 62% 45%,rgba(6,16,11,0) 35%,rgba(6,16,11,.6) 100%),linear-gradient(to right,rgba(6,16,11,.5),rgba(6,16,11,0) 58%)}
-html.film .band{display:block}
+html.film .scrim{background:linear-gradient(to right,rgba(5,11,8,.84) 0%,rgba(5,11,8,.52) 30%,rgba(5,11,8,0) 56%),linear-gradient(to bottom,rgba(5,11,8,.62) 0%,rgba(5,11,8,0) 22%),radial-gradient(ellipse 120% 95% at 68% 50%,rgba(5,11,8,0) 42%,rgba(5,11,8,.5) 100%)}
+html.film .band{display:block;width:min(40vw,560px,var(--gx) - var(--hl) - 24px)}
 html.film .cue{display:flex}
 html.film .vctl{display:inline-flex}
+html.film .reel{display:flex;gap:6px;position:absolute;z-index:2;left:var(--hl);bottom:68px}
 html.film .static-hero{display:none}
-@media (max-height:560px){html.film .cue{display:none}}
+html.film .lbx{display:block;position:absolute;inset:0;z-index:3;pointer-events:none}
+html.film .lbx::before,html.film .lbx::after{content:"";position:absolute;left:0;right:0;height:11vh;background:#030705;animation:lbxOpen 2s var(--ease-soft) .3s both}
+html.film .lbx::before{top:0;transform-origin:center top}
+html.film .lbx::after{bottom:0;transform-origin:center bottom}
+@keyframes lbxOpen{from{transform:scaleY(1)}to{transform:scaleY(0)}}
+@media (max-height:560px){html.film .cue,html.film .reel,html.film .band .hmeta,html.film .band .hbtn{display:none}html.film .band{top:max(50vh + 30px,210px)}}
 /* compact layouts (must match COMPACT in the script exactly): the words stay fixed, the film plays behind or above them and repeats */
 @media (max-width: 720px),(orientation: portrait) and (max-width: 1024px),(orientation: portrait) and (pointer: coarse),(orientation: landscape) and (pointer: coarse) and (max-height: 560px){
   html.film .stage{display:flex;height:auto;min-height:100vh;min-height:100svh;background-position:72% center}
   html.film .hero video{object-position:72% center}
   html.film .scrim{background:var(--scrim-still)}
-  html.film .band,html.film .cue{display:none}
+  html.film .band,html.film .cue,html.film .reel,html.film .lbx{display:none}
   html.film .static-hero{display:block}
   html.film .vctl{top:100px;right:10px;bottom:auto}
 }
 /* compact and upright: the film sits exactly where the still picture sits */
 @media (orientation: portrait) and (max-width: 1024px),(orientation: portrait) and (pointer: coarse){
-  html.film .stage{background-size:var(--bw) auto;background-position:73% 60px}
-  html.film .hero video{inset:60px auto auto 73%;width:var(--bw);height:auto;aspect-ratio:1360/768;transform:translateX(-73%)}
+  html.film .stage{background-size:var(--bw) auto;background-position:93% 60px}
+  html.film .hero video{inset:60px auto auto 93%;width:var(--bw);height:auto;aspect-ratio:1360/768;transform:translateX(-93%)}
 }
 
 /* ── sections ── */
@@ -414,44 +453,49 @@ body.rm .cold .facts__bg{opacity:1}
 
 <main id="main" tabindex="-1">
 <header class="hero" id="top">
-  <h1 class="sr">StanSmay. Термокухоль Stanley Quencher 40oz: холод, що тримається</h1>
-  <p class="sr">Quencher тримає холод до 11 годин. 1,18 літра, одна ручка, вузьке дно стає в підстаканник авто. 11 кольорів, відправка з Одеси за 1–2 дні.</p>
+  <h1 class="sr">StanSmay. Термокухоль Stanley Quencher 40oz: тепло, що тримається</h1>
+  <p class="sr">Quencher тримає тепло до 7 годин і холод до 11. 1,18 літра, зручна ручка, вузьке дно стає в підстаканник авто. 11 кольорів, відправка з Одеси за 1–2 дні.</p>
   <div class="stage" id="stage">
     <video id="heroVideo" preload="none" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true" tabindex="-1"></video>
     <div class="scrim" aria-hidden="true"></div>
+    <canvas class="snow" id="snow" aria-hidden="true"></canvas>
+    <div class="lbx" aria-hidden="true"></div>
 
     <div class="band b-rise" data-a="0" data-b="0.19">
-      <span class="kicker">StanSmay · термокухлі Stanley</span>
-      <p class="band__h" data-split>Холод, що <em>тримається.</em></p>
+      <span class="kicker"><b class="hk__s" aria-hidden="true">S</b>StanSmay · сезон подарунків</span>
+      <p class="band__h" data-split>Тепло, що <em>тримається.</em></p>
       <p class="band__sub">Термокухоль Stanley Quencher 40oz.</p>
     </div>
     <div class="band b-drift" data-a="0.21" data-b="0.46">
-      <p class="band__h" data-split>Лід зранку. Лід <em>увечері.</em></p>
-      <p class="band__sub">Quencher тримає холод до 11 годин.</p>
+      <p class="band__h" data-split>Гаряче зараз. Гаряче й <em>опівночі.</em></p>
+      <p class="band__sub">Quencher тримає тепло до 7 годин.</p>
     </div>
     <div class="band b-punch" data-a="0.48" data-b="0.745">
-      <p class="band__h" data-split>1,18 літра. Одна <em>ручка.</em></p>
-      <p class="band__sub">Вузьке дно стає в підстаканник авто.</p>
+      <p class="band__h" data-split>Подарунок, який <em>зігріває.</em></p>
+      <p class="band__sub">1,18 літра улюбленого чаю чи какао. Зручна ручка, стає в підстаканник авто.</p>
     </div>
     <div class="band b-settle" data-a="0.765" data-b="1">
       <p class="band__h" data-split>Оберіть свій <em>колір.</em></p>
-      <p class="band__sub">11 кольорів Quencher 40oz. Відправка з Одеси за 1–2 дні.</p>
+      <p class="hmeta"><b>Новий рік 2027</b><i>40 oz</i><span>1,18 л</span><span>11 кольорів</span></p>
+      <p class="band__sub">Відправка з Одеси Новою Поштою за 1–2 дні.</p>
       <div class="band__row">
         <a class="btn" data-shop href="https://stanleybrand.com.ua/">Замовити Quencher 40oz <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-        <a class="link" href="#colors">Подивитися кольори</a>
+        <a class="link hbtn" href="#colors">Подивитися кольори</a>
       </div>
     </div>
 
     <div class="static-hero">
-      <span class="kicker">StanSmay · термокухлі Stanley</span>
-      <p class="band__h">Холод, що <em>тримається.</em></p>
-      <p class="band__sub">Stanley Quencher 40oz. Холод до 11 годин, 11 кольорів, відправка з Одеси за 1–2 дні.</p>
+      <span class="kicker"><b class="hk__s" aria-hidden="true">S</b><span class="hk__b">StanSmay · </span>сезон подарунків</span>
+      <p class="band__h">Тепло, що <em>тримається.</em></p>
+      <p class="hmeta"><b>Новий рік 2027</b><i>40 oz</i><span class="hmeta__x">1,18 л</span><span>11 кольорів</span></p>
+      <p class="band__sub">Stanley Quencher 40oz. Тепло до 7 годин. Відправка з Одеси за 1–2 дні.</p>
       <div class="band__row">
         <a class="btn" data-shop href="https://stanleybrand.com.ua/">Замовити Quencher 40oz <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-        <a class="link" href="#colors">Подивитися кольори</a>
+        <a class="link hbtn" href="#colors">Подивитися кольори</a>
       </div>
     </div>
 
+    <div class="reel" id="reel" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <div class="cue" id="cue" aria-hidden="true">Гортайте<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l5 5 5-5"/></svg></div>
     <button class="vctl" id="vctl" type="button" aria-label="Поставити відео на паузу">
       <svg class="i-pause" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><rect x="2.6" y="2" width="3" height="10" rx="1"/><rect x="8.4" y="2" width="3" height="10" rx="1"/></svg>
@@ -739,7 +783,8 @@ hold.addEventListener('blur', endHold);
       on compact layouts the words are fixed and the film repeats ── */
 const root = document.documentElement;
 const hero = $('.hero'), stage = $('#stage'), video = $('#heroVideo'), cue = $('#cue'), vctl = $('#vctl');
-const VIDEO_URL = 'assets/hero-film.mp4?v=1'; /* bump the number whenever the file is replaced, so browsers do not reuse the old copy */
+const reel = $$('#reel i').map(el => ({ el, f: -1 }));
+const VIDEO_URL = 'assets/hero-ny-film.mp4?v=1'; /* bump the number whenever the file is replaced, so browsers do not reuse the old copy */
 /* compact layouts: must match the compact @media list in the styles exactly */
 const COMPACT = [
   '(max-width: 720px)',
@@ -796,6 +841,12 @@ function updateCaptions(p) {
     }
     if (Math.abs(k - bd.k) > 0.008 || (k === 0 || k === 1) && k !== bd.k) { bd.k = k; bd.el.style.setProperty('--k', k.toFixed(3)); }
   }
+  /* the four short lines: how far each part of the film has run */
+  reel.forEach((sg, i) => {
+    const bd = bands[i]; if (!bd) return;
+    const f = clamp((p - bd.a) / (bd.b - bd.a), 0, 1);
+    if (Math.abs(f - sg.f) > 0.004 || (f === 0 || f === 1) && f !== sg.f) { sg.f = f; sg.el.style.setProperty('--f', f.toFixed(3)); }
+  });
 }
 /* the caption loop runs only while something moves: the first caption's entrance, or the film itself */
 function tick(now) {
@@ -861,7 +912,56 @@ vctl.addEventListener('click', () => {
     else { userPaused = false; rewind(); }
   } else if (video.paused) { userPaused = false; playFilm(); }
   else { userPaused = true; pauseFilm(); }
+  syncSnow();
 });
+
+/* ── slow snow and a few golden sparks over the cover: one small canvas, drawn only while the cover is on screen;
+      it stops with reduced motion, in a hidden tab and when the visitor pauses the film ── */
+const snow = $('#snow'), sctx = snow && snow.getContext ? snow.getContext('2d') : null;
+let snowRaf = null, snowLast = 0, flakes = [], snowW = 0, snowH = 0, snowDpr = 1;
+function softDot(rgb) {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(' + rgb + ',1)'); gr.addColorStop(0.35, 'rgba(' + rgb + ',.55)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+  return c;
+}
+const snowDot = sctx && softDot('255,250,240'), sparkDot = sctx && softDot('240,200,120');
+function seedSnow() {
+  const r = rng(2027), n = Math.round(clamp(snowW * snowH / 24000, 18, 56));
+  flakes = [];
+  for (let i = 0; i < n; i++) { const z = r(); flakes.push({ x: r(), y: r(), s: 1.6 + z * 4.2, v: 0.014 + z * 0.03, w: 0.25 + r() * 0.5, sway: 5 + z * 12, ph: r() * 6.283, a: 0.18 + z * 0.5, gold: false }); }
+  for (let i = Math.round(n / 6); i > 0; i--) flakes.push({ x: 0.42 + r() * 0.55, y: r(), s: 1.8 + r() * 2.4, v: -(0.008 + r() * 0.016), w: 0.4 + r() * 0.8, sway: 8 + r() * 14, ph: r() * 6.283, a: 0.45 + r() * 0.4, gold: true });
+}
+function sizeSnow() {
+  if (!sctx) return;
+  const w = snow.clientWidth, h = snow.clientHeight;
+  if (!w || !h || w === snowW && h === snowH) return;
+  snowW = w; snowH = h; snowDpr = Math.min(2, devicePixelRatio || 1);
+  snow.width = Math.round(w * snowDpr); snow.height = Math.round(h * snowDpr);
+  seedSnow();
+}
+function drawSnow(now) {
+  const dt = Math.min(0.05, (now - (snowLast || now)) / 1000), t = now / 1000; snowLast = now;
+  sctx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
+  sctx.clearRect(0, 0, snowW, snowH);
+  for (const f of flakes) {
+    f.y += f.v * dt;
+    if (f.y > 1.04) f.y = -0.04; else if (f.y < -0.04) f.y = 1.04;
+    const x = f.x * snowW + Math.sin(t * f.w + f.ph) * f.sway, y = f.y * snowH;
+    sctx.globalAlpha = f.gold ? f.a * (0.5 + 0.5 * Math.sin(t * f.w * 4 + f.ph)) : f.a;
+    sctx.drawImage(f.gold ? sparkDot : snowDot, x - f.s, y - f.s, f.s * 2, f.s * 2);
+  }
+  snowRaf = requestAnimationFrame(drawSnow);
+}
+function syncSnow() {
+  if (!sctx) return;
+  const want = !rmq.matches && heroOnScreen && !document.hidden && !userPaused;
+  if (want && snowRaf === null) { sizeSnow(); if (!snowW) return; snowLast = 0; snow.classList.add('on'); snowRaf = requestAnimationFrame(drawSnow); }
+  else if (!want && snowRaf !== null) { cancelAnimationFrame(snowRaf); snowRaf = null; }
+  if (rmq.matches) { snow.classList.remove('on'); sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.clearRect(0, 0, snow.width, snow.height); }
+}
+addEventListener('resize', sizeSnow, { passive: true });
 
 /* film or still hero: decided again whenever a condition changes */
 function applyFilm() {
@@ -886,12 +986,12 @@ function onLayout() {
   if (isCompact()) { if (finished && !userPaused && holdTimer === null && fadeTimer === null) { paintCtl('playing'); queueRepeat(); } }
   else { clearTimeout(holdTimer); holdTimer = null; if (finished && fadeTimer === null) paintCtl('ended'); kick(); }
 }
-new IntersectionObserver(es => { heroOnScreen = es[es.length - 1].isIntersecting; if (heroOnScreen) playFilm(); else pauseFilm(); }).observe(hero);
-document.addEventListener('visibilitychange', () => { if (document.hidden) pauseFilm(); else playFilm(); });
+new IntersectionObserver(es => { heroOnScreen = es[es.length - 1].isIntersecting; if (heroOnScreen) playFilm(); else pauseFilm(); syncSnow(); }).observe(hero);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseFilm(); else playFilm(); syncSnow(); });
 const paintCue = () => { const off = scrollY > 24; if (off !== cueOff) { cueOff = off; cue.classList.toggle('off', off); } };
 addEventListener('scroll', paintCue, { passive: true });
 paintCue();
-COMPACT.forEach(m => m.addEventListener('change', onLayout));
+COMPACT.forEach(m => m.addEventListener('change', () => { onLayout(); sizeSnow(); }));
 
 function pinToFinalStates() {
   document.body.classList.add('rm');
@@ -901,8 +1001,10 @@ function pinToFinalStates() {
 rmq.addEventListener('change', e => {
   if (e.matches) pinToFinalStates(); else { document.body.classList.remove('rm'); if (forced) resetHold(); }
   applyFilm();
+  syncSnow();
 });
 applyFilm();
+syncSnow();
 if (rmq.matches) pinToFinalStates();
 })();
 </script>
