@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>/* the hero film is an enhancement: this puts .film on <html> before first paint; without it the still hero stands */
 (function(){try{var c=navigator.connection;if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!(c&&c.saveData))document.documentElement.className+=' film'}catch(e){}})()</script>
-<title>StanSmay · Stanley Quencher 40oz. Холод, що тримається</title>
-<meta name="description" content="Термокухоль Stanley Quencher 40oz у 11 кольорах. Холод до 11 годин, тепло до 7. Відправка з Одеси Новою Поштою за 1–2 дні. Незалежний магазин StanSmay.">
+<title>StanSmay · Stanley Quencher 40oz. Тепло, що тримається</title>
+<meta name="description" content="Термокухоль Stanley Quencher 40oz у 11 кольорах. Тепло до 7 годин, холод до 11. Подарунок, який зігріває. Відправка з Одеси Новою Поштою за 1–2 дні. Незалежний магазин StanSmay.">
 <meta name="theme-color" content="#0F2219">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="uk_UA">
-<meta property="og:title" content="StanSmay · Холод, що тримається">
-<meta property="og:description" content="Stanley Quencher 40oz у 11 кольорах. Відправка з Одеси за 1–2 дні.">
+<meta property="og:title" content="StanSmay · Тепло, що тримається">
+<meta property="og:description" content="Stanley Quencher 40oz у 11 кольорах. Подарунок, який зігріває. Відправка з Одеси за 1–2 дні.">
 <link rel="canonical" href="https://stanleybrand.com.ua/cinema/">
 <meta property="og:url" content="https://stanleybrand.com.ua/cinema/">
-<meta property="og:image" content="https://stanleybrand.com.ua/cinema/assets/hero-ending.jpg">
+<meta property="og:image" content="https://stanleybrand.com.ua/cinema/assets/hero-ny-ending.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231F4A36'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-style='italic' text-anchor='middle' fill='%23D8B872'%3ES%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -445,7 +445,7 @@ body.rm .cold .facts__bg{opacity:1}
   <a class="logo" href="#top" aria-label="StanSmay, на початок">Stan<i>Smay</i></a>
   <ul class="nav__links">
     <li><a href="#colors">Кольори</a></li>
-    <li><a href="#cold">Холод</a></li>
+    <li><a href="#cold">Тепло</a></li>
     <li><a href="#answers">Питання</a></li>
     <li><a class="nav__cta" data-shop href="https://stanleybrand.com.ua/">Замовити</a></li>
   </ul>
@@ -527,9 +527,9 @@ body.rm .cold .facts__bg{opacity:1}
 
 <section class="sec cold" id="cold" aria-labelledby="coldTitle">
   <div class="wrap">
-    <span class="kicker rv" style="--i:0">02 · Холод</span>
+    <span class="kicker rv" style="--i:0">02 · Тепло</span>
     <h2 class="h2 rv" id="coldTitle" style="--i:1">Перевірте <em>самі.</em></h2>
-    <p class="lede rv" style="--i:2">Натисніть і тримайте кнопку. Так минає день із Quencher: години йдуть, а напій лишається холодним.</p>
+    <p class="lede rv" style="--i:2">Натисніть і тримайте кнопку. Так минає зимовий день із Quencher: години йдуть, а чай лишається гарячим.</p>
     <div class="dial rv" style="--i:3">
       <svg viewBox="0 0 320 320" aria-hidden="true">
         <circle class="dial__track" cx="160" cy="160" r="150"/>
@@ -538,16 +538,16 @@ body.rm .cold .facts__bg{opacity:1}
       </svg>
       <button class="hold" id="hold" type="button">
         <span class="hold__num" id="holdNum">0</span>
-        <span class="hold__unit">год холоду</span>
+        <span class="hold__unit">год тепла</span>
         <span class="hold__hint" id="holdHint">Тримайте</span>
       </button>
-      <button class="sr" type="button" id="holdSkip">Показати показники холоду без утримання</button>
+      <button class="sr" type="button" id="holdSkip">Показати показники тепла без утримання</button>
       <span class="sr" id="holdStatus" role="status"></span>
     </div>
     <div class="facts rv" style="--i:4">
-      <div class="facts__bg ph" aria-hidden="true"><img src="assets/sections/cold.webp" width="1600" height="900" loading="lazy" decoding="async" alt=""></div>
-      <div class="fact"><b>до <em>11</em> годин</b><span>Холодний напій лишається холодним.</span></div>
+      <div class="facts__bg ph" aria-hidden="true"><img src="assets/hero-ny-poster.jpg" width="1360" height="768" loading="lazy" decoding="async" alt=""></div>
       <div class="fact"><b>до <em>7</em> годин</b><span>Гарячий напій лишається гарячим.</span></div>
+      <div class="fact"><b>до <em>11</em> годин</b><span>А влітку холодний лишається холодним.</span></div>
       <div class="fact"><b>Сталь <em>18/8</em></b><span>Подвійні стінки з вакуумом. Без BPA.</span></div>
     </div>
     <p class="src rv" style="--i:5">Показники за даними виробника</p>
@@ -729,7 +729,7 @@ $$('.sec').forEach(s => secIO.observe(s));
 
 /* the final section reuses the hero's ending frame; load it only when it is near */
 const finalBg = $('#finalBg');
-const bgIO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { finalBg.style.backgroundImage = "url('assets/hero-ending.jpg')"; bgIO.disconnect(); } }, { rootMargin: '600px' });
+const bgIO = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { finalBg.style.backgroundImage = "url('assets/hero-ny-ending.jpg')"; bgIO.disconnect(); } }, { rootMargin: '600px' });
 bgIO.observe(finalBg);
 
 /* ── the hold moment ── */
@@ -740,14 +740,14 @@ const rmq = matchMedia('(prefers-reduced-motion: reduce)');
 function paintHold() {
   const off = Math.round(CIRC * (1 - hp));
   if (off !== lastOff) { lastOff = off; dialFill.style.strokeDashoffset = off; }
-  const n = String(Math.round(hp * 11));
+  const n = String(Math.round(hp * 7));
   if (n !== lastNum) { lastNum = n; holdNum.textContent = n; }
 }
 function finishHold(byForce) {
   hp = 1; held = true; forced = !!byForce; holding = false; paintHold();
   coldSec.classList.add('held'); hold.classList.remove('on');
-  holdHint.textContent = 'Досі холодний';
-  holdStatus.textContent = 'Минуло 11 годин. Напій досі холодний.';
+  holdHint.textContent = 'Досі гарячий';
+  holdStatus.textContent = 'Минуло 7 годин. Напій досі гарячий.';
 }
 function resetHold() {
   hp = 0; held = false; forced = false; paintHold();
