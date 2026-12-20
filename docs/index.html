@@ -435,6 +435,57 @@ body.has-satc .toast{bottom:92px}
 [hidden]{display:none!important}
 /* Поки app.js малює сторінку, футер лишається нижче першого екрана (без зсуву макета, CLS). */
 #view{min-height:100vh;min-height:100svh}
+
+/* ── Візуал 20.12.2026 (власник: орієнтир — спокійний стиль stanley1913.com, без копіювання) ──
+   Білий фон, плоско (без тіней), товари на світло-сірому без рамок, тонші заголовки,
+   одна головна кнопка — чорна з малим скругленням, друга — біла з чорною рамкою. */
+:root{--bg:#fff;--sand:#F4F4F2;--sand-2:#E9E9E6;--line:#E6E6E3;--line-2:#CFCFCB;--r:6px;--shadow:none;--tile:#F4F4F2}
+h1{font-weight:650;letter-spacing:-.025em}
+h2{font-weight:600;letter-spacing:-.02em}
+h3{font-weight:600}
+.announce{background:var(--ink)}
+.hdr{background:rgba(255,255,255,.97)}
+.nav a{font-weight:500}
+.nav a:hover,.nav a[aria-current="page"]{background:transparent;text-decoration:underline;text-underline-offset:6px}
+.iconbtn:hover{background:var(--sand)}
+.btn{border-radius:4px;font-weight:600;letter-spacing:.005em;transition:background .15s,color .15s,border-color .15s}
+.btn--sm{border-radius:4px}
+.btn--accent{background:var(--ink);color:#fff}
+.btn--accent:hover{background:#000}
+.btn--ghost{background:#fff;border:2px solid var(--ink);color:var(--ink)}
+.btn--ghost:hover{background:var(--ink);color:#fff}
+.hero__eyebrow{background:transparent;color:var(--muted);padding:0;border-radius:0;text-transform:uppercase;letter-spacing:.08em;font-size:.75rem;font-weight:600}
+.hero__more{text-decoration:underline;text-underline-offset:4px;color:var(--ink)}
+.hero__media img{border-radius:var(--r)}
+.trust{gap:10px 16px}
+.trust li{background:transparent;border:0;border-radius:0;padding:0;font-weight:500;color:var(--muted)}
+.trust svg{color:var(--ink)}
+.card{background:transparent;border:0;border-radius:0;overflow:visible}
+.card__media{background:var(--tile);border-radius:var(--r);overflow:hidden}
+.card__media img{transition:transform .35s ease}
+@media (hover:hover){.card:hover .card__media img{transform:scale(1.03)}}
+.card__body{padding:12px 0 4px}
+.card__title{font-weight:600}
+.card__tag{border-radius:2px;border:0;background:#fff}
+.price{font-weight:600}
+.rail a{background:transparent;border:0;border-radius:0}
+.rail img{background:var(--tile);border-radius:var(--r)}
+.rail span{padding:8px 0;font-weight:600}
+.gal__track,.thumbs button,.line img,.minis img{background:var(--tile)}
+.steps li,.costs li,.faq details,.box,.assure,.ship-prog{border-radius:var(--r)}
+.steps li::before{background:var(--ink);font-weight:600}
+.chip{border-radius:999px;font-weight:500}
+.input,.opt,.qty,.select{border-radius:4px}
+.tel__pre{border-radius:4px 0 0 4px}
+.tel .input{border-radius:0 4px 4px 0}
+.fav{border-radius:4px}
+.contact{border-radius:var(--r)}
+.contact__btns .btn{border:0}
+.ig img,.rp img{border-radius:var(--r)}
+.toast{border-radius:4px}
+.satc{box-shadow:none}
+.sec__head a,.hero__more{color:var(--ink);text-underline-offset:4px}
+@media (min-width:900px){.trust{grid-template-columns:1fr 1fr}}
 </style>
 <script>
 /* Не головна (#product, #checkout…) — ховаємо статичний банер ще до першого малювання. */
