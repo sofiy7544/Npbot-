@@ -9,6 +9,7 @@
  * Run: npx tsx src/application/use-cases/marketing/content-autopilot.test.ts
  */
 import { mkdtempSync, rmSync } from "node:fs";
+import sharp from "sharp";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentPost, Product } from "@prisma/client";
@@ -308,6 +309,58 @@ async function main() {
       const p = await svc.publishNow(20n, "crm:owner");
       check("після таймауту пост уже вийшов в Instagram → не публікуємо вдруге", p.status === "PUBLISHED" && pub.found === 1 && pub.published.length === 0, { pub, status: p.status });
       check("Facebook (уже був) не чіпаємо, Instagram — знайдений", (p.externalIds as Row).FACEBOOK?.id === "fb-1" && (p.externalIds as Row).INSTAGRAM?.recovered === true, p.externalIds);
+    }
+    // ── E (20.12.2026): автопілот — лише живі фото; намальовану картку не робимо й не публікуємо ──
+    {
+      const alerts: string[] = [];
+      let llmCalls = 0;
+      const posts: Row[] = [post({ id: 30n, productSku: "NO-LIVE", createdBy: "ai", imageFile: "c-story-eeeeeeeeeeee.jpg", slotKey: "STORY:2026-12-21T10:00" })];
+      await media.saveAs("c-story-eeeeeeeeeeee.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      const db = fakeDb([product({ sku: "NO-LIVE", imageUrl: "ok.jpg" }), product({ sku: "LIVE", imageUrl: "ok.jpg", color: "Rose" })], posts);
+      const withPhoto = new Set<string>();
+      const livePhoto = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c99" } }).jpeg().toBuffer();
+      let publishedCount = 0;
+      const generator = {
+        generate: async () => (llmCalls++, { text: { headline: "Тримає холод", subline: "", caption: "Stanley Quencher — 1199 ₴. Пишіть в Direct" }, by: "ai" as const }),
+        threadsCaption: async () => {
+          throw new Error("не потрібно");
+        },
+      };
+      const svc = new ContentService({
+        prisma: db as never,
+        settings: settingsOf({ "autopilot.enabled": true }) as never,
+        generator: generator as never,
+        publisher: { isMock: true, publish: async (v: { channels: string[] }) => (publishedCount++, { results: Object.fromEntries(v.channels.map((c) => [c, { id: `m-${c}`, permalink: null, mock: true }])), errors: {} }) } as never,
+        media,
+        loadPhoto: async () => Buffer.from([1, 2, 3]),
+        publicUrl: () => "https://hub.example.com",
+        notifier: null,
+        alert: async (h) => void alerts.push(h),
+        livePhotoOnly: true,
+        library: {
+          pickForAutopilot: async (p) => (p && withPhoto.has(p.sku ?? "") ? { id: 7n, data: livePhoto } : null),
+          bytes: async () => null,
+          markUsed: async () => undefined,
+          skusWithPhoto: async (ps) => new Set(ps.map((p) => p.sku).filter((k) => withPhoto.has(k))),
+        },
+        now: () => now,
+      });
+      let err = "";
+      await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM", "FACEBOOK"] }).catch((e) => (err = String(e)));
+      check("немає жодного живого фото → поста немає, ІІ не викликали", /живого фото/.test(err) && llmCalls === 0 && posts.length === 1, { err, llmCalls });
+      check("… адмінам одне нагадування про медіатеку", alerts.length === 1 && /Медіатека/.test(alerts[0]!), alerts);
+      await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch(() => undefined);
+      check("… повторно в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);
+      await svc.publishOne(30n);
+      check("вже заплановану картку автопілота (без живого фото) не публікуємо", posts[0]!.status === "FAILED" && publishedCount === 0 && /живого фото/.test(posts[0]!.error), posts[0]!.error);
+      check("… порада — додати фото в медіатеку", /Медіатека/.test(alerts.at(-1) ?? ""), alerts.at(-1));
+      withPhoto.add("LIVE");
+      const created = await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] });
+      check("є живе фото одного товару → автопілот бере саме його і фото з медіатеки", created.productSku === "LIVE" && created.mediaId === 7n, [created.productSku, created.mediaId]);
+      const manual = await svc.create({ kind: "STORY", sku: "NO-LIVE", by: "manager:test", channels: ["INSTAGRAM"], text: "Свій текст" }).catch((e) => String(e));
+      const mgr = await svc.create({ kind: "STORY", sku: "NO-LIVE", by: "manager:test", channels: ["INSTAGRAM"] }).catch((e) => String(e));
+      check("менеджер у CRM генерує пост сам (бачить і підтверджує) — як раніше", typeof mgr === "object" && (mgr as Row).createdBy === "manager:test", mgr);
+      check("ручний пост менеджера з власним текстом — як раніше (картка дозволена)", typeof manual === "object" && (manual as Row).productSku === "NO-LIVE", manual);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

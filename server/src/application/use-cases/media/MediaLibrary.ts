@@ -254,6 +254,12 @@ export class MediaLibrary {
     return data ? { id: best.id, data } : null;
   }
 
+  /** Артикули товарів, для яких є хоч одне фото «для автопілота», що точно про цей товар. */
+  async skusWithPhoto(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Set<string>> {
+    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { tags: true }, take: 1000 });
+    return new Set(products.filter((p) => rows.some((r) => photoMatchesProduct(r.tags, p))).map((p) => p.sku));
+  }
+
   async markUsed(id: bigint): Promise<void> {
     await this.d.prisma.mediaItem.update({ where: { id }, data: { usedCount: { increment: 1 }, lastUsedAt: this.now() } }).catch(() => undefined);
   }

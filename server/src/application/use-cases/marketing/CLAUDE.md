@@ -23,3 +23,5 @@ and sale check (`card` in `contentProblems`). The product photo is loaded BEFORE
 skipped by `pickProduct` for 24 h (in memory) with one admin DM per SKU/day. «Опублікувати»/✅ after an attempt keeps
 attempts = 1 and the slot time → `findRecent` runs first (no double post). Pure test:
 `npx tsx src/application/use-cases/marketing/content-autopilot.test.ts`.
+
+**Live photos only** (20.12.2026, owner: autopilot posts looked like «site screenshots»): `livePhotoOnly` (on in `main.container.ts`). Autopilot (`by "autopilot"`, slot posts in `regenerate`) picks only products that have an autopilot photo in the media library matching the product (`MediaLibrary.skusWithPhoto` / `photoMatchesProduct`); no photo → no post + one admin reminder a day (no LLM call). `publishOne` blocks generated (ai/template) IG/FB posts without `mediaId` (old drawn cards). Manager posts in CRM are unchanged. Photos need model/colour tags, e.g. «quencher 40oz cream».
