@@ -10,7 +10,7 @@
  *   POST  /marketing/content/stop-all                      «⛔ Зупинити всі публікації»: автопілот вимкнено, усі
  *         заплановані пости (Instagram, Facebook, Threads) — назад у чернетки (лише власник)
  *   POST  /marketing/content {kind, sku?, channels?, text?, mediaId?}  «Згенерувати зараз» → чернетка;
- *         text — власний підпис (ІІ не викликається), mediaId — фото з медіатеки; kind POST +
+ *         text — власний підпис (ШІ не викликається), mediaId — фото з медіатеки; kind POST +
  *         channels ["THREADS"] без sku і mediaId — пост у Threads лише з текстом (етап 10)
  *   PATCH /marketing/content/:id {caption?, scheduledAt?, channels?}
  *   POST  /marketing/content/:id/approve|reject|regenerate|publish
@@ -33,7 +33,7 @@ export type MarketingDeps = {
   settings: SettingsService;
   /** Публікація справжня (є токен сторінки) чи mock. */
   publishLive: () => boolean;
-  /** Чи є ключ Claude (тексти від ІІ) чи шаблони. */
+  /** Чи є ключ Claude (тексти від ШІ) чи шаблони. */
   aiLive: () => boolean;
   /** Етап 7: Threads підключено (пости йдуть насправді, а не mock). */
   threadsLive?: () => boolean;

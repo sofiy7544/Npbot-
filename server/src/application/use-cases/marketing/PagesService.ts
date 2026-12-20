@@ -164,7 +164,7 @@ export class PagesService {
         followers: null,
         posts: null,
         link: "https://adsmanager.facebook.com/",
-        checks: [{ label: "Акаунт не підключено — показуються демо-дані", ok: false, hint: "Задайте META_AD_ACCOUNT_ID (номер з Ads Manager) і токен з ads_read" }],
+        checks: [{ label: "Акаунт не підключено — показуються демо-дані", ok: false, hint: "Підключіть рекламний акаунт у Налаштуваннях → Інтеграції" }],
       };
     }
     try {
@@ -195,7 +195,7 @@ function broken(kind: ConnectedPage["kind"], name: string, error: string): Conne
 }
 
 function demoPages(): ConnectedPage[] {
-  const hint = "Демо: задайте META_PAGE_ACCESS_TOKEN і META_PAGE_ID на сервері";
+  const hint = "Демо: підключіть сторінку в Налаштуваннях → Інтеграції";
   return [
     {
       kind: "FACEBOOK",

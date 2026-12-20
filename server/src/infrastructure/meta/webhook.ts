@@ -39,7 +39,7 @@ export type MetaReferral = { source?: string; type?: string; adId?: string; ref?
 /**
  * 18.12.2026: ехо — повідомлення, надіслане ВІД нашої сторінки / IG-акаунта клієнту. Це або наша ж відповідь
  * з CRM (її вже збережено — відсіюємо за mid / app_id), або відповідь менеджера прямо в Instagram /
- * Meta Business Suite — її треба записати в CRM і вимкнути ІІ в діалозі.
+ * Meta Business Suite — її треба записати в CRM і вимкнути ШІ в діалозі.
  */
 export type EchoMessage = {
   channel: Channel;

@@ -38,7 +38,7 @@ export const META_SCOPES = [
 export const META_COMMENT_SCOPES = ["instagram_manage_comments", "pages_manage_engagement", "pages_read_user_content"] as const;
 
 /**
- * Події сторінки: повідомлення, кнопки, ехо (відповіді менеджера в Instagram / Business Suite — щоб ІІ не писав
+ * Події сторінки: повідомлення, кнопки, ехо (відповіді менеджера в Instagram / Business Suite — щоб ШІ не писав
  * поверх людини), прихід з реклами «Написати». feed (коментарі Facebook) — окремо, лише з дозволами коментарів.
  */
 export const WEBHOOK_FIELDS = ["messages", "messaging_postbacks", "message_echoes", "messaging_referrals"];

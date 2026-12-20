@@ -1,7 +1,7 @@
 /**
  * Етап 8: «Авто-відповіді під нашими постами» Threads.
  *
- * 1. ThreadsService.pollReplies() робить чернетку (ReplyDraft). Якщо коментар безпечний, ІІ впевнений і
+ * 1. ThreadsService.pollReplies() робить чернетку (ReplyDraft). Якщо коментар безпечний, ШІ впевнений і
  *    «threadsReplies.auto» увімкнено — чернетка auto=true; інакше handoff («потрібен менеджер»).
  * 2. processDue() (кожну хвилину й одразу після опитування) бере найстарішу auto-чернетку й надсилає
  *    її через ConversationService.sendToCustomer(…, AUTO_AUTHOR) — там спрацьовує check() нижче.

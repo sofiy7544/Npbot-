@@ -1,7 +1,7 @@
 /**
  * Етап 10: «Повідомити, коли з'явиться».
  *
- *  - запис: бот (ІІ-продавець пропонує, коли товару немає), сайт (сторінка товару: телефон або посилання
+ *  - запис: бот (ШІ-продавець пропонує, коли товару немає), сайт (сторінка товару: телефон або посилання
  *    t.me/StanSmayBot?start=wl_<артикул>), CRM;
  *  - коли товар знову доступний (склад 0 → >0 або «в наявності» знову увімкнено) — бот ОДИН раз пише
  *    кожному, хто записався через Telegram (особистий чат). Позначка notifiedAt ставиться умовним
@@ -102,7 +102,7 @@ export class WaitlistService {
     return { entry, available: false, duplicate: false };
   }
 
-  /** Для ІІ-продавця: запис із діалогу (Telegram — бот напише сам; Instagram / Facebook — менеджер). */
+  /** Для ШІ-продавця: запис із діалогу (Telegram — бот напише сам; Instagram / Facebook — менеджер). */
   async subscribeConversation(v: { sku: string; conversation: Conversation }): Promise<{ notifyByBot: boolean }> {
     const c = v.conversation;
     const isTg = c.channel === "TELEGRAM" && /^\d+$/.test(c.externalThreadId);

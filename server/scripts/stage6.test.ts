@@ -6,7 +6,7 @@
  *    повтор після 429 / 5xx, тайм-аут, без повтору на 400 / insufficient_quota; ключ не потрапляє в помилки;
  *  - автопілот контенту — той самий провайдер (response_format json_schema);
  *  - перемикання провайдера (AI_PROVIDER, CRM), гаряче, статус «ai=openai gpt-5.5»;
- *  - CRM: картка ІІ, список моделей gpt-*, «Перевірити», ключ ніколи не йде в браузер.
+ *  - CRM: картка ШІ, список моделей gpt-*, «Перевірити», ключ ніколи не йде в браузер.
  *
  * Реальний OpenAI API НЕ викликається: усі запити йдуть у заглушку fetch.
  * УВАГА: очищає IntegrationSecret, StaffUser, Setting у тестовій базі.
@@ -172,7 +172,7 @@ async function main() {
   const r4 = await run(mkAgent(new OpenAIClient({ apiKey: OAI_KEY, fetch: s4.f, sleep: noSleep }), 3), "Покажіть усе");
   const conv4 = r4.status === "ai" ? await prisma.conversation.findUniqueOrThrow({ where: { id: r4.conversationId } }) : null;
   assert(s4.reqs.length === 3, "рівно AI_MAX_ITERATIONS (3) запити, далі — стоп", s4.reqs.length);
-  assert(conv4?.aiEnabled === false && alerts.some((a) => /3 кроків/.test(a)), "діалог передано менеджеру зі сповіщенням", alerts);
+  assert(conv4?.aiEnabled === false && alerts.some((a) => /за 3 кроки\./.test(a)), "діалог передано менеджеру зі сповіщенням", alerts);
   assert((await prisma.message.count({ where: { conversationId: conv4!.id, direction: "OUT" } })) === 0, "клієнту нічого не надіслано");
 
   // Відмова моделі → менеджер
@@ -254,9 +254,9 @@ async function main() {
   console.log("\n— Перемикання провайдера");
   const base = { AI_PROVIDER: "", ANTHROPIC_API_KEY: "", AI_MODEL: "claude-opus-5-5", OPENAI_API_KEY: "", OPENAI_MODEL: "gpt-5.5" };
   assert(aiState({ ...base, AI_PROVIDER: "openai", OPENAI_API_KEY: OAI_KEY }).label === "ai=openai gpt-5.5", "AI_PROVIDER=openai → «ai=openai gpt-5.5»");
-  assert(aiState({ ...base, AI_PROVIDER: "openai" }).provider === null && /disabled/.test(aiState({ ...base, AI_PROVIDER: "openai" }).label), "openai без ключа — ІІ вимкнено (не підміняється Claude)");
+  assert(aiState({ ...base, AI_PROVIDER: "openai" }).provider === null && /disabled/.test(aiState({ ...base, AI_PROVIDER: "openai" }).label), "openai без ключа — ШІ вимкнено (не підміняється Claude)");
   assert(aiState({ ...base, OPENAI_API_KEY: OAI_KEY }).provider === "openai" && aiState({ ...base, ANTHROPIC_API_KEY: "sk-ant-x", OPENAI_API_KEY: OAI_KEY }).provider === "anthropic", "без AI_PROVIDER — той, чий ключ є (спершу Claude, як раніше)");
-  assert(c.ai().provider === null && c.handleIncoming && c.config.AI_PROVIDER === "", "старт без ключів: ІІ вимкнено");
+  assert(c.ai().provider === null && c.handleIncoming && c.config.AI_PROVIDER === "", "старт без ключів: ШІ вимкнено");
   await c.runtime.set({ AI_PROVIDER: "openai", OPENAI_API_KEY: OAI_KEY }, "test");
   assert(c.ai().label === "ai=openai gpt-5.5", "з CRM: GPT увімкнено без перезапуску", c.ai().label);
   await c.runtime.set({ OPENAI_MODEL: "gpt-5.4-mini" }, "test");
@@ -271,8 +271,8 @@ async function main() {
   });
   assert(c.ai().provider === null, "скидання → змінні сервера (тут ключів немає)");
 
-  // ── 7. CRM: картка ІІ, моделі, «Перевірити», секрет не в браузері ──
-  console.log("\n— CRM: картка ІІ");
+  // ── 7. CRM: картка ШІ, моделі, «Перевірити», секрет не в браузері ──
+  console.log("\n— CRM: картка ШІ");
   const MODELS = ["gpt-5.5", "gpt-5.4-mini", "gpt-4.1", "dall-e-3", "text-embedding-3-large", "whisper-1", "o4-mini"];
   const apiCalls: Req[] = [];
   const oaFetch = (async (url: string | URL, init?: RequestInit) => {
@@ -330,16 +330,16 @@ async function main() {
   const settings = await call("GET", "/api/crm/settings", OWNER);
   assert(settings.json.integrations?.ai?.label === "ai=openai gpt-5.5" && settings.json.integrations.ai.provider === "openai", "Налаштування: «ai=openai gpt-5.5»", settings.json.integrations?.ai);
   const live = await c.liveStatus();
-  assert(live.ai.state === "ok" && JSON.stringify(live.ai).includes("ai=openai gpt-5.5"), "«Схема»: вузол ІІ — ai=openai gpt-5.5", live.ai);
+  assert(live.ai.state === "ok" && JSON.stringify(live.ai).includes("ai=openai gpt-5.5"), "«Схема»: вузол ШІ — ai=openai gpt-5.5", live.ai);
 
   await call("POST", "/api/crm/staff", OWNER, { login: "s6-manager", name: "Менеджер", role: "MANAGER", password: "s6-manager-pass-1" });
   const M = (await call("POST", "/api/crm/login", null, { login: "s6-manager", password: "s6-manager-pass-1" })).json.token as string;
-  assert((await call("POST", "/api/crm/integrations/ai", M, { provider: "anthropic" })).status === 403 && (await call("POST", "/api/crm/integrations/ai/models", M, {})).status === 403, "менеджер не змінює ІІ і не бачить моделей");
+  assert((await call("POST", "/api/crm/integrations/ai", M, { provider: "anthropic" })).status === 403 && (await call("POST", "/api/crm/integrations/ai/models", M, {})).status === 403, "менеджер не змінює ШІ і не бачить моделей");
 
   const sw = await call("POST", "/api/crm/integrations/ai", OWNER, { provider: "openai", openaiModel: "gpt-5.4-mini" });
   assert(sw.status === 200 && c.ai().label === "ai=openai gpt-5.4-mini", "зміна моделі без повторного ключа");
   const off = await call("DELETE", "/api/crm/integrations/ai", OWNER);
-  assert(off.status === 200 && c.ai().provider === null, "«Відключити» — ІІ вимкнено", off.json);
+  assert(off.status === 200 && c.ai().provider === null, "«Відключити» — ШІ вимкнено", off.json);
 
   const leaked = raw.filter((b) => b.includes(OAI_KEY) || b.includes(OAI_BAD) || b.includes("Z".repeat(40)) || b.includes("Y".repeat(40)));
   assert(leaked.length === 0, "жодна відповідь CRM не містить ключа OpenAI", leaked.map((b) => b.slice(0, 120)));

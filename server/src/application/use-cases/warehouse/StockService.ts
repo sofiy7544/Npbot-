@@ -35,7 +35,7 @@ export class StockService {
       prisma: PrismaClient;
       /** Адміни в особистих (TelegramAdminNotifier). null — сповіщення вимкнені. */
       alerts?: () => StockAlerts | null;
-      /** Після зміни залишків — перезавантажити каталог ІІ / сайту. */
+      /** Після зміни залишків — перезавантажити каталог ШІ / сайту. */
       onChanged?: () => Promise<void>;
       /** Службовий id («crm:olena») → ім'я для журналу. */
       describe?: (actor: string) => Promise<string | null>;

@@ -1,7 +1,7 @@
 /**
  * Етап 5: картки інтеграцій у CRM → «Налаштування» — стан, підключення, перевірка, відключення.
  *
- * Картки: Telegram-бот, Instagram, Facebook-сторінка, реклама Meta, Нова Пошта, Claude (ІІ), сайт,
+ * Картки: Telegram-бот, Instagram, Facebook-сторінка, реклама Meta, Нова Пошта, Claude (ШІ), сайт,
  * Telegram-групи. Кожна має стан (ok / warn / off / bad), «що підключено» (без секретів — лише хвости
  * ••••a1b2), джерело (CRM чи змінні сервера) і підказку.
  * Усі зміни — через RuntimeConfig (шифрування, журнал, подія "change" → гаряче перепідключення).
@@ -17,6 +17,7 @@ import { THREADS_REVIEW_SCOPES, THREADS_SCOPES, THREADS_SEARCH_SCOPE } from "../
 import type { SiteService } from "../site/SiteService.js";
 import { OpenAIClient, OpenAIError } from "../../../infrastructure/ai/OpenAIClient.js";
 import { aiState } from "../../../infrastructure/ai/provider.js";
+import { pluralUk } from "../../../shared/plural.js";
 
 export type CardId = "telegram" | "instagram" | "facebook" | "threads" | "ads" | "np" | "ai" | "site" | "groups";
 export const CARD_IDS: CardId[] = ["telegram", "instagram", "facebook", "threads", "ads", "np", "ai", "site", "groups"];
@@ -185,7 +186,7 @@ export class IntegrationService {
       fields: this.fields("np"),
     });
 
-    // ІІ (етап 6: GPT або Claude)
+    // ШІ (етап 6: GPT або Claude)
     const ai = this.ai();
     cards.push({
       id: "ai",
@@ -231,7 +232,7 @@ export class IntegrationService {
     cards.push({
       id: "groups",
       state: on ? "ok" : "warn",
-      summary: on ? `${on} груп отримують сповіщення` : "жодна група не отримує сповіщень",
+      summary: on ? `${on} ${pluralUk(on, "група отримує", "групи отримують", "груп отримують")} сповіщення` : "жодна група не отримує сповіщень",
       hint: on ? null : "Додайте бота в групу й увімкніть її нижче, у «Telegram-групи»",
       fields: [],
       extra: { total: chats.length, enabled: on },
@@ -424,7 +425,7 @@ export class IntegrationService {
     }
   }
 
-  // ── ІІ ───────────────────────────────────────────────────
+  // ── ШІ ───────────────────────────────────────────────────
   private ai() {
     const rt = this.d.runtime;
     return aiState({
@@ -532,7 +533,7 @@ export class IntegrationService {
   async testAi(): Promise<TestResult> {
     const ai = this.ai();
     if (ai.chosen === "openai") {
-      if (!ai.key) return { ok: false, message: "Ключ OpenAI не задано — ІІ не відповідає, повідомлення йдуть менеджерам" };
+      if (!ai.key) return { ok: false, message: "Ключ OpenAI не задано — ШІ не відповідає, повідомлення йдуть менеджерам" };
       try {
         const started = Date.now();
         await this.probeOpenAI(ai.key, ai.model);
@@ -542,7 +543,7 @@ export class IntegrationService {
       }
     }
     const key = this.d.runtime.get("ANTHROPIC_API_KEY");
-    if (!key) return { ok: false, message: "Ключ не задано — ІІ не відповідає, повідомлення йдуть менеджерам" };
+    if (!key) return { ok: false, message: "Ключ не задано — ШІ не відповідає, повідомлення йдуть менеджерам" };
     try {
       const name = await this.probeAi(key, this.d.runtime.get("AI_MODEL"));
       return { ok: true, message: `Ключ працює, модель ${name}` };

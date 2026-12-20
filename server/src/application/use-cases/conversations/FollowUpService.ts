@@ -4,7 +4,7 @@
  * Правила (domain/sales-playbook.ts → followUpDue): лише Telegram; ≈24 год після нашого останнього
  * повідомлення (не пізніше 7 днів); лише 10:00–21:00 за Києвом; ніколи двічі (followUpAt ставиться
  * умовним updateMany ДО відправки); не пишемо, якщо клієнт написав «стоп», діалог переданий менеджеру
- * або ІІ вимкнено, або замовлення вже є. Instagram / Facebook — ні (Meta забороняє писати першими після 24 год).
+ * або ШІ вимкнено, або замовлення вже є. Instagram / Facebook — ні (Meta забороняє писати першими після 24 год).
  */
 import type { Conversation, Message, PrismaClient } from "@prisma/client";
 import { FOLLOW_UP_AFTER_MS, FOLLOW_UP_MAX_AGE_MS, STARTED_STAGES, followUpDue, followUpText, inSendWindow } from "../../../domain/sales-playbook.js";

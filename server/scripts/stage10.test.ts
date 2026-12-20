@@ -1,10 +1,10 @@
 // Знеособлено: телефони клієнтів замінено вигаданими — той самий код оператора, абонентський номер
 // 000-00-01, 000-00-02 … (таких номерів немає); імена й прізвища — вигадані тієї ж довжини з тим самим закінченням.
 /**
- * Етап 10 — ІІ-продавець голосом магазину, умови як в Instagram, клієнти, лист очікування, нагадування, медіатека.
+ * Етап 10 — ШІ-продавець голосом магазину, умови як в Instagram, клієнти, лист очікування, нагадування, медіатека.
  *
  *  - golden-діалоги: голос магазину (форма, «До сплати N гривень» + умови), ціни лише з каталогу,
- *    реквізити лише з налаштувань CRM (сервер, а не ІІ), чек → «чек отримано — перевірити» (без автопідтвердження),
+ *    реквізити лише з налаштувань CRM (сервер, а не ШІ), чек → «чек отримано — перевірити» (без автопідтвердження),
  *    явні випадки «до менеджера» (опт, гравіювання, повернення…), без вигаданої наявності й годин;
  *  - умови: накладений платіж з передоплатою 200 грн або повна оплата на ФОП; доставка за тарифами НП (не в сумі);
  *    сайт (docs/) — ті самі умови, без «безкоштовно від 5000» і «оплати після огляду»; тіла сайту приймаються;
@@ -150,11 +150,11 @@ async function main() {
     TERMS_BLOCK,
   );
   const rules = shopRulesText();
-  assert(!/5000|5 000|без передоплати|після огляду/i.test(rules + TERMS_BLOCK) && /не був у використанні/.test(rules), "правила для ІІ: без «безкоштовно від 5000» і «оплати після огляду»; обмін — якщо не у використанні", rules);
+  assert(!/5000|5 000|без передоплати|після огляду/i.test(rules + TERMS_BLOCK) && /не був у використанні/.test(rules), "правила для ШІ: без «безкоштовно від 5000» і «оплати після огляду»; обмін — якщо не у використанні", rules);
 
   // ═══ 2. Голос магазину, «до менеджера», запобіжники ═════════════════
   assert(greeting(new Date("2026-12-13T07:00:00Z")) === "Добрий ранок" && greeting(DAY) === "Доброго дня" && greeting(new Date("2026-12-13T17:00:00Z")) === "Добрий вечір", "привітання за часом доби (Київ)");
-  assert(/ПІБ/.test(ORDER_FORM) && /Відділення нової пошти/.test(ORDER_FORM) && /Номер телефону/.test(ORDER_FORM), "форма замовлення — дослівно");
+  assert(/ПІБ/.test(ORDER_FORM) && /Відділення Нової пошти/.test(ORDER_FORM) && /Номер телефону/.test(ORDER_FORM), "форма замовлення — дослівно");
   assert(totalMessage(4400).startsWith("До сплати 4400 гривень") && totalMessage(4400).includes(TERMS_BLOCK), "«До сплати N гривень» + блок умов");
   const ho: Array<[string, string | null]> = [
     ["Хочу замовити 15 штук для офісу", "b2b"],
@@ -169,12 +169,12 @@ async function main() {
     ["Скільки коштує рожевий 40oz?", null],
     ["Добрий день! Чи є в наявності чорний?", null],
   ];
-  for (const [t, want] of ho) assert((detectHandoff(t)?.reason ?? null) === want, `до менеджера: «${t}» → ${want ?? "веде ІІ"}`, detectHandoff(t));
+  for (const [t, want] of ho) assert((detectHandoff(t)?.reason ?? null) === want, `до менеджера: «${t}» → ${want ?? "веде ШІ"}`, detectHandoff(t));
   assert(isOptOut("стоп") && isOptOut("Stop") && !isOptOut("стоп, а скільки коштує?"), "«стоп» — відписка");
   assert(isReceiptAttachment({ attachments: ["image"] }) && isReceiptAttachment({ attachments: ["file"] }) && !isReceiptAttachment({}) && !isReceiptAttachment(null), "чек — фото чи файл");
   const FAKE_REQ = "ФОП Тестовий Т. Т. (тест)\nIBAN: UA00 0000 0000 0000 0000 0000 0000 0\nПризначення: оплата за товар";
-  assert(paymentDetailsLeak("Оплатіть на UA11 2233 4455 6677 8899 0011 2233 4", FAKE_REQ) !== null && paymentDetailsLeak("Оплата на картку 4111 1111 1111 1111", "") !== null, "ІІ не може «вигадати» IBAN чи картку");
-  assert(paymentDetailsLeak(FAKE_REQ, FAKE_REQ) !== null, "19.12: навіть збережені реквізити ІІ не надсилає — це порушення");
+  assert(paymentDetailsLeak("Оплатіть на UA11 2233 4455 6677 8899 0011 2233 4", FAKE_REQ) !== null && paymentDetailsLeak("Оплата на картку 4111 1111 1111 1111", "") !== null, "ШІ не може «вигадати» IBAN чи картку");
+  assert(paymentDetailsLeak(FAKE_REQ, FAKE_REQ) !== null, "19.12: навіть збережені реквізити ШІ не надсилає — це порушення");
   assert(paymentDetailsLeak("Ціна 2200 гривень", "") === null && paymentDetailsLeak("Телефон +380670000000, ТТН 20450000000000", FAKE_REQ) === null, "звичайні числа, телефон і ТТН — не порушення");
   const cat: CatalogItem[] = [
     { sku: "S10-Q40-ROSE", name: "Stanley Quencher H2.0 FlowState 40oz", model: "Quencher", volume: "1.18 л", color: "Rose Quartz", category: "cups", price: 2200, inStock: true, status: "", desc: "Тримає тепло до 8 год і холод до 30 год. Кришка FlowState." },
@@ -188,7 +188,7 @@ async function main() {
   assert(thermoText({ name: "Трубочки Stanley", category: "acc" }) === null, "аксесуари — без годин");
   assert(!/30 год|8 год/.test(safeDesc(cat[0]!)) && /Кришка FlowState/.test(safeDesc(cat[0]!)) && /холод до 11 годин/.test(safeDesc(cat[0]!)), "опис: чужі цифри прибрано, свої — з одного місця", safeDesc(cat[0]!));
   assert(stripThermoClaims("Тримає холод до 30 год. Сталь 18/8.") === "Сталь 18/8.", "stripThermoClaims прибирає лише твердження про години");
-  assert(thermoClaimIssue("Тримає холод до 30 годин 🧊", null) !== null && thermoClaimIssue(`Тримає ${TEMP_SHOP}`, null) === null && thermoClaimIssue("Холод до 11 годин, тепло до 7 годин", null) === null, "ІІ не називає інших годин");
+  assert(thermoClaimIssue("Тримає холод до 30 годин 🧊", null) !== null && thermoClaimIssue(`Тримає ${TEMP_SHOP}`, null) === null && thermoClaimIssue("Холод до 11 годин, тепло до 7 годин", null) === null, "ШІ не називає інших годин");
   assert(shownOldPrice({ price: 2200, oldPrice: 2600, oldPriceVerified: false }) === null && shownOldPrice({ price: 2200, oldPrice: 2600 }) === null, "стара ціна без підтвердження власника — не показується");
   assert(shownOldPrice({ price: 2200, oldPrice: 2600, oldPriceVerified: true }) === 2600 && shownOldPrice({ price: 2200, oldPrice: 2000, oldPriceVerified: true }) === null, "підтверджена й більша за ціну — показується");
   assert(!/Direct/.test(cardFooter(["THREADS"])) && /stanleybrand\.com\.ua/.test(cardFooter(["THREADS"])) && /@StanSmayBot/.test(cardFooter(["THREADS"])) && /Direct/.test(cardFooter(["INSTAGRAM", "FACEBOOK"])), "підпис картки — під канал (Threads без «Direct»)");
@@ -261,7 +261,7 @@ async function main() {
   await c.telegramChats.ensureDefaults();
   for (const id of OBSERVE_CHATS) assert((await c.telegramChats.modeOf(id)) === "OBSERVE", `робочий чат ${id} — у «Спостереженні» (бот туди не пише)`);
 
-  // ═══ 7. Golden-діалоги ІІ-продавця ═════════════════════════════
+  // ═══ 7. Golden-діалоги ШІ-продавця ═════════════════════════════
   const sender = new MockChannelSender();
   const conversations = new ConversationService(prisma, sender);
   const notified: string[] = [];
@@ -335,12 +335,12 @@ async function main() {
     assert(!!o1 && Number(o1.total) === 4400 && Number(o1.shippingCost) === 0 && Number(o1.codFee) === 0 && o1.prepayRequired === 200 && !o1.isPaid, "замовлення: 4400 (ціна з каталогу), доставка не в сумі, передоплата 200", o1 && { total: o1.total, prepay: o1.prepayRequired });
     assert(c1.handoffReason !== null && sentTo(th).at(-1) !== undefined && admins.some((a) => /посилання monobank не створилось/.test(a)), "посилання на оплату не створилось → менеджеру (бот реквізити не вигадує)", { reason: c1.handoffReason, last: sentTo(th).at(-1) });
     assert(!sentTo(th).some((t) => /UA\d{2}/.test(t)), "без реквізитів у CRM клієнт не отримує жодного IBAN");
-    assert(c1.aiEnabled === true, "«реквізити не налаштовані» — лише позначка менеджеру, ІІ далі відповідає клієнту", { aiEnabled: c1.aiEnabled });
+    assert(c1.aiEnabled === true, "«реквізити не налаштовані» — лише позначка менеджеру, ШІ далі відповідає клієнту", { aiEnabled: c1.aiEnabled });
     {
       const adminsN = admins.length;
       const sNext = scripted([() => msg([text("Так, рожевий є 🤍 Ще щось підказати?")], "end_turn")]);
       const r = await say(handler(sNext.llm), th, "А рожевий 40 oz ще є?");
-      assert(r.status === "ai" && sNext.calls.length === 1 && sentTo(th).at(-1) === "Так, рожевий є 🤍 Ще щось підказати?", "після замовлення без реквізитів клієнт і далі отримує відповідь ІІ", { status: r.status, last: sentTo(th).at(-1) });
+      assert(r.status === "ai" && sNext.calls.length === 1 && sentTo(th).at(-1) === "Так, рожевий є 🤍 Ще щось підказати?", "після замовлення без реквізитів клієнт і далі отримує відповідь ШІ", { status: r.status, last: sentTo(th).at(-1) });
       assert(admins.length === adminsN, "повторного «потрібен менеджер» про реквізити немає");
     }
 
@@ -356,13 +356,13 @@ async function main() {
     const h2 = handler(s2.llm);
     await say(h2, th2, "Сепасенко Олена, Київ, 5, 0507770002, накладений платіж, рожевий 2 шт");
     const sys2 = s2.calls.map(systemText).join("\n");
-    assert(!sys2.includes("UA00") && !sys2.includes("ФОП Тестовий") && JSON.stringify(s2.calls).split("UA00").length <= 2, "реквізитів немає в промпті ІІ (лише сервер надсилає їх клієнту)");
+    assert(!sys2.includes("UA00") && !sys2.includes("ФОП Тестовий") && JSON.stringify(s2.calls).split("UA00").length <= 2, "реквізитів немає в промпті ШІ (лише сервер надсилає їх клієнту)");
     const reqMsg = sentTo(th2).find((t) => t.includes("https://pay.mbnk.biz/s10-200"));
     assert(!!reqMsg && reqMsg.startsWith("Оплатити 200 грн карткою онлайн") && reqMsg.endsWith(PAID_BY_LINK_NOTE) && !sentTo(th2).some((t) => t.includes(FAKE_REQ) || /ФОП/.test(t)), "оплата: сервер надсилає лише посилання monobank на 200 грн (реквізити ФОП — ніколи)", reqMsg);
     const c2 = await conv(th2);
     const { toApiMessages } = await import("../src/application/use-cases/conversations/SalesAgent.js");
     const hist = await prisma.message.findMany({ where: { conversationId: c2.id }, orderBy: { createdAt: "asc" } });
-    assert(!JSON.stringify(toApiMessages(hist)).includes("UA00") && /Посилання на оплату карткою/.test(JSON.stringify(toApiMessages(hist))), "у наступних зверненнях до ІІ повідомлення з оплатою замінено позначкою");
+    assert(!JSON.stringify(toApiMessages(hist)).includes("UA00") && /Посилання на оплату карткою/.test(JSON.stringify(toApiMessages(hist))), "у наступних зверненнях до ШІ повідомлення з оплатою замінено позначкою");
     assert(!!c2.requisitesSentAt && c2.funnelStage === "ordered", "позначка «реквізити надіслано»");
     const adminsBefore = admins.length;
     await say(h2, th2, "", { attachments: ["image"] });
@@ -371,7 +371,7 @@ async function main() {
     assert(!!o2.receiptAt && !o2.isPaid && o2.prepaidAmount === 0 && !!c2b.receiptAt, "чек після реквізитів → «чек отримано — перевірити»; оплату НЕ підтверджено автоматично", { receipt: o2.receiptAt, paid: o2.isPaid });
     assert(paymentState({ ...o2, total: Number(o2.total), shippingCost: Number(o2.shippingCost) }).label === "Чек отримано — перевірити", "стан оплати в CRM — «Чек отримано — перевірити»");
     assert(admins.slice(adminsBefore).some((a) => /Чек отримано — перевірити/.test(a)) && notified.some((n) => /Чек отримано — перевірити/.test(n)), "адмінам в особисті й у діалог — «чек отримано — перевірити»");
-    assert(sentTo(th2).at(-1) === RECEIPT_THANKS && s2.calls.length === 3, "клієнту — подяка за чек (ІІ не викликався)");
+    assert(sentTo(th2).at(-1) === RECEIPT_THANKS && s2.calls.length === 3, "клієнту — подяка за чек (ШІ не викликався)");
   }
 
   // 7.1b 18.12.2026 (SB-1028): наложку не можна позначити «оплачено» при частковій оплаті; ТТН без наложки не створюється.
@@ -605,7 +605,7 @@ async function main() {
     const adminTexts: string[] = [];
     const co = new CustomerOrders({ prisma, orders, conversations, admins: () => ({ send: async (t: string) => { adminTexts.push(t); return 1; } }) });
 
-    // ІІ: клієнт «Отмените все» → my_orders (список із кнопкою), а НЕ менеджер.
+    // ШІ: клієнт «Отмените все» → my_orders (список із кнопкою), а НЕ менеджер.
     const { llm, calls } = scripted([
       () => msg([toolUse("my_orders", {})], "tool_use"),
       () => msg([text("Натисніть «Скасувати» під потрібним замовленням 🤍")], "end_turn"),
@@ -622,7 +622,7 @@ async function main() {
     const btns = (list?.target.buttons ?? []).flat();
     assert(!!list && list.text.includes("№1") && list.text.includes("Stanley ProTour 30oz"), "клієнту — список його замовлень", list?.text);
     assert(btns.length === 1 && btns[0]!.data === `oca:${unpaid.id}`, "кнопка «Скасувати» — лише під неоплаченим (оплачене — без кнопки)", btns);
-    assert(String(toolResults(calls[1]!).at(-1)?.content ?? "").includes("Сам не скасовуй"), "ІІ знає: скасовує клієнт кнопкою, а не він");
+    assert(String(toolResults(calls[1]!).at(-1)?.content ?? "").includes("Сам не скасовуй"), "ШІ знає: скасовує клієнт кнопкою, а не він");
     const cvAfter = await prisma.conversation.findUniqueOrThrow({ where: { id: cv.id } });
     assert(!cvAfter.handoffReason && !!out.at(-1)?.text.includes("Натисніть «Скасувати»"), "менеджера не кличемо заради скасування неоплаченого");
 
@@ -636,7 +636,7 @@ async function main() {
     const o1 = await prisma.order.findUniqueOrThrow({ where: { id: unpaid.id }, include: { events: true } });
     assert(r.ok && r.toldInDialog && o1.status === "CANCELLED", "своє неоплачене — скасовано", r);
     assert(o1.events.some((e) => e.type === "status_changed" && JSON.stringify(e.payload).includes(CUSTOMER_CANCEL_REASON) && e.actor === `customer:telegram:${tgId}`), "в історії замовлення: хто й чому скасував");
-    assert(sender.sent.slice(before).some((s) => s.target.externalThreadId === th && s.text.includes("скасовано")), "клієнту — підтвердження в діалог (бачать ІІ і CRM)");
+    assert(sender.sent.slice(before).some((s) => s.target.externalThreadId === th && s.text.includes("скасовано")), "клієнту — підтвердження в діалог (бачать ШІ і CRM)");
     assert(adminTexts.length === 1 && adminTexts[0]!.includes("TS10-OC-1") && adminTexts[0]!.includes("сам скасував") && !adminTexts[0]!.includes(PH(911)), "адмінам — сповіщення (без телефону клієнта)", adminTexts);
     const again = await co.cancel(tgId, unpaid.id, "Олена");
     assert(!again.ok && /вже скасоване/.test(again.reason) && adminTexts.length === 1, "повторне натискання — «вже скасоване», без другого сповіщення");
@@ -644,14 +644,14 @@ async function main() {
     await prisma.order.deleteMany({ where: { id: stranger.id } });
   }
 
-  // 7.2 Явні випадки «до менеджера» — без ІІ
+  // 7.2 Явні випадки «до менеджера» — без ШІ
   {
     const th = thread();
     const { llm, calls } = scripted([]);
     const before = admins.length;
     await say(handler(llm), th, "Добрий день, хочемо замовити 15 штук для офісу");
     const cv = await conv(th);
-    assert(calls.length === 0 && cv.handoffReason !== null && /оптові/.test(sentTo(th).at(-1) ?? ""), "опт ≥10 → менеджеру, ІІ не викликається", { reason: cv.handoffReason, last: sentTo(th).at(-1) });
+    assert(calls.length === 0 && cv.handoffReason !== null && /оптові/.test(sentTo(th).at(-1) ?? ""), "опт ≥10 → менеджеру, ШІ не викликається", { reason: cv.handoffReason, last: sentTo(th).at(-1) });
     assert(admins.slice(before).some((a) => /Потрібен менеджер/.test(a) && /Чернетка/.test(a)), "адмінам — «потрібен менеджер» з чернеткою відповіді");
     // Діалог веде менеджер, а він мовчить: клієнт отримує одне «передали менеджеру» (не частіше ніж раз на 6 год).
     {
@@ -676,13 +676,13 @@ async function main() {
     requisites = FAKE_REQ;
     const s = scripted([() => msg([text("Оплатіть на UA11 2233 4455 6677 8899 0011 2233 4, дякуємо!")], "end_turn")]);
     await say(handler(s.llm), th, "Куди платити?");
-    assert(!sentTo(th).some((t) => /UA11/.test(t)) && (await conv(th)).handoffReason !== null, "ІІ вигадав IBAN → не надіслано, менеджеру");
+    assert(!sentTo(th).some((t) => /UA11/.test(t)) && (await conv(th)).handoffReason !== null, "ШІ вигадав IBAN → не надіслано, менеджеру");
     const th2 = thread();
     await say(handler(scripted([() => msg([text("Так, чорний є в наявності! Бажаєте замовити?")], "end_turn")]).llm), th2, "Чорний ProTour є?");
-    assert(!/чорний є в наявності/i.test(sentTo(th2).join("\n")) && /Уточню наявність/.test(sentTo(th2).at(-1) ?? ""), "ІІ вигадав наявність → «уточню наявність», менеджеру", sentTo(th2));
+    assert(!/чорний є в наявності/i.test(sentTo(th2).join("\n")) && /Уточню наявність/.test(sentTo(th2).at(-1) ?? ""), "ШІ вигадав наявність → «уточню наявність», менеджеру", sentTo(th2));
     const th3 = thread();
     await say(handler(scripted([() => msg([text("Тримає холод до 30 годин 🧊 Бажаєте замовити?")], "end_turn")]).llm), th3, "Скільки тримає холод?");
-    assert(sentTo(th3).at(-1) === `Термокухлі Stanley тримають ${TEMP_SHOP} 🤍 Яка саме модель Вас цікавить?`, "ІІ назвав інші години → обережна фраза магазину", sentTo(th3));
+    assert(sentTo(th3).at(-1) === `Термокухлі Stanley тримають ${TEMP_SHOP} 🤍 Яка саме модель Вас цікавить?`, "ШІ назвав інші години → обережна фраза магазину", sentTo(th3));
     const th4 = thread();
     const s4 = scripted([() => msg([toolUse("waitlist_subscribe", { sku: "S10-PT30-BLACK" })], "tool_use"), () => msg([text("Записали 🤍 Повідомимо, щойно з'явиться.")], "end_turn")]);
     await say(handler(s4.llm), th4, "Повідомте, коли буде чорний ProTour");
@@ -950,7 +950,7 @@ async function main() {
 
     // Threads лише текстом (API).
     const txt = await call("POST", "/api/crm/marketing/content", OWNER, { kind: "POST", channels: ["THREADS"], text: "Ранкова кава в улюбленому кухлі ☕\nА ви з чим п'єте?" });
-    assert(txt.status === 200 || txt.status === 201, "Threads: пост лише текстом (власний підпис, без ІІ)", txt.json);
+    assert(txt.status === 200 || txt.status === 201, "Threads: пост лише текстом (власний підпис, без ШІ)", txt.json);
     const tp = await prisma.contentPost.findUniqueOrThrow({ where: { id: BigInt(txt.json.post.id) } });
     assert(tp.imageFile === null && tp.mediaId === null && tp.productSku === null && tp.threadsCaption?.startsWith("Ранкова кава") === true && tp.channels.join() === "THREADS", "текстовий пост: без фото й товару", tp);
     const igNoPhoto = await call("POST", "/api/crm/marketing/content", OWNER, { kind: "POST", channels: ["INSTAGRAM"], text: "Лише текст" });

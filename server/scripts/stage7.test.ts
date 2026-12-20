@@ -9,7 +9,7 @@
  *  - Threads-спостерігач: ліміти й паузи, правила пропуску, режим «З підтвердженням» нічого не публікує,
  *    пам'ять (виділення прийомів + злиття), відсікання повторів.
  *
- * Реальні Threads / OpenAI / Telegram НЕ викликаються: fetch, ІІ й бот — заглушки.
+ * Реальні Threads / OpenAI / Telegram НЕ викликаються: fetch, ШІ й бот — заглушки.
  * УВАГА: очищає таблиці Threads, діалоги THREADS, IntegrationSecret і Setting у тестовій базі.
  *   npm run test:stage7
  */
@@ -106,7 +106,7 @@ function threadsFetch(fake: ThreadsFake): typeof fetch {
   }) as unknown as typeof fetch;
 }
 
-// ── Заглушка ІІ: відповідь за назвою JSON-схеми ───────────────
+// ── Заглушка ШІ: відповідь за назвою JSON-схеми ───────────────
 type LlmFake = { calls: LlmRequest[]; draft: (req: LlmRequest) => unknown; insights: () => unknown; reply: () => unknown };
 function llmFake(f: LlmFake): LlmClient {
   return {
@@ -331,12 +331,12 @@ async function main() {
   fake.reqs.length = 0;
   const fresh = await threads.pollReplies();
   const conv = await prisma.conversation.findFirst({ where: { channel: "THREADS" }, include: { drafts: true } });
-  assert(fresh === 1 && !!conv && conv.title === "@olena.k" && !conv.aiEnabled, "новий коментар → «Діалоги» (THREADS), наші й приховані пропущено, ІІ вимкнено", { fresh, conv });
-  assert(conv?.drafts.length === 1 && conv.drafts[0]!.status === "PENDING" && conv.drafts[0]!.replyToId === "rep1" && conv.drafts[0]!.createdBy === "ai", "ІІ лише підготував чернетку", conv?.drafts);
+  assert(fresh === 1 && !!conv && conv.title === "@olena.k" && !conv.aiEnabled, "новий коментар → «Діалоги» (THREADS), наші й приховані пропущено, ШІ вимкнено", { fresh, conv });
+  assert(conv?.drafts.length === 1 && conv.drafts[0]!.status === "PENDING" && conv.drafts[0]!.replyToId === "rep1" && conv.drafts[0]!.createdBy === "ai", "ШІ лише підготував чернетку", conv?.drafts);
   assert(!fake.reqs.some((r) => r.method === "POST"), "нічого не надіслано в Threads без людини");
   assert((await threads.pollReplies()) === 0, "повторне опитування — без дублів");
-  const aiSend = await conversations.sendToCustomer(conv!, "ai", "Привіт від ІІ");
-  assert(!aiSend.ok && aiSend.error.code === "channel.approval_required" && !fake.reqs.some((r) => r.method === "POST"), "ІІ напряму в Threads — заборонено (channel.approval_required)", aiSend);
+  const aiSend = await conversations.sendToCustomer(conv!, "ai", "Привіт від ШІ");
+  assert(!aiSend.ok && aiSend.error.code === "channel.approval_required" && !fake.reqs.some((r) => r.method === "POST"), "ШІ напряму в Threads — заборонено (channel.approval_required)", aiSend);
   const sysSend = await conversations.sendToCustomer(conv!, "system:autopilot", "x");
   assert(!sysSend.ok && sysSend.error.code === "channel.approval_required", "система / автопілот — теж заборонено");
   const draftId = conv!.drafts[0]!.id;
@@ -441,13 +441,13 @@ async function main() {
   const st = Object.fromEntries((await prisma.threadsObserved.findMany({ where: { kind: "POST" } })).map((o) => [o.mediaId, `${o.status}:${o.skipReason ?? ""}`]));
   const draftsA = await prisma.threadsComment.findMany({ orderBy: { id: "asc" } });
   assert(made >= 1 && draftsA[0]?.status === "DRAFT" && draftsA[0].targetId === "pA" && draftsA[0].lang === "uk", "режим «З підтвердженням»: чернетка в черзі CRM", { made, draftsA });
-  assert(st.pSick?.startsWith("SKIPPED:чутлива") && st.pOld?.startsWith("SKIPPED:старший"), "чутлива тема й старий пост — пропущено до ІІ", st);
+  assert(st.pSick?.startsWith("SKIPPED:чутлива") && st.pOld?.startsWith("SKIPPED:старший"), "чутлива тема й старий пост — пропущено до ШІ", st);
   assert(approvals.length === draftsA.length && approvals.length >= 1, "чернетки пішли на ✅ / ✏️ / ❌ у Telegram", approvals);
   const dupB = st.pB ?? "";
   assert(dupB.includes("повтор"), "друга чернетка з тим самим текстом — відхилена як повтор", st);
   assert(!fake.reqs.some((r) => r.method === "POST"), "жодного запиту на публікацію під час підготовки");
   const sysPrompt = lf.calls.find((x) => x.json?.name === "threads_comment")?.system.map((s) => s.text).join("\n") ?? "";
-  assert(/Жодних посилань/.test(sysPrompt) && /Мова — та сама/.test(sysPrompt), "інструкція ІІ: без посилань, мова поста");
+  assert(/Жодних посилань/.test(sysPrompt) && /Мова — та сама/.test(sysPrompt), "інструкція ШІ: без посилань, мова поста");
 
   fake.reqs.length = 0;
   for (let i = 0; i < 3; i++) await observer.publishDue();
@@ -518,7 +518,7 @@ async function main() {
   const learned = await observer.learn();
   const learnCall = lf.calls.find((x) => x.json?.name === "threads_insights");
   assert(learned.created === 1 && learned.merged === 1 && learned.analyzed >= 2, "щогодинний аналіз: 1 новий прийом, 1 злитий зі схожим", learned);
-  assert(!!learnCall && /ліфт/.test(JSON.stringify(learnCall.messages)) && !/\+1/.test(JSON.stringify(learnCall.messages).replace(/місце у TOP/g, "")), "в ІІ пішли лише «вистрілені» відповіді (TOP + обговорення)", learnCall?.messages);
+  assert(!!learnCall && /ліфт/.test(JSON.stringify(learnCall.messages)) && !/\+1/.test(JSON.stringify(learnCall.messages).replace(/місце у TOP/g, "")), "в ШІ пішли лише «вистрілені» відповіді (TOP + обговорення)", learnCall?.messages);
   const mem = await prisma.threadsInsight.findMany({ orderBy: { id: "asc" } });
   assert(mem.length === 2 && mem[0]!.sources === 2 && mem[0]!.score === 7 && mem[0]!.tags.includes("ранок") && mem[1]!.tags.join() === "кава,лайфхак", "злиття: джерел 2, оцінка усереднена, теги об'єднано", mem);
   assert((await prisma.threadsObserved.count({ where: { kind: "REPLY", analyzedAt: null } })) === 0, "проаналізовані відповіді позначено");

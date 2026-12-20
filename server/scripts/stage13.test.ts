@@ -1,7 +1,7 @@
 /**
  * Етап 13 — виправлення після пробної покупки (13.12).
  *
- *  1. Наявність: одне правило (isSellable) для сайту, /go/, Telegram-магазину, ІІ, бота й автопостингу;
+ *  1. Наявність: одне правило (isSellable) для сайту, /go/, Telegram-магазину, ШІ, бота й автопостингу;
  *     поповнення складу знімає «немає в наявності»; одноразова міграція 10_stock_flag.
  *  2. Нова Пошта: «1» → спершу №1, далі 1x/1xx, потім збіги в адресі; «тільки для мешканців» — у кінці.
  *  3. CRM: «на пошті» = сума − передоплата 200 ₴ (order.terms із shop-rules), комісія НП окремо.
@@ -111,7 +111,7 @@ function units() {
 }
 
 async function db() {
-  console.log("\n— Склад → сайт / бот / ІІ (база)");
+  console.log("\n— Склад → сайт / бот / ШІ (база)");
   const c = await buildContainer();
   const prisma = c.prisma;
   await prisma.product.deleteMany({ where: { sku: { startsWith: "s13-" } } });
@@ -129,7 +129,7 @@ async function db() {
   const p2 = await prisma.product.findUniqueOrThrow({ where: { id: p.id } });
   assert(p2.inStock && p2.stockQty === 10, "поповнення на 10 → «в наявності» вмикається саме", p2);
   assert((await pub("s13-pt30-cream"))?.inStock === true, "сайт / /go/: ProTour тепер можна купити");
-  assert(productToCatalogItem(p2).inStock, "ІІ-продавець і Telegram-магазин (каталог CRM) — у наявності");
+  assert(productToCatalogItem(p2).inStock, "ШІ-продавець і Telegram-магазин (каталог CRM) — у наявності");
   const best = await c.shopQueries.bestsellers(100);
   assert(best.some((b) => b.sku === "s13-pt30-cream") && !best.some((b) => b.sku === "s13-q40-ash"), "бот /catalog: з залишком — є, з нулем — немає");
 

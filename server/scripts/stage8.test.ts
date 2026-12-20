@@ -2,15 +2,15 @@
  * Етап 8 — Threads: авто-відповіді під НАШИМИ постами і «пости за посиланням» (без keyword_search).
  *
  *  - рейки авто-відповідей (100/добу, ≥ 60 с + пауза, 500 символів, посилання, ціни з каталогу, персональні дані,
- *    повтори) і передача менеджеру (скарга, негатив, замовлення / доставка, повернення, лайка, спам, сумнів ІІ);
+ *    повтори) і передача менеджеру (скарга, негатив, замовлення / доставка, повернення, лайка, спам, сумнів ШІ);
  *  - вузький виняток у ConversationService: інші канали, чужі пости, інші автори — як і раніше заборонено;
  *  - перемикач «Авто-відповіді під нашими постами» типово УВІМКНЕНО; «⛔ Зупинити все» вимикає і його;
  *  - сповіщення адмінам — лише в особисті чати; робочі групи в «Спостереженні» мовчать (ChatModeGuard);
- *  - oEmbed: успіх (лише показ, не зберігається й не йде в ІІ), токен застосунку, помилка → «вставте текст»;
+ *  - oEmbed: успіх (лише показ, не зберігається й не йде в ШІ), токен застосунку, помилка → «вставте текст»;
  *  - пости за посиланням: навчання → пам'ять, 1–3 чернетки, «Відправити» лише якщо API дозволяє (кеш), «Скопіювати»;
  *  - команда /threads і посилання в боті — лише адмінам в особистому чаті; щотижневий звіт; Data deletion callback.
  *
- * Реальні Threads / ІІ / Telegram НЕ викликаються: fetch, ІІ й Telegram API — заглушки.
+ * Реальні Threads / ШІ / Telegram НЕ викликаються: fetch, ШІ й Telegram API — заглушки.
  * УВАГА: очищає таблиці Threads, діалоги THREADS, IntegrationSecret і Setting у тестовій базі.
  *   npm run test:stage8
  */
@@ -70,7 +70,7 @@ const NOON = new Date("2026-12-13T10:00:00Z");
 const TOKEN_A = "THAA" + "x".repeat(60) + "tokA";
 const APP_ID = "1234567890";
 const APP_SECRET = "0123456789abcdef".repeat(2);
-const OEMBED_SECRET_TEXT = "ТЕКСТ-З-OEMBED-НЕ-ДЛЯ-ІІ";
+const OEMBED_SECRET_TEXT = "ТЕКСТ-З-OEMBED-НЕ-ДЛЯ-ШІ";
 
 // ── Заглушка Threads Graph API ─────────────────────────────────
 type TReq = { method: string; path: string; params: Record<string, string> };
@@ -114,7 +114,7 @@ function threadsFetch(fake: Fake): typeof fetch {
 }
 const posts = (f: Fake) => f.reqs.filter((r) => r.method === "POST" && r.path.endsWith("/threads"));
 
-// ── Заглушка ІІ ───────────────────────────────────────────────
+// ── Заглушка ШІ ───────────────────────────────────────────────
 type ReplyOut = { reply: string; intent: string; confidence: number; handoff: boolean; reason: string };
 type LlmFake = { calls: LlmRequest[]; reply: (comment: string) => ReplyOut; link: () => unknown };
 function llmFake(f: LlmFake): LlmClient {
@@ -157,8 +157,8 @@ async function main() {
     const got = handoffReason(text);
     assert(want === null ? got === null : !!got && got.includes(want), `менеджеру: ${label}`, got);
   }
-  assert(aiHandoffReason({ intent: "praise", confidence: 0.55 })?.includes("низька впевненість") === true, "низька впевненість ІІ (< 0.7) → менеджеру");
-  assert(aiHandoffReason({ intent: "refund", confidence: 0.99 }) === "повернення / гроші назад" && aiHandoffReason({ intent: "price", confidence: 0.9, handoff: true, reason: "незрозуміло" })?.startsWith("ІІ:") === true, "ІІ: тип «повернення» або handoff=true → менеджеру");
+  assert(aiHandoffReason({ intent: "praise", confidence: 0.55 })?.includes("низька впевненість") === true, "низька впевненість ШІ (< 0.7) → менеджеру");
+  assert(aiHandoffReason({ intent: "refund", confidence: 0.99 }) === "повернення / гроші назад" && aiHandoffReason({ intent: "price", confidence: 0.9, handoff: true, reason: "незрозуміло" })?.startsWith("ШІ:") === true, "ШІ: тип «повернення» або handoff=true → менеджеру");
   assert(aiHandoffReason({ intent: "price", confidence: 0.92 }) === null, "впевнена відповідь на питання — можна");
 
   const ctx = { catalogPrices: [1490, 1790, 1290], recent: ["Дякуємо! Quencher 40oz — 1490 грн, замовити можна на сайті 🙌"] };
@@ -269,7 +269,7 @@ async function main() {
   const d2 = by("ivan.p");
   assert(d2.status === "PENDING" && !d2.auto && !!d2.handoff && /скарга|повернення/.test(d2.handoff), "скарга + повернення → не надіслано, чернетка «потрібен менеджер»", d2);
   const d3 = by("maria");
-  assert(d3.status === "PENDING" && !d3.auto && /низька впевненість/.test(d3.handoff ?? ""), "низька впевненість ІІ → менеджеру", d3);
+  assert(d3.status === "PENDING" && !d3.auto && /низька впевненість/.test(d3.handoff ?? ""), "низька впевненість ШІ → менеджеру", d3);
   const d4 = by("petro");
   assert(d4.status === "PENDING" && d4.auto && !d4.handoff, "друга безпечна відповідь чекає паузи ≥ 60 с", d4);
   assert(handoffs.length === 2 && handoffs.some((h) => h.username === "ivan.p") && handoffs.some((h) => h.username === "maria"), "адмінам — два «потрібен менеджер»", handoffs);
@@ -277,7 +277,7 @@ async function main() {
   assert(sent.length === 4 && sent.every((x) => ADMINS.includes(Number(x.chat))) && sent.some((x) => x.text.includes("потрібен менеджер") && x.text.includes("ivan.p")), "сповіщення — лише в особисті чати адмінів 6967457696 і 6194446543", sent);
   assert(!tgCalls.some((x) => [-1002422353912, -4855060591, -1002611951728].includes(Number(x.chat))), "у робочі групи Posta / Чеки / ПОСТАВКИ — нічого");
   const replyPrompt = lf.calls.find((x) => x.json?.name === "threads_reply")!.system.map((s) => s.text).join("\n");
-  assert(/1490 грн/.test(replyPrompt) && /Пам'ять Threads/.test(replyPrompt) && /handoff=true/.test(replyPrompt), "ІІ отримує ціни з каталогу, «Пам'ять Threads» і правило передачі менеджеру");
+  assert(/1490 грн/.test(replyPrompt) && /Пам'ять Threads/.test(replyPrompt) && /handoff=true/.test(replyPrompt), "ШІ отримує ціни з каталогу, «Пам'ять Threads» і правило передачі менеджеру");
 
   // Пауза: через 30 с — ні; через 60 с (+ випадкова пауза 0) — так.
   fake.reqs.length = 0;
@@ -422,7 +422,7 @@ async function main() {
     ],
   });
   const added = await links.add({ url: "https://www.threads.net/@anna/post/DAbc123xyz", source: "crm", actor: "crm:owner" });
-  assert(added.status === "WAITING_TEXT" && !lf.calls.length, "посилання без тексту → «чекає текст поста», ІІ ще не викликано");
+  assert(added.status === "WAITING_TEXT" && !lf.calls.length, "посилання без тексту → «чекає текст поста», ШІ ще не викликано");
   const memId = String((await prisma.threadsInsight.findFirst())!.id);
   const prevLink = lf.link;
   lf.link = () => {
@@ -432,10 +432,10 @@ async function main() {
   };
   const done = await links.setText(added.id, "Ранок без кави — не ранок. Хто зі мною? ☕");
   const ds = ThreadsLinks.drafts(done);
-  assert(done.status === "DRAFTED" && ds.length === 2 && !ds.some((d) => /https?:/.test(d.text)), "ІІ: 3 варіанти, той, що з посиланням, відкинуто правилами → 2", ds);
+  assert(done.status === "DRAFTED" && ds.length === 2 && !ds.some((d) => /https?:/.test(d.text)), "ШІ: 3 варіанти, той, що з посиланням, відкинуто правилами → 2", ds);
   const linkCall = lf.calls.find((x) => x.json?.name === "threads_link");
   const linkPrompt = JSON.stringify(linkCall);
-  assert(!!linkCall && linkPrompt.includes("Ранок без кави") && !linkPrompt.includes(OEMBED_SECRET_TEXT) && /Жодних посилань/.test(linkPrompt) && linkPrompt.includes("Питання до автора наприкінці"), "в ІІ — лише текст від власника (не oEmbed), правила й «Пам'ять Threads»");
+  assert(!!linkCall && linkPrompt.includes("Ранок без кави") && !linkPrompt.includes(OEMBED_SECRET_TEXT) && /Жодних посилань/.test(linkPrompt) && linkPrompt.includes("Питання до автора наприкінці"), "в ШІ — лише текст від власника (не oEmbed), правила й «Пам'ять Threads»");
   const mem = await prisma.threadsInsight.findMany({ orderBy: { id: "asc" } });
   assert(mem.length === 2 && mem[0]!.sources === 2 && done.learned === 2, "навчання: схожий прийом злито, новий додано (редагується в «Пам'ять Threads»)", mem.map((m) => `${m.pattern}:${m.sources}`));
   // «Відправити»: id поста невідомий → лише копіювання.
@@ -481,10 +481,10 @@ async function main() {
   assert(noMent.mediaId === null, "без дозволу на згадки — без id, лише копіювання");
   await prisma.threadsLink.deleteMany({ where: { shortcode: { in: ["DMent00001", "DMent00002"] } } });
 
-  // Чутливий пост — без ІІ; CRM «Додати пост» з текстом і «крутими коментарями».
+  // Чутливий пост — без ШІ; CRM «Додати пост» з текстом і «крутими коментарями».
   lf.calls.length = 0;
   const pol = await links.add({ url: "https://www.threads.com/@vova/post/DPol1tics1", text: "Вибори знову, а я з кавою", source: "crm", actor: "crm:owner" });
-  assert(pol.status === "SKIPPED" && /політика/.test(pol.skipReason ?? "") && !lf.calls.length, "пост про політику — пропущено, навіть не йде в ІІ", pol);
+  assert(pol.status === "SKIPPED" && /політика/.test(pol.skipReason ?? "") && !lf.calls.length, "пост про політику — пропущено, навіть не йде в ШІ", pol);
   lf.link = () => ({ relevant: true, why: "", insights: [], drafts: [{ text: "Спортзал о сьомій — повага! Що п'єте після тренування?", why: "", usedInsights: [] }] });
   const addHttp = await call("POST", "/api/crm/threads/links", M, { url: "https://www.threads.com/@max.fit/post/DGym000001", text: "Спортзал о 7 ранку 💪", strong: "крутий коментар: О сьомій я ще сплю 😅\n\nА я біжу о шостій" });
   assert(addHttp.status === 200 && addHttp.json.link.status === "DRAFTED" && addHttp.json.link.strongReplies.length === 2 && addHttp.json.link.capability.canSend === false, "CRM «Додати пост»: текст + 2 круті коментарі → чернетка, «Відправити» приховано", addHttp.json);

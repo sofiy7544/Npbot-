@@ -38,10 +38,10 @@ assert(mentionedAmounts("2 200 ₴ або 2200 грн, 1199₴").join() === "220
 const wrong = contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: ok.replace("2 200", "1 900"), product, generated: true });
 assert(wrong.some((p) => p.includes("1900") && p.includes("2200")), "ціна в тексті ≠ ціні товару → проблема", wrong);
 assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Було 2600 ₴, зараз 2200 ₴ — економія 400 ₴. Пишіть в Direct", product: { price: 2200, oldPrice: 2600 }, generated: true }).length === 0, "стара ціна й економія — дозволені");
-assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Stay hydrated all day long with this amazing tumbler, order now", product: null, generated: true }).some((p) => p.includes("не українською")), "англійський текст ІІ → не українською");
+assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Stay hydrated all day long with this amazing tumbler, order now", product: null, generated: true }).some((p) => p.includes("не українською")), "англійський текст ШІ → не українською");
 assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Этот термокухоль — лучший выбор для ваших прогулок, пишите нам", product: null, generated: true }).some((p) => p.includes("російськ")), "російський текст → проблема");
 assert(contentProblems({ kind: "STORY", channels: ["INSTAGRAM"], caption: "Stanley Quencher H2.0 FlowState 40oz — 2200 ₴. Пишіть в Direct 💬", product, generated: true }).length === 0, "сторіс з назвою моделі латиницею — українською, без проблем");
-assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Вибачте, я не можу допомогти з цим запитом.", product: null, generated: true }).some((p) => p.includes("заглушк")), "відмова ІІ → проблема");
+assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Вибачте, я не можу допомогти з цим запитом.", product: null, generated: true }).some((p) => p.includes("заглушк")), "відмова ШІ → проблема");
 assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Lorem ipsum dolor sit amet, новинка вже тут", product: null, generated: false }).some((p) => p.includes("заглушк")), "Lorem ipsum → проблема");
 assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "Новий колір [назва кольору] вже в наявності, пишіть", product: null, generated: false }).some((p) => p.includes("заглушк")), "«[назва …]» → проблема");
 assert(contentProblems({ kind: "POST", channels: ["INSTAGRAM"], caption: "   ", product: null, generated: false }).some((p) => p.includes("порожній")), "порожній підпис → проблема");
@@ -186,7 +186,7 @@ try {
     });
   const img = await media.save("c-post", Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
 
-  // 1) Неправильна ціна в тексті ІІ — блок одразу, без спроб публікації, сповіщення власниці.
+  // 1) Неправильна ціна в тексті ШІ — блок одразу, без спроб публікації, сповіщення власниці.
   let p = await mk({ caption: ok.replace("2 200", "1 900"), imageFile: img });
   p = await svc.publishOne(p.id);
   assert(p.status === "FAILED" && p.attempts === 0 && calls.publish === 0, "ціна ≠ ціні товару → не публікуємо, одразу «помилка»", p);

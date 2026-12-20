@@ -123,7 +123,7 @@ const PRODUCTS = [
       cream: FBL, black: FBL, ash: FBL, frost: FBL, daffodil: FBL,
       lilac: ["front", "lid", "detail"], peri: ["front", "lid", "detail"], "*": FB,
     }),
-    lead: "Велика термокухля з ручкою, трубочкою та кришкою FlowState.",
+    lead: "Великий термокухоль з ручкою, трубочкою та кришкою FlowState.",
     inBox: ["Термокухоль", "Кришка FlowState", "Трубочка"],
     accessories: ["acc-straws-pack", "acc-lid-14", "acc-ornament-mini"],
   },
@@ -394,7 +394,7 @@ function cardHtml(p, c) {
     '<div class="card__foot"><div data-card-price>' + priceHtml(p.id, c) + "</div>" +
     '<button type="button" class="btn btn--accent btn--sm' + (out ? " is-oos" : "") + '" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '"' +
     (out ? ' aria-disabled="true"' : "") + ' aria-label="' + esc((out ? "Немає в наявності: " : "Додати в кошик: ") + p.short + ", " + colorLabel(c)) + '">' +
-    (out ? "Немає в наявності" : "В кошик") + "</button></div></div></article>";
+    (out ? "Немає в наявності" : "У кошик") + "</button></div></div></article>";
 }
 
 function sortList(list, sort) {
@@ -415,8 +415,8 @@ function gridHtml(list) {
 
 function faqItems(extra) {
   const items = [
-    ["Це оригінальний Stanley?", "<p>Так, ми продаємо оригінальну продукцію Stanley. " + esc(BRAND.name) + " — незалежний магазин, не офіційний представник бренду. Найпростіше переконатися самому: оберіть накладений платіж і огляньте термокухоль на відділенні до оплати решти суми.</p>"],
-    ["Як відрізнити оригінал від підробки?", "<p>Подивіться на якість нанесення логотипа й написів, маркування на дні, рівність покриття без патьоків і те, як щільно сідає кришка. Сумніваєтесь — надішліть нам фото в <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>, підкажемо. А на відділенні можна оглянути посилку перед оплатою.</p>"],
+    ["Це оригінальний Stanley?", "<p>Так, ми продаємо оригінальну продукцію Stanley. " + esc(BRAND.name) + " — незалежний магазин, не офіційний представник бренду. Найпростіше переконатися самому: оберіть накладений платіж і огляньте термокухоль у відділенні до оплати решти суми.</p>"],
+    ["Як відрізнити оригінал від підробки?", "<p>Подивіться на якість нанесення логотипа й написів, маркування на дні, рівність покриття без патьоків і те, як щільно сідає кришка. Сумніваєтесь — надішліть нам фото в <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>, підкажемо. А у відділенні можна оглянути посилку перед оплатою.</p>"],
     ["Як оплатити?", "<p>Два варіанти: <b>накладений платіж із передоплатою " + RULES.PREPAY_MIN + " грн</b> (решту сплачуєте на пошті при отриманні; Нова Пошта бере за накладений платіж " + RULES.NP_COD_FEE + ") або <b>повна оплата</b> — без комісії. Платите карткою онлайн одразу після оформлення: Apple Pay, Google Pay або картка (monobank).</p>"],
     ["Скільки коштує доставка і коли я отримаю замовлення?", "<p>Доставку оплачує покупець " + RULES.SHIP_NOTE + " — у суму замовлення вона не входить. Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " після оплати, зазвичай посилка в дорозі ще 1–2 дні.</p>"],
     ["Чому потрібна передоплата?", "<p>Передоплата " + RULES.PREPAY_MIN + " грн підтверджує замовлення й покриває доставку, якщо посилку не заберуть. Решту суми ви сплачуєте на пошті при отриманні.</p>"],
@@ -618,7 +618,7 @@ function viewProduct(params) {
     '<p class="pdp__brand">Stanley' + (p.badge ? " · " + esc(p.badge) : "") + "</p>" +
     "<h1>" + esc(p.name) + "</h1>" +
     (p.ml ? '<p class="pdp__sub">' + (p.ml / 1000).toLocaleString("uk-UA") + " л · " + esc(p.volume) + "</p>" : "") +
-    '<div class="pdp__price">' + priceHtml(p.id, c, "price--lg") + (out ? '<span class="stock stock--out">Немає в наявності</span>' : '<span class="stock stock--in">В наявності</span>') + "</div>" +
+    '<div class="pdp__price">' + priceHtml(p.id, c, "price--lg") + (out ? '<span class="stock stock--out">Немає в наявності</span>' : '<span class="stock stock--in">У наявності</span>') + "</div>" +
     (p.colors.length > 1 ? '<p class="opt-label" id="colorLbl">Колір: <span>' + esc(colorLabel(c)) + "</span></p>" + swatches(p, c) : '<p class="opt-label">Колір: <span>' + esc(colorLabel(c)) + "</span></p>") +
     '<div class="buy">' +
     (out
@@ -1225,7 +1225,7 @@ function setupSatc(r) {
   const c = pdpState.color, out = isOut(p.id, c), x = priceFor(p.id, c);
   bar.innerHTML = '<div class="satc__info"><div class="satc__name">' + esc(p.short) + " · " + esc(colorLabel(c)) + '</div><div class="satc__price">' + (x ? fmt(x.price) : "") + "</div></div>" +
     (out ? '<a class="btn btn--primary" href="' + LINKS.tg + '" target="_blank" rel="noopener" tabindex="-1">Запитати</a>'
-      : '<button type="button" class="btn btn--primary" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '" tabindex="-1">В кошик</button>');
+      : '<button type="button" class="btn btn--primary" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '" tabindex="-1">У кошик</button>');
   bar.setAttribute("aria-hidden", "true"); // дублює основну кнопку — для читачів екрана вистачить її
   document.body.classList.add("has-satc");
   if (!("IntersectionObserver" in window)) return;
@@ -1270,7 +1270,7 @@ document.addEventListener("click", e => {
         b.dataset.color = c;
         b.classList.toggle("is-oos", out);
         if (out) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
-        b.textContent = out ? "Немає в наявності" : "В кошик";
+        b.textContent = out ? "Немає в наявності" : "У кошик";
         b.setAttribute("aria-label", (out ? "Немає в наявності: " : "Додати в кошик: ") + p.short + ", " + colorLabel(c));
       }
       return;

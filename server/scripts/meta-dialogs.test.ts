@@ -72,7 +72,7 @@ const prisma = new PrismaClient();
 {
   const now = new Date("2026-12-18T12:00:00Z");
   const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
-  ok(metaSendMode(ago(2), false, now) === "standard" && metaSendMode(ago(30), false, now) === "closed", "ІІ: лише 24 год");
+  ok(metaSendMode(ago(2), false, now) === "standard" && metaSendMode(ago(30), false, now) === "closed", "ШІ: лише 24 год");
   ok(metaSendMode(ago(30), true, now) === "human_agent" && metaSendMode(ago(24 * 8), true, now) === "closed", "менеджер: до 7 днів (HUMAN_AGENT)");
   ok(phonesInText("мій номер 067 123 45 67, або +38 (050) 765-43-21").join(",") === "+380671234567,+380507654321", "телефони з тексту", phonesInText("мій номер 067 123 45 67, або +38 (050) 765-43-21"));
   ok(phonesInText("замовлення 12345, сума 2999").length === 0, "числа без телефону — нічого");
@@ -121,23 +121,23 @@ const HUMAN = `067 ${D7.slice(0, 3)} ${D7.slice(3, 5)} ${D7.slice(5)}`;
 let custId: bigint | null = null;
 const ids: bigint[] = [];
 try {
-  // 1. Клієнт пише в Instagram, ІІ відповідає з CRM — ехо нашої ж відповіді не дублюється.
+  // 1. Клієнт пише в Instagram, ШІ відповідає з CRM — ехо нашої ж відповіді не дублюється.
   await incoming.execute({ channel: "INSTAGRAM", externalThreadId: IG, externalId: `in1_${RUN}`, text: "Добрий день, є Quencher?" });
   let conv = await prisma.conversation.findUniqueOrThrow({ where: { channel_externalThreadId: { channel: "INSTAGRAM", externalThreadId: IG } } });
   ids.push(conv.id);
   const r = await conversations.sendToCustomer(conv, "ai", "Так, є! Який колір?");
-  ok(r.ok, "ІІ відповів");
+  ok(r.ok, "ШІ відповів");
   ok((await conversations.recordEcho({ channel: "INSTAGRAM", externalThreadId: IG, externalId: "out_1", text: "Так, є! Який колір?", author: "manager:instagram" })) === "duplicate", "ехо нашої відповіді (той самий mid) — не дублюється");
   nextMid = null; // Meta не повернула mid, а ехо прийшло — розпізнаємо за текстом
   await conversations.sendToCustomer(conv, "ai", "Чорний чи білий?");
   ok((await conversations.recordEcho({ channel: "INSTAGRAM", externalThreadId: IG, externalId: `echo_x_${RUN}`, text: "Чорний чи білий?", author: "manager:instagram" })) === "own", "ехо без mid — розпізнано як нашу відправку");
   nextMid = "auto";
 
-  // 2. Менеджер відповів прямо в Instagram — пишемо в історію, ІІ вимикається.
+  // 2. Менеджер відповів прямо в Instagram — пишемо в історію, ШІ вимикається.
   const rec = await conversations.recordEcho({ channel: "INSTAGRAM", externalThreadId: IG, externalId: `echo_m_${RUN}`, text: "Зараз уточню на складі 🙌", author: "manager:instagram" });
   conv = await prisma.conversation.findUniqueOrThrow({ where: { id: conv.id } });
   const outs = await prisma.message.count({ where: { conversationId: conv.id, direction: "OUT" } });
-  ok(rec === "recorded" && !conv.aiEnabled && conv.status === "WAITING" && outs === 3, "відповідь менеджера з Instagram — в історії, ІІ вимкнено", { rec, ai: conv.aiEnabled, outs });
+  ok(rec === "recorded" && !conv.aiEnabled && conv.status === "WAITING" && outs === 3, "відповідь менеджера з Instagram — в історії, ШІ вимкнено", { rec, ai: conv.aiEnabled, outs });
 
   // 3. Телефон у повідомленні → прив'язка до клієнта; той самий номер у Facebook — «також пише».
   const cust = await prisma.customer.create({ data: { phone: PHONE, fullName: `Тест ${RUN}` } });
@@ -149,24 +149,24 @@ try {
   const view = (await conversations.get(fbConv.id)) as Extract<Awaited<ReturnType<typeof conversations.get>>, { disabled: false }> | null;
   ok(fbConv.customerId === cust.id && view!.related.some((x: { id: bigint }) => x.id === conv.id), "Instagram і Facebook однієї людини пов'язані за телефоном", { customer: String(fbConv.customerId), related: view?.related });
 
-  // 4. Відповідь менеджера після 24 год — HUMAN_AGENT; ІІ — ні; після 7 днів — ніхто.
+  // 4. Відповідь менеджера після 24 год — HUMAN_AGENT; ШІ — ні; після 7 днів — ніхто.
   await prisma.message.updateMany({ where: { conversationId: fbConv.id, direction: "IN" }, data: { createdAt: new Date(Date.now() - 30 * 3600_000) } });
   const aiLate = await conversations.sendToCustomer(fbConv, "ai", "нагадування");
   const mLate = await conversations.managerReply(fbConv.id, "Вибачте за паузу — відправили сьогодні", "manager:owner");
-  ok(!aiLate.ok && mLate.ok && sent[sent.length - 1]!.humanAgent === true, "після 24 год: ІІ не пише, менеджер — з HUMAN_AGENT", { ai: !aiLate.ok, m: mLate.ok, last: sent[sent.length - 1] });
+  ok(!aiLate.ok && mLate.ok && sent[sent.length - 1]!.humanAgent === true, "після 24 год: ШІ не пише, менеджер — з HUMAN_AGENT", { ai: !aiLate.ok, m: mLate.ok, last: sent[sent.length - 1] });
   ok(((await conversations.get(fbConv.id)) as { humanAgent?: boolean } | null)?.humanAgent === true, "CRM показує «живий менеджер»");
   await prisma.message.updateMany({ where: { conversationId: fbConv.id, direction: "IN" }, data: { createdAt: new Date(Date.now() - 8 * 86_400_000) } });
   const m8 = await conversations.managerReply(fbConv.id, "ще раз", "manager:owner");
   ok(!m8.ok && m8.error.code === "channel.window_closed", "після 7 днів — Meta не дозволяє", m8.ok ? null : m8.error.message);
 
-  // 5. Коментар під постом → гілка без ІІ, сповіщення; ІІ не відповідає публічно; менеджер — так.
+  // 5. Коментар під постом → гілка без ШІ, сповіщення; ШІ не відповідає публічно; менеджер — так.
   const r5 = await incoming.comment({ channel: "INSTAGRAM", externalThreadId: commentThreadId(ROOT), externalId: ROOT, text: "А ціна яка?", title: "💬 @olya", meta: { comment: true, commentId: ROOT } });
   const cc = await prisma.conversation.findUniqueOrThrow({ where: { channel_externalThreadId: { channel: "INSTAGRAM", externalThreadId: commentThreadId(ROOT) } } });
   ids.push(cc.id);
-  ok(r5 === "recorded" && !cc.aiEnabled && alerts.some((a) => /Новий коментар/.test(a)), "коментар — у «Діалогах», ІІ вимкнено, менеджерам сповіщення");
+  ok(r5 === "recorded" && !cc.aiEnabled && alerts.some((a) => /Новий коментар/.test(a)), "коментар — у «Діалогах», ШІ вимкнено, менеджерам сповіщення");
   ok((await incoming.comment({ channel: "INSTAGRAM", externalThreadId: commentThreadId(ROOT), externalId: ROOT, text: "А ціна яка?" })) === "duplicate", "повтор вебхука коментаря — не дублюється");
   const aiPub = await conversations.sendToCustomer(cc, "ai", "1500 грн");
-  ok(!aiPub.ok && aiPub.error.code === "channel.approval_required", "ІІ публічно на коментар не відповідає");
+  ok(!aiPub.ok && aiPub.error.code === "channel.approval_required", "ШІ публічно на коментар не відповідає");
   const pub = await conversations.managerReply(cc.id, "Дякуємо! Написали вам у Direct 💛", "manager:owner");
   const t5 = sent[sent.length - 1]!;
   ok(pub.ok && t5.externalThreadId === commentThreadId(ROOT) && t5.replyTo === ROOT && !t5.privateReply, "менеджер відповідає під коментарем", t5);

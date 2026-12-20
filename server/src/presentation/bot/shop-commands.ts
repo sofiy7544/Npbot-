@@ -55,7 +55,7 @@ export const ADMIN_HELP: Cmd[] = [{ command: "help", description: "Команд�
 export const ADMIN_DM_COMMANDS: Cmd[] = [
   { command: "threads", description: "Пост Threads за посиланням → варіанти коментаря" },
   { command: "inventory", description: "Інвентаризація: залишки й підрахунок" },
-  { command: "client", description: "Перевірити бота як клієнт (ІІ-продавець)" },
+  { command: "client", description: "Перевірити бота як клієнт (ШІ-продавець)" },
   { command: "admin", description: "Повернутися в режим адміна" },
 ];
 

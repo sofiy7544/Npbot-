@@ -1,6 +1,6 @@
 /**
- * Діалоги з клієнтами: збереження вхідних/вихідних повідомлень, історія для ІІ,
- * операції CRM (список, картка, відповідь менеджера, увімкнути/вимкнути ІІ).
+ * Діалоги з клієнтами: збереження вхідних/вихідних повідомлень, історія для ШІ,
+ * операції CRM (список, картка, відповідь менеджера, увімкнути/вимкнути ШІ).
  */
 import type { Channel, Conversation, ConversationStatus, Message, Prisma, PrismaClient } from "@prisma/client";
 import type { ChannelButton, ChannelSender } from "../../ports/channel-sender.js";
@@ -34,7 +34,7 @@ export type IncomingInput = {
   at?: Date;
   title?: string | null;
   meta?: Record<string, unknown>;
-  /** 18.12.2026: новий діалог одразу без ІІ (гілки коментарів — відповідає лише менеджер). */
+  /** 18.12.2026: новий діалог одразу без ШІ (гілки коментарів — відповідає лише менеджер). */
   startAi?: boolean;
 };
 
@@ -76,7 +76,7 @@ export class ConversationService {
     return this.dialogChannels().catch(() => ["TELEGRAM"]);
   }
 
-  /** Чи працює канал у «Діалогах» (вимкнений — ІІ мовчить, нагадувань і сповіщень немає, у CRM не видно). */
+  /** Чи працює канал у «Діалогах» (вимкнений — ШІ мовчить, нагадувань і сповіщень немає, у CRM не видно). */
   async channelEnabled(channel: Channel): Promise<boolean> {
     return channelOn(await this.enabledChannels(), channel);
   }
@@ -142,7 +142,7 @@ export class ConversationService {
   /**
    * 18.12.2026: ехо — наш акаунт написав клієнту поза CRM. Якщо це наша ж відправка з CRM (той самий mid або
    * той самий текст за останні 3 хв, ще без mid) — нічого не робимо. Інакше записуємо як відповідь менеджера
-   * і вимикаємо ІІ в діалозі: людина вже веде розмову, ІІ не має писати поверх неї.
+   * і вимикаємо ШІ в діалозі: людина вже веде розмову, ШІ не має писати поверх неї.
    * Повертає "recorded" | "own" (наша відправка) | "duplicate".
    */
   async recordEcho(e: EchoInput): Promise<"recorded" | "own" | "duplicate"> {
@@ -277,10 +277,10 @@ export class ConversationService {
     await this.prisma.conversation.update({ where: { id }, data: { funnelStage: next, funnelAt: at } }).catch(() => {});
   }
 
-  /** «Потрібен менеджер»: ІІ вимикається, причина видна в CRM; чернетка для менеджера (не надсилається). */
+  /** «Потрібен менеджер»: ШІ вимикається, причина видна в CRM; чернетка для менеджера (не надсилається). */
   /**
    * «Потрібен менеджер». keepAi — лише позначка для менеджера (напр. «реквізити не налаштовані»):
-   * ІІ далі відповідає клієнту, щоб той не лишився без відповіді.
+   * ШІ далі відповідає клієнту, щоб той не лишився без відповіді.
    */
   async markHandoff(id: bigint, reason: string, draft: string | null, opts: { keepAi?: boolean } = {}): Promise<void> {
     const data: Prisma.ConversationUpdateInput = { status: "OPEN", handoffReason: reason, handoffAt: new Date() };
@@ -317,7 +317,7 @@ export class ConversationService {
 
   /**
    * Аудит 18.12.2026: відкрите замовлення діалогу і сума «сплатити зараз», порахована СЕРВЕРОМ
-   * (наложка — передоплата, повна оплата — уся сума). Суму від ІІ для оплати більше не беремо.
+   * (наложка — передоплата, повна оплата — уся сума). Суму від ШІ для оплати більше не беремо.
    */
   async openOrderDue(id: bigint): Promise<{ id: bigint; due: number } | null> {
     const o = await this.prisma.order.findFirst({
@@ -393,18 +393,18 @@ export class ConversationService {
   ): Promise<Result<Message[]>> {
     const body = text.trim();
     if (!body) return err(new AppError("validation.missing_field", "Порожнє повідомлення", { field: "text" }));
-    // 18.12.2026: канал вимкнено в «Діалогах» — сервер не пише туди ні від ІІ, ні від менеджера, ні від системи.
+    // 18.12.2026: канал вимкнено в «Діалогах» — сервер не пише туди ні від ШІ, ні від менеджера, ні від системи.
     if (!(await this.channelEnabled(conv.channel))) {
       return err(new AppError("channel.disabled", "Канал вимкнено в налаштуваннях (CRM → Налаштування → Діалоги)"));
     }
     // Social Engine: діалог, доданий вручну, сервер не надсилає НІКОЛИ (доступу до платформи немає).
-    // Менеджер надсилає сам на платформі — тут лише фіксуємо «надіслано вручну». ІІ/бот/система — відмова.
+    // Менеджер надсилає сам на платформі — тут лише фіксуємо «надіслано вручну». ШІ/бот/система — відмова.
     if (isManualThread(conv.externalThreadId)) {
       if (!requiresNoApproval(author)) return err(new AppError("channel.manual_only", "Діалог додано вручну — відповідає менеджер на самій платформі"));
       return ok([await this.recordOutgoing(conv.id, author, body, null, { ...meta, source: "manual", sentManually: true }, opts.at)]);
     }
     // Етап 7: Threads — публічні відповіді. Надсилає лише людина (менеджер у CRM або «Підтвердити»
-    // чернетку ІІ); ІІ, автопілот і система — ніколи.
+    // чернетку ШІ); ШІ, автопілот і система — ніколи.
     // Етап 8: єдиний виняток — авто-відповідь (THREADS_AUTO_AUTHOR) під нашим постом, яку пропустив ThreadsAutoGate.
     if (conv.channel === "THREADS" && !requiresNoApproval(author)) {
       const gate = author === THREADS_AUTO_AUTHOR ? this.threadsGate() : null;
@@ -438,7 +438,7 @@ export class ConversationService {
       meta = { ...meta, replyToId: replyTo };
     }
     if (root === null && outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) {
-      // 18.12.2026: живий менеджер може відповісти до 7 днів (позначка HUMAN_AGENT); ІІ — ні.
+      // 18.12.2026: живий менеджер може відповісти до 7 днів (позначка HUMAN_AGENT); ШІ — ні.
       if (metaSendMode(await this.lastIncomingAt(conv.id), requiresNoApproval(author)) === "human_agent") {
         humanAgent = true;
         meta = { ...meta, humanAgent: true };
@@ -451,7 +451,7 @@ export class ConversationService {
         ),
       );
     }
-    // Етап 12: перша відповідь ІІ-продавця в Telegram — з кнопкою «🛍 Відкрити магазин» (лише перша, не кожна).
+    // Етап 12: перша відповідь ШІ-продавця в Telegram — з кнопкою «🛍 Відкрити магазин» (лише перша, не кожна).
     let shopButton =
       conv.channel === "TELEGRAM" &&
       author.startsWith("ai") &&
@@ -479,7 +479,7 @@ export class ConversationService {
 
   /**
    * Відповідь менеджера з CRM: надсилає, обнуляє непрочитані, статус «чекаємо клієнта».
-   * Менеджер перехоплює розмову — ІІ в цьому діалозі вимикається (увімкнути можна в CRM).
+   * Менеджер перехоплює розмову — ШІ в цьому діалозі вимикається (увімкнути можна в CRM).
    */
   async managerReply(id: bigint, text: string, manager = "manager", opts: { privateReply?: boolean } = {}): Promise<Result<Message[]>> {
     const conv = await this.getConversation(id);

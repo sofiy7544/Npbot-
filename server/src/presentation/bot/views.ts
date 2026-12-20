@@ -41,7 +41,7 @@ export function renderSuccess(o: {
   city: string;
   warehouse: string;
 }): string {
-  const mock = isMockMode() ? "\n\n🧪 <i>MOCK режим — це фейковий ТТН для тесту</i>" : "";
+  const mock = isMockMode() ? "\n\n🧪 <i>MOCK режим — це фейкова ТТН для тесту</i>" : "";
   const eta = o.estimatedDelivery
     ? o.estimatedDelivery.toLocaleDateString("uk-UA", { day: "2-digit", month: "long" })
     : "—";
@@ -92,7 +92,7 @@ export function renderHelp(): string {
 • <b>Сума</b> — «2500», «2500 ₴», «наложка 2500», «опл 2500»
 
 🤖 Бот сам розпізнає:
-• Опечатки («НАДОЖКА» → «НАЛОЖКА», «Паштомат» → «Поштомат»)
+• Описки («НАДОЖКА» → «НАЛОЖКА», «Паштомат» → «Поштомат»)
 • Префікси («Відправка на ім'я <i>ПІБ</i>», «Отримувач: <i>ПІБ</i>»)
 • Емодзі-розмітку (📦 👤 📱 🏙 🏤 💰)
 • Описи товару (не плутає з ПІБ)`;

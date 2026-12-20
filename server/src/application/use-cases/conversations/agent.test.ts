@@ -1,5 +1,5 @@
 /**
- * Етап 2 — ІІ-асистент: цикл інструментів із заглушкою замість Claude API.
+ * Етап 2 — ШІ-асистент: цикл інструментів із заглушкою замість Claude API.
  * Потрібен Postgres із міграціями (DATABASE_URL). Run: npm run test:agent
  *
  * Перевіряє: tool_use → search_catalog / НП → create_order → замовлення в БД з цінами
@@ -286,7 +286,7 @@ async function refusal() {
   ok(!c.aiEnabled && (await prisma.message.count({ where: { conversationId: c.id, direction: "OUT" } })) === 0, "refusal → handoff, nothing sent to customer");
 }
 
-// ── 7. Помилка API → менеджер сповіщений, ІІ лишається увімкненим ──
+// ── 7. Помилка API → менеджер сповіщений, ШІ лишається увімкненим ──
 async function apiError() {
   const llm: LlmCreate = async () => { throw new Error("529 overloaded"); };
   const alertsBefore = notified.alerts.length;

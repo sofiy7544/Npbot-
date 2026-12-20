@@ -6,10 +6,10 @@
  *   discover()      — keyword_search по 3 темах за раз (по колу): TOP (для навчання) + RECENT (для коментарів);
  *                     під популярними постами пробує прочитати відповіді (Threads може не дозволити — тоді
  *                     вчимося на тих відповідях, що потрапили у видачу TOP самі).
- *   draftNew()      — свіжі (≤ 48 год) релевантні пости, що пройшли правила безпеки → чернетка від ІІ.
+ *   draftNew()      — свіжі (≤ 48 год) релевантні пости, що пройшли правила безпеки → чернетка від ШІ.
  *   publishDue()    — лише підтверджені (APPROVED) і лише в межах лімітів: ≤ cap/день, ≥ 3 хв + випадкова пауза,
  *                     9:00–22:00, автору ≤ 1 на 7 днів, у треді ≤ 1.
- * Щогодини: learn() (ІІ виділяє, чому відповіді спрацювали → ThreadsInsight) і refreshMetrics()
+ * Щогодини: learn() (ШІ виділяє, чому відповіді спрацювали → ThreadsInsight) і refreshMetrics()
  * (лайки/відповіді наших коментарів → оцінки інсайтів).
  *
  * Режим «З підтвердженням» (за замовчуванням): чернетка DRAFT → CRM і Telegram (✅ / ✏️ / ❌) → APPROVED.
@@ -42,6 +42,7 @@ import {
 } from "./observer-rules.js";
 import { pickInsights } from "./memory.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { pluralUk } from "../../../shared/plural.js";
 
 const log = makeLogger("threads.observer");
 
@@ -238,7 +239,7 @@ export class ThreadsObserver {
         if (type === "TOP") await this.collectReplies(rows.filter((r) => !r.is_reply && r.has_replies).slice(0, 3), topic, token);
       }
     }
-    if (found) this.emit("discover", `Threads: знайдено ${found} нових постів (${topics.join(", ")})`);
+    if (found) this.emit("discover", `Threads: знайдено ${found} ${pluralUk(found, "новий пост", "нові пости", "нових постів")} (${topics.join(", ")})`);
     return { found, topics };
   }
 
@@ -329,7 +330,7 @@ export class ThreadsObserver {
       }
     }
     await this.d.prisma.threadsObserved.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { analyzedAt: this.now() } });
-    if (created || merged) this.emit("learn", `Пам'ять Threads: +${created} нових прийомів, ${merged} уточнено`);
+    if (created || merged) this.emit("learn", `Пам'ять Threads: +${created} ${pluralUk(created, "новий прийом", "нові прийоми", "нових прийомів")}, ${merged} уточнено`);
     return { analyzed: rows.length, created, merged };
   }
 
@@ -400,7 +401,7 @@ export class ThreadsObserver {
     // Тема, за якою Threads знайшов пост, + ті, що згадані в тексті.
     const topics = [...new Set([...(p.topic && s["threadsObs.topics"].includes(p.topic) ? [p.topic] : []), ...matchTopics(p.text, s["threadsObs.topics"])])];
     if (!topics.length) return this.skip(p, "не за темою");
-    // Ще до ІІ: автор / тред, де ми вже були.
+    // Ще до ШІ: автор / тред, де ми вже були.
     const rootId = p.rootId ?? p.mediaId;
     const prior = await this.d.prisma.threadsComment.findFirst({
       where: {
@@ -410,7 +411,7 @@ export class ThreadsObserver {
     });
     if (prior) return this.skip(p, prior.rootId === rootId ? "у цьому треді вже є наш коментар" : "цьому автору вже писали за 7 днів");
     const ai = this.d.llm();
-    if (!ai) return null; // без ІІ коментарів не пишемо; пост лишається NEW
+    if (!ai) return null; // без ШІ коментарів не пишемо; пост лишається NEW
     const insights = await this.pickInsights(topics);
     let draft: z.infer<typeof DraftSchema>;
     try {
@@ -435,7 +436,7 @@ export class ThreadsObserver {
       log.warn({ err: e instanceof Error ? e.message : String(e) }, "threads.observer_draft_failed");
       return null;
     }
-    if (!draft.relevant || !draft.reply.trim()) return this.skip(p, `ІІ: недоречно${draft.why ? ` — ${draft.why.slice(0, 120)}` : ""}`);
+    if (!draft.relevant || !draft.reply.trim()) return this.skip(p, `ШІ: недоречно${draft.why ? ` — ${draft.why.slice(0, 120)}` : ""}`);
     const previous = await this.recentTexts();
     const problem = draftProblem(draft.reply, p, previous);
     if (problem) return this.skip(p, `чернетка відхилена: ${problem}`);

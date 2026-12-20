@@ -189,7 +189,7 @@ export class ContentError extends Error {
 
 const ACTIVE: ContentStatus[] = ["DRAFT", "SCHEDULED", "PUBLISHING", "FAILED"];
 
-/** Текст писав ІІ або шаблон автопілота (не людина). */
+/** Текст писав ШІ або шаблон автопілота (не людина). */
 const isGenerated = (createdBy: string) => createdBy === "ai" || createdBy === "template";
 const KIND_UK = { STORY: "сторіс", POST: "пост" } as const;
 const CH_UK: Record<string, string> = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads" };
@@ -235,7 +235,7 @@ export class ContentService {
     return rows.map((r) => r.threadsFormat);
   }
 
-  /** Текст Threads від ІІ у потрібному форматі (корисний / продаючий). */
+  /** Текст Threads від ШІ у потрібному форматі (корисний / продаючий). */
   private async makeThreadsText(product: Product, notes: string): Promise<{ text: string; format: ThreadsFormat }> {
     const [history, recent] = await Promise.all([this.threadsHistory(), this.recentThreads()]);
     const t = await this.d.generator.threadsCaption({ product: lite(product), notes, format: nextThreadsFormat(history), recent });
@@ -276,7 +276,7 @@ export class ContentService {
       })
     ).filter((p) => isSellable(p));
     if (!sellable.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
-    // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ІІ кожні 5 хв).
+    // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ШІ кожні 5 хв).
     let candidates = sellable.filter((p) => !this.photoFailedRecently(p.sku));
     if (!candidates.length) throw new ContentError("Немає товарів у наявності з фото для публікації — додайте фото в «Товари» або в медіатеку", 422);
     if (opts.livePhoto) {
@@ -323,7 +323,7 @@ export class ContentService {
     scheduledAt?: Date | null;
     slotKey?: string | null;
     channels?: ContentChannel[];
-    /** Етап 10: власний підпис власниці — ІІ не викликається. */
+    /** Етап 10: власний підпис власниці — ШІ не викликається. */
     text?: string | null;
     /** Етап 10: фото з медіатеки (id MediaItem) замість намальованої картки. */
     mediaId?: bigint | null;
@@ -336,7 +336,7 @@ export class ContentService {
     const meta0 = channels.filter((c) => c !== "THREADS");
     const liveOnly = !!this.d.livePhotoOnly && input.by === "autopilot" && !ownText && !input.mediaId && meta0.length > 0;
     const product = input.sku || !ownText ? await this.pickProduct({ sku: input.sku, livePhoto: liveOnly && !input.sku }) : null;
-    // Фото: обране з медіатеки → інакше «для автопілота» з медіатеки (лише коли текст пише ІІ) → картка товару.
+    // Фото: обране з медіатеки → інакше «для автопілота» з медіатеки (лише коли текст пише ШІ) → картка товару.
     let photo: { id: bigint; data: Buffer } | null = null;
     if (input.mediaId) {
       const data = this.d.library ? await this.d.library.bytes(input.mediaId) : null;
@@ -351,7 +351,7 @@ export class ContentService {
       throw new ContentError(NO_LIVE_PHOTO, 422);
     }
     if (!photo && !product && meta.length) throw new ContentError("Для Instagram і Facebook потрібне фото — оберіть фото з медіатеки або товар", 422);
-    // Картка товару: фото товару завантажуємо ДО виклику ІІ — без фото не витрачаємо платні запити.
+    // Картка товару: фото товару завантажуємо ДО виклику ШІ — без фото не витрачаємо платні запити.
     const cardPhoto = !photo && product ? await this.productPhoto(product) : null;
 
     let text: { headline: string; subline: string; caption: string };
@@ -450,8 +450,8 @@ export class ContentService {
   }
 
   /**
-   * Фото товару для картки — ДО виклику ІІ. Не завантажилось (у продакшені): товар на добу випадає з
-   * автопілота, адмінам — одне повідомлення на добу про цей товар, і ContentError (запитів до ІІ не було).
+   * Фото товару для картки — ДО виклику ШІ. Не завантажилось (у продакшені): товар на добу випадає з
+   * автопілота, адмінам — одне повідомлення на добу про цей товар, і ContentError (запитів до ШІ не було).
    */
   private async productPhoto(product: Product): Promise<Buffer | null> {
     const photo = await this.d.loadPhoto(product.imageUrl).catch((e) => (log.warn({ sku: product.sku, err: String(e) }, "content.photo_load_failed"), null));
@@ -579,7 +579,7 @@ export class ContentService {
     const s = await this.d.settings.all();
     const liveOnly = !!this.d.livePhotoOnly && !!p.slotKey && p.channels.some((c) => c !== "THREADS");
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [], livePhoto: liveOnly });
-    // Фото — ДО виклику ІІ: немає ні фото з медіатеки, ні фото товару → не витрачаємо запити.
+    // Фото — ДО виклику ШІ: немає ні фото з медіатеки, ні фото товару → не витрачаємо запити.
     const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
     if (liveOnly && !photo) throw new ContentError(NO_LIVE_PHOTO, 422);
     const cardPhoto = photo ? null : await this.productPhoto(product);

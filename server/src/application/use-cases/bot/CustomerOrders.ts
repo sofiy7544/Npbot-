@@ -5,9 +5,9 @@
  *   - скасувати можна лише своє (Telegram-id → клієнт із підтвердженим номером або його діалог з ботом)
  *     і лише без грошей і посилки (domain/customer-cancel.ts) — і лише після кнопки «Так, скасувати»;
  *   - скасування йде звичайним OrderService.update (резерв повертається на склад, подія в історії замовлення),
- *     клієнту — підтвердження в діалог (його бачить і ІІ, і CRM), адмінам — в особисті.
+ *     клієнту — підтвердження в діалог (його бачить і ШІ, і CRM), адмінам — в особисті.
  *
- * Інші канали (Instagram / Facebook) кнопок не мають — там список лише для ІІ, скасування робить менеджер.
+ * Інші канали (Instagram / Facebook) кнопок не мають — там список лише для ШІ, скасування робить менеджер.
  */
 import type { Conversation, Prisma, PrismaClient } from "@prisma/client";
 import {
@@ -82,15 +82,15 @@ export class CustomerOrders {
     }));
   }
 
-  /** Замовлення в роботі для користувача Telegram (команда /order, ІІ). */
+  /** Замовлення в роботі для користувача Telegram (команда /order, ШІ). */
   async openForTg(tgUserId: number): Promise<CustomerOrderLine[]> {
     const where = await this.ownerWhere(tgUserId);
     return where ? this.query(where, true) : [];
   }
 
   /**
-   * Інструмент ІІ «my_orders»: надсилає клієнту список (у Telegram — з кнопками «Скасувати» під неоплаченими)
-   * і повертає його для ІІ. sent=false — надіслати не вдалося.
+   * Інструмент ШІ «my_orders»: надсилає клієнту список (у Telegram — з кнопками «Скасувати» під неоплаченими)
+   * і повертає його для ШІ. sent=false — надіслати не вдалося.
    */
   async showInDialog(conv: Conversation): Promise<{ lines: CustomerOrderLine[]; sent: boolean; buttons: boolean }> {
     const tg = conv.channel === "TELEGRAM" && /^\d{1,18}$/.test(conv.externalThreadId);
@@ -135,7 +135,7 @@ export class CustomerOrders {
     const admins = this.d.admins?.() ?? null;
     if (admins) await admins.send(adminCancelText({ number: o.number, total: Number(o.total), items, who })).catch((e) => log.warn({ err: String(e) }, "customer_cancel.admin_dm_failed"));
 
-    // Підтвердження — у діалог з ботом (тоді його бачить ІІ та CRM «Діалоги»). Немає діалогу — скаже обробник кнопки.
+    // Підтвердження — у діалог з ботом (тоді його бачить ШІ та CRM «Діалоги»). Немає діалогу — скаже обробник кнопки.
     const conv = await this.d.prisma.conversation.findUnique({
       where: { channel_externalThreadId: { channel: "TELEGRAM", externalThreadId: String(tgUserId) } },
     });

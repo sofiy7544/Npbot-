@@ -68,7 +68,7 @@ export async function registerMetaWebhook(
       const own = ownIds();
       const parsed = parseMetaEvents(body.json);
       const events = parsed.messages.filter((m) => !own.has(m.senderId));
-      // Ехо від нашого ж застосунку (відправка з CRM / ІІ) уже записане — відсіюємо одразу.
+      // Ехо від нашого ж застосунку (відправка з CRM / ШІ) уже записане — відсіюємо одразу.
       const echoes = parsed.echoes.filter((e) => !e.appId || e.appId !== cfg.META_APP_ID);
       const comments = parsed.comments;
       reply.code(200).send({ ok: true });

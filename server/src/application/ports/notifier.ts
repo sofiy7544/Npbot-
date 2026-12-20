@@ -12,7 +12,7 @@ export interface OrderNotifier {
   orderCreated(order: OrderWithItems): Promise<void>;
   /** Коротке повідомлення про подію замовлення (ТТН, отримано, відмова…). */
   orderUpdate(order: Order, text: string): Promise<void>;
-  /** Діалог потребує людини: нове повідомлення без ІІ, передача менеджеру тощо. */
+  /** Діалог потребує людини: нове повідомлення без ШІ, передача менеджеру тощо. */
   conversationAlert(conv: ConversationRef, text: string): Promise<void>;
 }
 

@@ -37,6 +37,12 @@
   // Мови й теми (етап 5): словник у i18n.js, переклад інтерфейсу — там само.
   var I18N = window.CRM_I18N || null;
   function t(key, vars) { return I18N ? I18N.t(key, vars) : key; }
+  /** Форма слова після числа (uk/ru): 1, 21 → one; 2–4, 22–24 → few; 0, 5–20, 11–14 → many. */
+  function plural(n, one, few, many) {
+    var m = Math.abs(Math.floor(Number(n) || 0)) % 100, d = m % 10;
+    if (m > 10 && m < 20) return many;
+    return d === 1 ? one : d >= 2 && d <= 4 ? few : many;
+  }
   function loc() { return I18N ? I18N.locale() : "uk-UA"; }
   var state = { status: "", q: "", page: 1, stats: null, current: null, user: null, tab: "overview", lastOrders: [] };
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -574,7 +580,7 @@
       return runBulk("customers", a === "tag-add" ? { action: "tags", addTags: [tag] } : { action: "tags", removeTags: [tag] }, a === "tag-add" ? "Тег додано" : "Тег прибрано");
     }
     if (a === "delete") {
-      if (!window.confirm("Видалити вибраних клієнтів (" + n + ") назавжди?\nВидаляються лише клієнти без замовлень, переписки й відправлень — решту буде пропущено. Скасувати це неможливо.")) return;
+      if (!window.confirm("Видалити вибраних клієнтів (" + n + ") назавжди?\nВидаляються лише клієнти без замовлень, листування й відправлень — решту буде пропущено. Скасувати це неможливо.")) return;
       return runBulk("customers", { action: "delete" }, "Видалення");
     }
   });
@@ -1470,7 +1476,7 @@
     if (m.direction === "IN") return esc((m.meta && m.meta.fromName) || c.title || "Клієнт");
     if (m.author === "manager:instagram") return "👤 Менеджер · в Instagram";
     if (m.author === "manager:facebook") return "👤 Менеджер · у Facebook";
-    if (m.author === "ai") return "🤖 ІІ-асистент";
+    if (m.author === "ai") return "🤖 ШІ-асистент";
     if (m.author === "ai:auto") return "🤖 ШІ (авто)";
     if (m.author === "bot") return "🛍 Бот магазину";
     if (m.authorName && /^manager:/.test(m.author || "")) return "👤 " + esc(m.authorName);
@@ -1511,8 +1517,8 @@
       var n = $("#aiNotice");
       n.hidden = !!d.aiConfigured;
       n.textContent = d.aiConfigured ? "" : d.aiKey
-        ? "ІІ-асистент вимкнений у Налаштуваннях — на всі повідомлення відповідає менеджер."
-        : "ІІ-асистент не підключений (CRM → Налаштування → ІІ) — на всі повідомлення відповідає менеджер.";
+        ? "ШІ-асистент вимкнений у Налаштуваннях — на всі повідомлення відповідає менеджер."
+        : "ШІ-асистент не підключений (CRM → Налаштування → ШІ) — на всі повідомлення відповідає менеджер.";
       renderDialogList();
     }).catch(function (e) { toast(e.message, true); });
   }
@@ -1521,7 +1527,7 @@
     if (!dlg.list.length) {
       var onlyTg = (dialogChannels() || []).join() === "TELEGRAM";
       $("#dialogList").innerHTML = '<div class="empty"><div class="empty__icon">' + icon("dialogs", "ico--xl") + "</div><p>" +
-        (onlyTg ? "Діалогів поки немає. Тут з’являться переписки з Telegram-ботом." : "Діалогів поки немає. Тут з’являться переписки з Instagram, Facebook і Telegram.") + "</p></div>";
+        (onlyTg ? "Діалогів поки немає. Тут з’явиться листування з Telegram-ботом." : "Діалогів поки немає. Тут з’явиться листування з Instagram, Facebook і Telegram.") + "</p></div>";
       return;
     }
     $("#dialogList").innerHTML = dlg.list.map(function (c) {
@@ -1530,7 +1536,7 @@
       var tags = (c.handoffs || c.handoffReason ? '<span class="tag tag--bad" title="' + esc(c.handoffReason || "") + '">потрібен менеджер</span>' : "") +
         (c.receiptAt ? '<span class="tag tag--warn">🧾 чек отримано — перевірити</span>' : "") +
         (c.optOut ? '<span class="tag" title="Клієнт написав «стоп» — без нагадувань">стоп</span>' : "") +
-        (c.aiEnabled ? '<span class="tag tag--ok">ІІ</span>' : "") +
+        (c.aiEnabled ? '<span class="tag tag--ok">ШІ</span>' : "") +
         (c.status === "CLOSED" ? '<span class="tag">закритий</span>' : "") +
         (c.ordersCount ? '<span class="tag tag--warn">замовлень: ' + c.ordersCount + "</span>" : "");
       return '<button type="button" class="dlg' + (String(c.id) === String(dlg.currentId) ? " is-active" : "") + (c.unreadCount ? " is-unread" : "") +
@@ -1599,7 +1605,7 @@
         '<button type="button" class="btn btn--ghost dv__back" data-act="back" aria-label="Назад до діалогів">' + icon("back") + "<span>Діалоги</span></button>" +
         '<h2 class="dv__title">' + chan(c.channel) + "<span>" + esc(ch) + "</span></h2></div>" +
       '<div class="dv__msgs"><p class="notice">Канал вимкнено в налаштуваннях.</p>' +
-      '<p class="sub">Переписка збережена, але поки канал вимкнено, її не видно, ІІ тут не відповідає, а нагадування й сповіщення не надсилаються. ' +
+      '<p class="sub">Листування збережено, але поки канал вимкнено, його не видно, ШІ тут не відповідає, а нагадування й сповіщення не надсилаються. ' +
         (isOwner() ? "Увімкнути: Налаштування → Діалоги: канали." : "Увімкнути може власник у Налаштуваннях.") + "</p>" +
       (isOwner() ? '<p><button type="button" class="btn btn--sm" data-go-dlg-settings>Відкрити налаштування каналів</button></p>' : "") + "</div>";
   }
@@ -1617,7 +1623,7 @@
     var isComment = !!c.comment;
     var warn = "";
     if (!c.windowOpen) warn = '<p class="notice">Минуло понад 7 днів від останнього повідомлення клієнта — Meta не дозволяє писати першими. Дочекайтесь, поки клієнт напише.</p>';
-    else if (c.humanAgent) warn = '<p class="notice">Минуло понад 24 години — ІІ вже не може відповісти. Ваша відповідь піде з позначкою «живий менеджер» (Meta дозволяє до 7 днів).</p>';
+    else if (c.humanAgent) warn = '<p class="notice">Минуло понад 24 години — ШІ вже не може відповісти. Ваша відповідь піде з позначкою «живий менеджер» (Meta дозволяє до 7 днів).</p>';
     else if (!c.live) warn = '<p class="notice">Відправка в ' + esc(CHANNEL[c.channel] ? CHANNEL[c.channel][1] : c.channel) + " не налаштована на сервері — відповідь збережеться лише в CRM.</p>";
 
     $("#dialogView").innerHTML =
@@ -1625,10 +1631,10 @@
         '<button type="button" class="btn btn--ghost dv__back" data-act="back" aria-label="Назад до діалогів">' + icon("back") + "<span>Діалоги</span></button>" +
         '<h2 class="dv__title">' + ava(c, "ava--sm") + "<span>" + esc(who(c)) + "</span></h2>" +
         '<div class="dv__tools">' +
-        (isComment ? '<span class="tag" title="Відповідь на коментар — публічна, під постом. ІІ сюди не пише.">Коментар під постом</span>' :
+        (isComment ? '<span class="tag" title="Відповідь на коментар — публічна, під постом. ШІ сюди не пише.">Коментар під постом</span>' :
          isThreads ? '<span class="tag" title="У Threads відповідь публічна. Під нашими постами ШІ може відповісти сам («Авто-відповіді», з лімітами); скарги, повернення й негатив — лише менеджер">ШІ пропонує · авто — за правилами</span>' :
-          '<label class="switch" title="' + (aiConfigured ? "ІІ-асистент відповідає сам" : "ІІ не налаштований на сервері") + '">' +
-          '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ІІ відповідає</label>") +
+          '<label class="switch" title="' + (aiConfigured ? "ШІ-асистент відповідає сам" : "ШІ не налаштований на сервері") + '">' +
+          '<input type="checkbox" data-act="ai"' + (c.aiEnabled ? " checked" : "") + "> ШІ відповідає</label>") +
         '<button type="button" class="btn btn--sm" data-act="order" data-write>' + icon("receipt") + " Оформити замовлення</button>" +
         (c.status === "CLOSED"
           ? '<button type="button" class="btn btn--sm" data-act="reopen" data-write>Відкрити</button>'
@@ -1649,8 +1655,8 @@
       (isComment ? '<label class="switch dv__private"><input type="checkbox" id="dvPrivate"> Відповісти в особисті (Direct / Messenger), а не під постом</label>' : "") +
       (c.manual ? '<p class="sub">Діалог додано вручну: CRM нічого не надсилає сама. Надішліть відповідь на платформі, а тут збережіть її текст — це історія для команди.</p>' : "") +
       (isComment ? '<p class="sub">Відповідь видно всім під постом. Ціни й домовленості краще писати в особисті — позначте галочку вище (Meta дозволяє одне особисте повідомлення на коментар протягом 7 днів).</p>' :
-       isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. Скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
-        : '<p class="sub">Коли Ви відповідаєте, ІІ в цьому діалозі вимикається — увімкніть перемикач «ІІ відповідає», щоб повернути автовідповіді.</p>') +
+       isThreads ? '<p class="sub">Відповідь у Threads — публічна, під коментарем клієнта. Ціни — лише з каталогу; посилання — лише на сайт або @StanSmayBot. На скарги, повернення й проблеми із замовленням ШІ сам не відповідає.</p>'
+        : '<p class="sub">Коли Ви відповідаєте, ШІ в цьому діалозі вимикається — увімкніть перемикач «ШІ відповідає», щоб повернути автовідповіді.</p>') +
       "</div>";
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
@@ -1667,7 +1673,7 @@
       return '<a href="#dialog-' + esc(r.id) + '" class="ordlink" data-open-dialog="' + esc(r.id) + '">' + esc(ch) + " · " + esc(what) + "</a>";
     }).join(" ") + "</div>";
   }
-  // Етап 10: «потрібен менеджер» (причина + чернетка ІІ) і «чек отримано — перевірити».
+  // Етап 10: «потрібен менеджер» (причина + чернетка ШІ) і «чек отримано — перевірити».
   function flagsBox(c) {
     var out = "";
     if (c.handoffReason) out += '<div class="box box--warn dv__flag"><span class="tag tag--bad">потрібен менеджер</span> <b>' + esc(c.handoffReason) + "</b>" +
@@ -1680,13 +1686,13 @@
       (c.followUpAt ? " · нагадування надіслано " + esc(dt(c.followUpAt)) : "") + (c.optOut ? " · клієнт написав «стоп»" : "") + "</p>";
     return out;
   }
-  // Чернетка ІІ — пропозиція над полем вводу: «Надіслати» або «Змінити» (вставити в поле).
+  // Чернетка ШІ — пропозиція над полем вводу: «Надіслати» або «Змінити» (вставити в поле).
   function loadHandoff(id) {
     return api("/conversations/" + id + "/handoff").then(function (d) {
       var el = $("#dvHandoff");
       if (!el || !dlg.current || String(dlg.current.id) !== String(id)) return;
       el.innerHTML = (d.drafts || []).map(function (x) {
-        return '<div class="suggest suggest--handoff" data-hdraft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Чернетка ІІ · потрібен менеджер</div>" +
+        return '<div class="suggest suggest--handoff" data-hdraft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Чернетка ШІ · потрібен менеджер</div>" +
           '<p class="suggest__text">' + esc(x.text) + "</p>" +
           '<div class="row-inline" data-write><button type="button" class="btn btn--sm btn--ghost" data-hdraft-use>Змінити</button>' +
           '<button type="button" class="btn btn--sm btn--primary" data-hdraft-send>Надіслати</button></div></div>';
@@ -1703,8 +1709,8 @@
           ? '<span class="tag tag--bad">потрібен менеджер</span> <span class="sub">' + esc(x.handoff) + " — ШІ сам не надсилає</span>"
           : x.auto
             ? '<span class="tag tag--ok">ШІ (авто)</span> <span class="sub">надішлеться автоматично за хвилину-дві (ліміти: 100/добу, ≥ 60 с). Можна змінити або відхилити.</span>'
-            : '<span class="sub">💡 Чернетка ІІ — надішлеться лише після вашого підтвердження</span>';
-        return '<div class="suggest' + (x.handoff ? " suggest--handoff" : "") + '" data-draft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Пропозиція ІІ</div>" + head +
+            : '<span class="sub">💡 Чернетка ШІ — надішлеться лише після вашого підтвердження</span>';
+        return '<div class="suggest' + (x.handoff ? " suggest--handoff" : "") + '" data-draft="' + esc(x.id) + '"><div class="suggest__h">' + icon("sparkles") + "Пропозиція ШІ</div>" + head +
           (x.error ? ' <span class="cp__err">' + esc(x.error) + "</span>" : "") +
           '<textarea class="inp" rows="2" maxlength="500" data-draft-text aria-label="Текст чернетки">' + esc(x.text) + "</textarea>" +
           '<div class="row-inline" data-write><button type="button" class="btn btn--sm btn--ghost" data-draft-act="reject">Відхилити</button>' +
@@ -1769,7 +1775,7 @@
   $("#dialogView").addEventListener("change", function (e) {
     if (e.target.dataset.act !== "ai" || !dlg.current) return;
     var on = e.target.checked;
-    patchDialog(dlg.current.id, { aiEnabled: on }, on ? "ІІ знову відповідає в цьому діалозі" : "ІІ вимкнено — відповідаєте Ви");
+    patchDialog(dlg.current.id, { aiEnabled: on }, on ? "ШІ знову відповідає в цьому діалозі" : "ШІ вимкнено — відповідаєте Ви");
   });
   function patchDialog(id, body, msg) {
     api("/conversations/" + id, { method: "PATCH", body: body }).then(function () {
@@ -1941,7 +1947,7 @@
     var attnTotal = a.newOrders + a.confirmedNoTtn + a.atBranch + a.unreadDialogs + (a.receipts || 0) + (a.callbacks || 0);
     var whoName = state.user && state.user.kind !== "owner" ? ", " + state.user.name : "";
     var today = new Date().toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Kyiv" });
-    var prevNote = days === 1 ? "до вчора" : "до попер. " + days + " дн.";
+    var prevNote = days === 1 ? "з учора" : "з попер. " + days + " дн.";
 
     var srcTotal = d.bySource30d.reduce(function (s, x) { return s + x.orders; }, 0) || 1;
     var sources = d.bySource30d.map(function (x) {
@@ -2196,7 +2202,7 @@
       prod.list = d.items;
       prod.imageBase = d.imageBase || "";
       $("#productsNote").textContent = d.catalogSource === "db"
-        ? "Ціни й наявність звідси використовує ІІ-асистент і ручні замовлення. Зміни діють одразу."
+        ? "Ціни й наявність звідси використовують ШІ-асистент і ручні замовлення. Зміни діють одразу."
         : "Товари ще не завантажені в базу — натисніть «⟳ Нові з сайту».";
       renderProducts();
     }).catch(function (e) { toast(e.message, true); });
@@ -2303,7 +2309,7 @@
           swCell("inStock", "В наявності", "", p.inStock),
           "Кожна зміна залишку пишеться в журнал складу з причиною.") +
         group("Показ",
-          swCell("isActive", "Показувати", "ІІ пропонує, можна додати в замовлення", p.isActive) +
+          swCell("isActive", "Показувати", "ШІ пропонує, можна додати в замовлення", p.isActive) +
           swCell("oldPriceVerified", "Стара ціна перевірена", "Без цього закреслена ціна ніде не показується (сайт, бот, картки автопілота)", p.oldPriceVerified)) +
         group("Ціна",
           inCell("price", "Ціна, ₴", p.price, "number", ' min="1" required inputmode="numeric"') +
@@ -2314,7 +2320,7 @@
           inCell("category", "Категорія", p.category) +
           inCell("model", "Модель", p.model) + inCell("volume", "Об'єм", p.volume) + inCell("color", "Колір", p.color) +
           inCell("imageUrl", "Фото", p.imageUrl, "text", ' placeholder="img/q40-ash-front.webp"') +
-          '<label class="cell cell--stack cell--static"><span class="cell__sub">Опис для ІІ-асистента</span><textarea class="inp" name="desc" rows="4">' + esc(p.desc || "") + "</textarea></label>",
+          '<label class="cell cell--stack cell--static"><span class="cell__sub">Опис для ШІ-асистента</span><textarea class="inp" name="desc" rows="4">' + esc(p.desc || "") + "</textarea></label>",
           isOwner() ? "" : "Менеджер змінює лише залишок і «В наявності». Ціни, назви й видимість — власник.") +
         '<div class="sheet__foot" data-write><button class="btn btn--primary btn--lg" type="submit">' + (isNew ? "Додати товар" : "Зберегти") + "</button></div>" +
       "</form>");
@@ -2760,7 +2766,7 @@
   // ── Налаштування (власник) — згруповано, як «Параметри» в iOS ─────────
   var setv = { section: "" };
   var SET_SEC = {
-    team: ["Команда", "team", "blue"], integrations: ["Інтеграції", "link", "ok"], ai: ["ІІ-асистент", "ai", "indigo"],
+    team: ["Команда", "team", "blue"], integrations: ["Інтеграції", "link", "ok"], ai: ["ШІ-асистент", "ai", "indigo"],
     groups: ["Telegram-групи", "telegram", "blue"], requisites: ["Реквізити ФОП", "doc", "orange"],
     dialogs: ["Діалоги: канали", "dialogs", "pink"],
   };
@@ -2926,8 +2932,8 @@
           '<p class="sub" id="mstRes"></p></form></section>' +
 
       '<section data-set-sec="ai" hidden><form class="box" id="aiForm">' +
-        '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в увімкнених каналах (зараз — Telegram; Налаштування → «Діалоги: канали»)</label>" +
-        '<label class="field">Додаткові вказівки для ІІ (акції, тон, що не обіцяти). Діють з наступного повідомлення.' +
+        '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ШІ відповідає клієнтам в увімкнених каналах (зараз — Telegram; Налаштування → «Діалоги: канали»)</label>" +
+        '<label class="field">Додаткові вказівки для ШІ (акції, тон, що не обіцяти). Діють з наступного повідомлення.' +
         '<textarea class="inp" name="instructions" rows="5" maxlength="4000" placeholder="Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення.">' + esc(st["ai.instructions"]) + "</textarea></label>" +
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
         '<label class="switch"><input type="checkbox" name="followup"' + (st["followup.enabled"] ? " checked" : "") + "> Одне нагадування через 24 год тим, хто почав оформлення в Telegram і не завершив (10:00–21:00, «стоп» — більше не пишемо)</label>" +
@@ -2937,7 +2943,7 @@
 
       // 18.12.2026: які канали працюють у «Діалогах». Вимкнений — нічого не видаляється.
       '<section data-set-sec="dialogs" hidden><form class="box" id="dlgChForm">' +
-        '<p class="sub">Які канали показуються в «Діалогах» і де працює ІІ-продавець. Вимкнений канал нічого не видаляє: нові повідомлення тихо зберігаються, але їх не видно, ІІ не відповідає, нагадування й сповіщення не надсилаються, авто-відповіді Threads стоять. Повернути — поставити галочку.</p>' +
+        '<p class="sub">Які канали показуються в «Діалогах» і де працює ШІ-продавець. Вимкнений канал нічого не видаляє: нові повідомлення тихо зберігаються, але їх не видно, ШІ не відповідає, нагадування й сповіщення не надсилаються, авто-відповіді Threads стоять. Повернути — поставити галочку.</p>' +
         DLG_CHANNELS.map(function (c) {
           var on = (st["dialogs.channels"] || ["TELEGRAM"]).indexOf(c) >= 0;
           return '<label class="switch"><input type="checkbox" name="ch" value="' + c + '"' + (on ? " checked" : "") + "> " + esc(DLG_CH_LABEL[c]) + "</label>";
@@ -2947,7 +2953,7 @@
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). 19.12.2026: бот / Mini App / сайт їх НЕ надсилають (лише оплата карткою Mono); в Instagram їх надсилають менеджери вручну.
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
-        '<p class="sub">Бот, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — там оплата карткою за посиланням monobank (налаштування нижче). В Instagram клієнти платять переказом на ці реквізити (з 19.12.2026) — такі перекази сервер бачить через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається: бот не дасть ІІ написати клієнту реквізити.</p>' +
+        '<p class="sub">Бот, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — там оплата карткою за посиланням monobank (налаштування нижче). В Instagram клієнти платять переказом на ці реквізити (з 19.12.2026) — такі перекази сервер бачить через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається: бот не дасть ШІ написати клієнту реквізити.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
@@ -3009,7 +3015,7 @@
         "followup.enabled": f.get("followup") === "on",
         "report.daily": f.get("daily") === "on",
         "ttn.confirmInPosta": f.get("ttnPosta") === "on",
-      } }).then(function () { toast("Налаштування ІІ збережено"); });
+      } }).then(function () { toast("Налаштування ШІ збережено"); });
     } else if (e.target.id === "dlgChForm") {
       var chs = f.getAll("ch").map(String);
       if (!chs.length) { toast("Оберіть хоча б один канал", true); return; }
@@ -3503,7 +3509,7 @@
     if ((b = e.target.closest("[data-ig-open]"))) {
       var id = b.dataset.igOpen; IG.open[id] = !IG.open[id]; if (id === "instagram") IG.open.facebook = IG.open.instagram;
       renderIntegrations();
-      // Картка ІІ: ключ OpenAI вже збережено — підтягнути список моделей одразу.
+      // Картка ШІ: ключ OpenAI вже збережено — підтягнути список моделей одразу.
       var aic = igCard("ai");
       if (id === "ai" && IG.open.ai && !IG.aiModels && aic && (aic.extra || {}).provider === "openai" &&
         aic.fields.some(function (f) { return f.key === "OPENAI_API_KEY" && f.set; })) loadGptModels("");
@@ -3823,7 +3829,7 @@
         big(money(t.spend, cur), "витрачено", PERIOD[mk.period].toLowerCase(), "accent") +
         big(num(d.orders.count), "замовлень з Instagram / Facebook", uah(d.orders.revenue) + " виручки") +
         big(d.costPerOrder == null ? "—" : money(d.costPerOrder, cur), "реклама на 1 замовлення", d.roas == null ? "" : "окупність ×" + num(d.roas, 1)) +
-        big(num(t.results), "повідомлень і заявок", t.messages ? num(t.messages) + " переписок у Direct" : "") +
+        big(num(t.results), "повідомлень і заявок", t.messages ? num(t.messages) + " " + plural(t.messages, "розмова в Direct", "розмови в Direct", "розмов у Direct") : "") +
       "</div>" +
       '<div class="stats">' +
         kpi(num(t.impressions), "покази", t.reach ? "охоплення " + num(t.reach) : "") +
@@ -3836,7 +3842,7 @@
       '<section class="box"><h3>Кампанії</h3>' +
         (camps ? '<table class="table"><thead><tr><th>Кампанія</th><th>Бюджет</th><th>Витрачено</th><th>Кліки</th><th>Результати</th><th></th></tr></thead><tbody>' + camps + "</tbody></table>"
           : '<p class="sub">Кампаній немає.</p>') +
-        '<p class="sub">Результати — переписки в Direct/Messenger, заявки й покупки, які рахує Meta. Паузу ставить лише власник.</p></section>';
+        '<p class="sub">Результати — листування в Direct/Messenger, заявки й покупки, які рахує Meta. Паузу ставить лише власник.</p></section>';
   }
 
   // Сторінки
@@ -3852,7 +3858,7 @@
         return '<li><i class="dot ' + (c.ok ? "dot--ok" : "dot--bad") + '"></i>' + esc(c.label) + (c.hint && !c.ok ? '<div class="sub">→ ' + esc(c.hint) + "</div>" : "") + "</li>";
       }).join("");
       var avatar = p.avatar ? '<img class="pg__ava" src="' + esc(p.avatar) + '" alt="">' : '<span class="pg__ava pg__ava--empty">' + PAGE_ICON[p.kind] + "</span>";
-      var counters = [p.followers != null ? "<b>" + num(p.followers) + "</b> підписників" : "", p.posts != null ? "<b>" + num(p.posts) + "</b> публікацій" : ""].filter(Boolean).join(" · ");
+      var counters = [p.followers != null ? "Підписників: <b>" + num(p.followers) + "</b>" : "", p.posts != null ? "Публікацій: <b>" + num(p.posts) + "</b>" : ""].filter(Boolean).join(" · ");
       return '<section class="box pg">' +
         '<div class="pg__head">' + avatar + '<div><div class="sub">' + esc(PAGE_KIND[p.kind]) + ' <i class="dot ' + (p.ok ? "dot--ok" : "dot--bad") + '"></i></div>' +
         "<b>" + esc(p.name) + "</b>" + (p.handle ? ' <span class="sub">' + esc(p.handle) + "</span>" : "") + "</div></div>" +
@@ -4086,7 +4092,7 @@
     var foot = kind === "published"
       ? '<div class="sub">' + esc(dt(c.publishedAt)) + " · ❤️ " + num(c.likes) + " · 💬 " + num(c.replies) +
         (c.permalink ? ' · <a href="' + esc(c.permalink) + '" target="_blank" rel="noopener">наш коментар ↗</a>' : "") + "</div>"
-      : '<div class="sub">' + esc(c.lang || "") + (c.createdBy === "ai" ? " · текст ІІ" : "") + (c.approvedBy ? " · підтвердив " + esc(c.approvedBy) : "") + "</div>";
+      : '<div class="sub">' + esc(c.lang || "") + (c.createdBy === "ai" ? " · текст ШІ" : "") + (c.approvedBy ? " · підтвердив " + esc(c.approvedBy) : "") + "</div>";
     return '<article class="box tc" data-tc-id="' + esc(c.id) + '"><div class="tc__head"><span class="badge ' + st[1] + '">' + esc(st[0]) + "</span></div>" +
       target + (c.error ? '<p class="cp__err">' + esc(c.error) + "</p>" : "") + body + foot + "</article>";
   }
@@ -4112,7 +4118,7 @@
         kpi(d.insightsEnabled, "записів у пам'яті") +
       "</div>" +
       '<p class="sub">' + chip(d.connected, d.connected ? "Threads підключено" : "Threads не підключено (Налаштування → Threads)") + " " +
-        chip(d.ai, d.ai ? "коментарі пише ІІ" : "ІІ не підключено — чернеток не буде") + "</p>" +
+        chip(d.ai, d.ai ? "коментарі пише ШІ" : "ШІ не підключено — чернеток не буде") + "</p>" +
       (limits.length ? '<div class="notice"><b>Обмеження Threads API:</b><ul>' + limits.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" +
         (L.searchOwnOnly || L.searchBlocked ? '<p>Поки немає дозволу — надсилайте пости самі: вкладка «🔗 Додати пост» або посилання боту в особисті.</p>' : "") + "</div>" : "") +
       autoBox(auto) +
@@ -4151,7 +4157,7 @@
         "</article>";
     }).join("");
     $("#thBody").innerHTML =
-      '<p class="sub">Щогодини ІІ переглядає найкращі відповіді під знайденими постами й записує, <b>чому</b> вони спрацювали. Коментарі пишуться з опорою на ці записи; ' +
+      '<p class="sub">Щогодини ШІ переглядає найкращі відповіді під знайденими постами й записує, <b>чому</b> вони спрацювали. Коментарі пишуться з опорою на ці записи; ' +
         "оцінка росте, коли наші коментарі отримують лайки й відповіді. Вимкніть запис, якщо прийом вам не подобається.</p>" +
       (rows ? '<div class="mems">' + rows + "</div>" : '<p class="sub">Пам\'ять ще порожня — з\'явиться після першого аналізу.</p>');
   }
@@ -4182,7 +4188,7 @@
       '<div class="cp__body">' +
         '<div class="cp__meta"><b>' + C_KIND[p.kind] + '</b> <span class="badge ' + C_TONE[p.status] + '">' + esc(C_STATUS[p.status]) + "</span></div>" +
         '<div class="sub">' + esc(history ? (p.publishedAt ? "вийшло " + when(p.publishedAt) : "") : when(p.scheduledAt)) + " · " + esc((p.channels || []).map(function (c) { return CH_NAME[c] || c; }).join(" + ")) +
-          (p.createdBy === "ai" ? " · текст ІІ" : p.createdBy === "template" ? " · шаблон" : "") + "</div>" +
+          (p.createdBy === "ai" ? " · текст ШІ" : p.createdBy === "template" ? " · шаблон" : "") + "</div>" +
         (links ? '<div class="cp__links">' + links + "</div>" : "") +
         (p.error ? '<p class="cp__err">' + esc(p.error) + "</p>" : "") +
         (p.checkNote && p.checkNote !== "ok" ? '<p class="cp__err">🔎 Перевірка після виходу: ' + esc(p.checkNote) + "</p>" : p.checkNote === "ok" ? '<div class="sub">🔎 Перевірено після виходу — усе збігається</div>' : "") +
@@ -4213,7 +4219,7 @@
         kpi(o.awaiting, "чекають підтвердження") + kpi(o.scheduled, "заплановано") + kpi(o.publishedToday, "опубліковано сьогодні", o.failed ? o.failed + " з помилкою" : "") +
       "</div>" +
       '<p class="sub">' + chip(d.live.publish, d.live.publish ? "публікує в Instagram / Facebook" : "тестовий режим: публікація лише в CRM (немає токена сторінки)") + " " +
-        chip(d.live.ai, d.live.ai ? "тексти пише ІІ" : "тексти за шаблоном (ІІ не підключено)") +
+        chip(d.live.ai, d.live.ai ? "тексти пише ШІ" : "тексти за шаблоном (ШІ не підключено)") +
         (s["autopilot.threads"] ? " " + chip(d.live.threads, d.live.threads ? "публікує в Threads" : "Threads не підключено — пост піде лише в CRM") : "") + "</p>" +
       '<div class="grid-2">' +
       '<form class="box" id="apForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
@@ -4227,15 +4233,15 @@
         "</div>" +
         '<div class="row-inline">' + ch("INSTAGRAM") + ch("FACEBOOK") +
           '<label class="switch" title="Лише пости: текст до 500 символів у стилі Threads"><input type="checkbox" name="threads"' + (s["autopilot.threads"] ? " checked" : "") + dis + "> Threads (пости)</label></div>" +
-        '<label class="field">Вказівки для ІІ: тон, акції, про що писати' +
+        '<label class="field">Вказівки для ШІ: тон, акції, про що писати' +
           '<textarea class="inp" name="notes" rows="3" maxlength="2000"' + dis + ' placeholder="Напр.: до неділі −10% на Quencher 40oz; більше про IceFlow; без слова «дешево».">' + esc(s["autopilot.notes"]) + "</textarea></label>" +
         (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button>' : "") +
       "</form>" +
       '<section class="box"><h3>Згенерувати зараз</h3>' +
-        '<p class="sub">ІІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження.</p>' +
+        '<p class="sub">ШІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження.</p>' +
         '<label class="field">Товар<select class="inp" id="genSku"><option value="">Автоматично</option></select></label>' +
         '<details class="gen-own"' + (mk.genMedia ? " open" : "") + '><summary>Свій текст / фото з медіатеки</summary>' +
-          '<label class="field">Свій підпис (ІІ не переписує)<textarea class="inp" id="genText" rows="3" maxlength="2200" placeholder="Ваш текст поста. Порожньо — текст напише ІІ."></textarea></label>' +
+          '<label class="field">Свій підпис (ШІ не переписує)<textarea class="inp" id="genText" rows="3" maxlength="2200" placeholder="Ваш текст поста. Порожньо — текст напише ШІ."></textarea></label>' +
           '<label class="field">Фото з медіатеки (№)<input class="inp inp--num" id="genMedia" value="' + esc(mk.genMedia || "") + '" placeholder="напр. 12 — див. «Медіа»"></label>' +
           '<label class="switch"><input type="checkbox" id="genThreads"> Лише Threads (без фото — пост лише з текстом)</label>' +
         "</details>" +
@@ -4532,7 +4538,7 @@
         '<span class="cell__body"><span class="cell__title">' + esc(p.name) + "</span>" +
         '<span class="cell__sub">' + esc(sub) + "</span>" +
         ((p.low || p.suggest) ? '<span class="cell__tags">' + (p.low ? '<span class="tag tag--warn">мало</span> ' : "") + (p.suggest ? '<span class="tag' + (p.urgent ? " tag--warn" : "") + '">дозамовити ~' + num(p.suggest) + " шт</span>" : "") + "</span>" : "") + "</span>" +
-        '<span class="cell__value"><span class="stockq' + (p.low ? " is-low" : "") + '">' + (p.stockQty == null ? '<span class="sub">не веду</span>' : "<b>" + avail + '</b><span class="sub">вільно</span>') + "</span></span>" + CHEV + "</button>";
+        '<span class="cell__value"><span class="stockq' + (p.low ? " is-low" : "") + '">' + (p.stockQty == null ? '<span class="sub">облік не ведеться</span>' : "<b>" + avail + '</b><span class="sub">вільно</span>') + "</span></span>" + CHEV + "</button>";
     }).join("");
     $("#prodWarehouse").innerHTML = hintsHtml(d.startHints) +
       '<div class="stats">' + kpi(num(T.units), "шт на складі") + kpi(num(T.reserved), "у резерві під замовлення") +
@@ -4801,7 +4807,7 @@
 
     var warn = [];
     if (c.missing.length) {
-      warn.push("<b>Прибуток не рахується:</b> немає собівартості для " + c.missing.length + " " + (c.missing.length === 1 ? "товару" : "товарів") +
+      warn.push("<b>Прибуток не рахується:</b> немає собівартості для " + c.missing.length + " " + plural(c.missing.length, "товару", "товарів", "товарів") +
         " (" + c.missing.reduce(function (s, m) { return s + m.units; }, 0) + " шт отримано за період): " +
         esc(c.missing.slice(0, 6).map(function (m) { return m.name; }).join(", ")) + (c.missing.length > 6 ? "…" : "") +
         ' <button type="button" class="btn btn--sm" data-fin-fill>Вказати собівартість</button>');
@@ -4823,9 +4829,9 @@
       "</div>" +
       '<h3 class="fin-h">Гроші</h3><div class="kgrid">' +
         fcard("Надійшло", uah(d.cash.inflow), note("передопл. " + uah(d.cash.prepay) + " · наложка " + uah(d.cash.cod) + (d.cash.full ? " · повна оплата " + uah(d.cash.full) : "")), "Гроші за замовленнями: передоплата — на дату замовлення, наложка — коли посилку отримано. Одна оплата рахується один раз.") +
-        fcard("Витрачено", uah(d.cash.outflow), note("усі витрати, з закупівлею"), "Усі внесені витрати (включно із закупівлею товару й поверненнями) + Meta Ads.") +
+        fcard("Витрачено", uah(d.cash.outflow), note("усі витрати, із закупівлею"), "Усі внесені витрати (включно із закупівлею товару й поверненнями) + Meta Ads.") +
         fcard("Рух коштів", uah(d.cash.net), note("надійшло − витрачено"), "Скільки грошей додалось (або зменшилось) за період.", d.cash.net < 0 ? "kc--warn" : "") +
-        fcard("Очікуємо наложку", uah(d.receivables.sum), note(d.receivables.orders + " посилок у дорозі"), "Наложка за відправленими, ще не отриманими посилками (зараз, не за період).") +
+        fcard("Очікуємо наложку", uah(d.receivables.sum), note(d.receivables.orders + " " + plural(d.receivables.orders, "посилка в дорозі", "посилки в дорозі", "посилок у дорозі")), "Наложка за відправленими, ще не отриманими посилками (зараз, не за період).") +
         fcard("Чекають оплати", uah(d.awaitingPayment.sum), note(d.awaitingPayment.orders + " замовл. з передоплатою"), "Нові й підтверджені замовлення з повною передоплатою, які ще не сплачені.") +
         fcard("Оборот замовлень", uah(d.turnover.sum), note(d.turnover.orders + " замовл. · відмови " + d.returns.orders), "Усі замовлення, створені за період, без скасованих, відмов і повернень (як на «Огляді»). Це ще не гроші.") +
       "</div>" +
@@ -5260,7 +5266,7 @@
     }
   });
 
-  // ── Закупки й постачальники (лише власник) ───────────────────
+  // ── Закупівлі й постачальники (лише власник) ───────────────────
   // Прийняти на склад — один раз (сервер), оплата — витрата «Закупівля товару» у «Фінансах».
   var pur = { items: null, sup: [], products: [], sugg: [], draft: null, status: "" };
   var PUR_ST = { DRAFT: ["Чернетка", ""], ORDERED: ["Замовлено", "warn"], RECEIVED: ["Прийнято", "ok"], CANCELLED: ["Скасовано", "bad"] };
@@ -5287,9 +5293,9 @@
       '<p class="pur-total">Разом: <b class="num">' + uah(pur.draft.lines.reduce(function (s, l) { return s + (Number(l.qty) || 0) * (Number(l.unitCost) || 0); }, 0)) + "</b></p>";
   }
   function purForm() {
-    if (!pur.draft) return '<button class="btn btn--primary" type="button" data-pur-new>+ Нова закупка</button>';
+    if (!pur.draft) return '<button class="btn btn--primary" type="button" data-pur-new>+ Нова закупівля</button>';
     var used = {}; pur.draft.lines.forEach(function (l) { used[l.productId] = 1; });
-    return '<form class="box" id="purForm"><h3 class="fin-h">Нова закупка</h3>' +
+    return '<form class="box" id="purForm"><h3 class="fin-h">Нова закупівля</h3>' +
       (pur.sup.length ? "" : '<p class="sub">Спочатку додайте постачальника нижче.</p>') +
       '<div class="fin-form"><label class="field">Постачальник<select class="inp" name="supplier" required>' +
         '<option value="">— оберіть —</option>' + pur.sup.map(function (s) { return '<option value="' + esc(s.id) + '"' + (pur.draft.supplierId === s.id ? " selected" : "") + ">" + esc(s.name) + "</option>"; }).join("") +
@@ -5324,7 +5330,7 @@
     var open = pur.items.filter(function (p) { return p.status === "DRAFT" || p.status === "ORDERED"; }).length;
     var urgent = pur.sugg.filter(function (s) { return s.urgent; }).length;
     var html = '<div class="kgrid">' +
-      fcard("Відкриті закупки", num(open), note("чернетки й замовлені")) +
+      fcard("Відкриті закупівлі", num(open), note("чернетки й замовлені")) +
       fcard("Борг постачальникам", uah(debt), note("сума − оплати"), "", debt > 0 ? "kc--warn" : "") +
       fcard("Що дозамовити", num(pur.sugg.length), note(urgent ? urgent + " терміново" : "за швидкістю продажів"), "Склад: запас на 14 + 7 днів за продажами останніх 30 днів.", urgent ? "kc--warn" : "") + "</div>";
     html += '<div class="pur-new">' + purForm() + "</div>";
@@ -5335,16 +5341,16 @@
             '</td><td data-l="Вистачить">' + (s.daysLeft == null ? "—" : num(s.daysLeft) + " дн") + '</td><td data-l="Рекомендовано" class="num"><b>' + num(s.suggest) + "</b></td></tr>";
         }).join("") + "</tbody></table></div>";
     }
-    html += '<h3 class="fin-h">Закупки</h3><div class="seg fin-seg pur-seg" role="group" aria-label="Статус">' +
+    html += '<h3 class="fin-h">Закупівлі</h3><div class="seg fin-seg pur-seg" role="group" aria-label="Статус">' +
       [["", "Усі"], ["DRAFT", "Чернетки"], ["ORDERED", "Замовлені"], ["RECEIVED", "Прийняті"]].map(function (s) {
         return '<button type="button" class="' + (pur.status === s[0] ? "is-active" : "") + '" aria-pressed="' + (pur.status === s[0]) + '" data-pur-st="' + s[0] + '">' + esc(s[1]) + "</button>";
       }).join("") + "</div>";
-    html += pur.items.length ? pur.items.map(purCard).join("") : '<p class="sub">Закупок ще немає.</p>';
+    html += pur.items.length ? pur.items.map(purCard).join("") : '<p class="sub">Закупівель ще немає.</p>';
     html += '<div class="box"><h3 class="fin-h">Постачальники</h3>' +
-      (pur.sup.length ? '<table class="table"><thead><tr><th>Назва</th><th>Контакт</th><th>Закупок</th><th>На суму</th><th>Борг</th><th></th></tr></thead><tbody>' +
+      (pur.sup.length ? '<table class="table"><thead><tr><th>Назва</th><th>Контакт</th><th>Закупівель</th><th>На суму</th><th>Борг</th><th></th></tr></thead><tbody>' +
         pur.sup.map(function (s) {
           return '<tr><td data-l="Назва"><b>' + esc(s.name) + "</b>" + (s.note ? '<div class="sub">' + esc(s.note) + "</div>" : "") + '</td><td data-l="Контакт">' + esc([s.contact, s.phone].filter(Boolean).join(" · ") || "—") +
-            '</td><td data-l="Закупок" class="num">' + num(s.purchases) + '</td><td data-l="На суму" class="num">' + uah(s.total) + '</td><td data-l="Борг" class="num' + (s.debt ? " neg" : "") + '">' + uah(s.debt) +
+            '</td><td data-l="Закупівель" class="num">' + num(s.purchases) + '</td><td data-l="На суму" class="num">' + uah(s.total) + '</td><td data-l="Борг" class="num' + (s.debt ? " neg" : "") + '">' + uah(s.debt) +
             '</td><td><button class="btn btn--ghost btn--sm" type="button" data-sup-arch="' + s.id + '"' + (s.debt ? " disabled title=\"Є борг\"" : "") + ">В архів</button></td></tr>";
         }).join("") + "</tbody></table>" : '<p class="sub">Постачальників ще немає.</p>') +
       '<form class="fin-form" id="supForm"><label class="field">Назва<input class="inp" name="name" required minlength="2" maxlength="120"></label>' +
@@ -5375,7 +5381,7 @@
     if ((b = e.target.closest("[data-pur-st]"))) { pur.status = b.dataset.purSt; loadPurchases(); return; }
     if ((b = e.target.closest("[data-sup-arch]"))) {
       var s = pur.sup.find(function (x) { return x.id === b.dataset.supArch; });
-      if (!s || !confirm("Перенести «" + s.name + "» в архів? Історія закупок збережеться.")) return;
+      if (!s || !confirm("Перенести «" + s.name + "» в архів? Історія закупівель збережеться.")) return;
       api("/suppliers/" + s.id, { method: "DELETE" }).then(function () { toast("Постачальника перенесено в архів"); loadPurchases(); }).catch(function (er) { toast(er.message, true); });
       return;
     }
@@ -5386,10 +5392,10 @@
         if (!confirm("Прийняти " + p.no + " на склад? Залишки збільшаться на " + p.items.reduce(function (s, i) { return s + i.qty; }, 0) + " шт. Це робиться один раз.")) return;
         body.updateCost = confirm("Записати ціни закупівлі як нову собівартість товарів?\n\nOK — так (минулі продажі не зміняться)\nСкасувати — залишити собівартість як є");
       }
-      if (act === "cancel" && !confirm("Скасувати закупку " + p.no + "?")) return;
+      if (act === "cancel" && !confirm("Скасувати закупівлю " + p.no + "?")) return;
       b.disabled = true;
       api("/purchases/" + p.id + "/" + act, { method: "POST", body: body }).then(function (r) {
-        toast(act === "receive" ? "Прийнято на склад" + (r.purchase.costsUpdated && r.purchase.costsUpdated.length ? " · собівартість оновлено: " + r.purchase.costsUpdated.length : "") : act === "ordered" ? "Позначено «Замовлено»" : "Закупку скасовано");
+        toast(act === "receive" ? "Прийнято на склад" + (r.purchase.costsUpdated && r.purchase.costsUpdated.length ? " · собівартість оновлено: " + r.purchase.costsUpdated.length : "") : act === "ordered" ? "Позначено «Замовлено»" : "Закупівлю скасовано");
         loadPurchases();
       }).catch(function (er) { toast(er.message, true); b.disabled = false; });
     }

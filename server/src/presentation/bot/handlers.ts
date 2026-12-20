@@ -45,7 +45,7 @@ export type Handlers = {
   /** Адміни — можуть натискати кнопку в будь-якому чаті. */
   adminIds: readonly number[];
   /**
-   * Етап 2: особисті повідомлення від клієнтів → ІІ-асистент (TG_CUSTOMER_CHAT=true).
+   * Етап 2: особисті повідомлення від клієнтів → ШІ-асистент (TG_CUSTOMER_CHAT=true).
    * null — бот працює як раніше (лише розбір замовлень для операторів).
    */
   customerChat?: HandleIncomingMessageUseCase | null;
@@ -131,7 +131,7 @@ type NonTextMessage = {
 
 /**
  * Позначка для «Діалогів» замість тексту. Пояснення «бот не може прослухати» бачить і менеджер у CRM,
- * і ІІ-продавець — щоб він попросив написати текстом, а не вигадував зміст. null — не наш тип.
+ * і ШІ-продавець — щоб він попросив написати текстом, а не вигадував зміст. null — не наш тип.
  */
 export function nonTextPlaceholder(m: NonTextMessage): { kind: string; text: string } | null {
   const withCaption = (t: string) => (m.caption?.trim() ? `${t}\n${m.caption.trim()}` : t);
@@ -174,7 +174,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   };
   /** Клієнт магазину: особистий чат і не оператор. */
   const isShopper = (ctx: Context): boolean => ctx.chat?.type === "private" && !isStaff(ctx);
-  /** Клієнт, чиї повідомлення обробляє ІІ-асистент (TG_CUSTOMER_CHAT=true). */
+  /** Клієнт, чиї повідомлення обробляє ШІ-асистент (TG_CUSTOMER_CHAT=true). */
   const isCustomer = (ctx: Context): boolean => !!deps.customerChat && isShopper(ctx);
   const site = () => (deps.shop?.siteUrl() || "https://stanleybrand.com.ua").replace(/\/+$/, "");
   /** Етап 12: Mini App (https) або "". */
@@ -258,7 +258,7 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
   bot.command("client", async (ctx) => {
     if (!isAdmin(ctx) || ctx.chat.type !== "private") return;
     clientMode.add(ctx.from!.id);
-    await ctx.reply("🧪 <b>Режим клієнта увімкнено.</b> Тепер пишіть мені як покупець — відповідатиме ІІ-продавець, діалог з'явиться в CRM «Діалоги».\nПовернутися в режим адміна — /admin", { parse_mode: "HTML" });
+    await ctx.reply("🧪 <b>Режим клієнта увімкнено.</b> Тепер пишіть мені як покупець — відповідатиме ШІ-продавець, діалог з'явиться в CRM «Діалоги».\nПовернутися в режим адміна — /admin", { parse_mode: "HTML" });
     await sendWelcome(ctx);
   });
   bot.command("admin", async (ctx) => {
@@ -560,7 +560,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     // Етап 8: адмін в особистому чаті — посилання на пост Threads / текст поста / «крутий коментар:».
     if (await handleLinkMessage(ctx, ctx.message.text)) return;
 
-    // Клієнт пише боту в особисті → ІІ-асистент / менеджер у CRM «Діалоги».
+    // Клієнт пише боту в особисті → ШІ-асистент / менеджер у CRM «Діалоги».
     if (isCustomer(ctx) && deps.customerChat) {
       const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
       try {
@@ -581,7 +581,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     }
 
     // Особистий чат: розбір замовлення на ТТН — лише для адміна. Клієнт сюди не потрапляє ніколи
-    // (навіть якщо ІІ-продавця вимкнено) — інакше він побачив би службові відповіді про ТТН.
+    // (навіть якщо ШІ-продавця вимкнено) — інакше він побачив би службові відповіді про ТТН.
     if (ctx.chat.type === "private" && !isStaff(ctx)) {
       if (!deps.customerChat) await ctx.reply(T.shopHint(langOf(ctx)), { reply_markup: shopKeyboard(langOf(ctx), shopUrl(), site()) }).catch(() => {});
       return;
@@ -885,7 +885,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     });
     await ctx.answerCallbackQuery(r.ok ? { text: "Скасовано" } : { text: r.reason.slice(0, 190), show_alert: true }).catch(() => {});
     if (r.ok) {
-      // Підтвердження вже пішло в діалог (його бачать ІІ і CRM); кнопки під питанням прибираємо.
+      // Підтвердження вже пішло в діалог (його бачать ШІ і CRM); кнопки під питанням прибираємо.
       if (r.toldInDialog) await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {});
       else await ctx.editMessageText(cancelledText(r.number)).catch(() => {});
     } else {

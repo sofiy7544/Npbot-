@@ -13,7 +13,7 @@
  *   GET    /threads/memory                            «Пам'ять Threads»
  *   PATCH  /threads/memory/:id {enabled?, pattern?, why?, example?, tags?}
  *   DELETE /threads/memory/:id
- *   GET    /conversations/:id/drafts                  чернетки відповідей ІІ (діалоги Threads)
+ *   GET    /conversations/:id/drafts                  чернетки відповідей ШІ (діалоги Threads)
  *   POST   /conversations/:id/drafts                  запропонувати нову чернетку
  *   POST   /conversations/:id/drafts/:draftId/approve {text?}   надіслати (лише людина)
  *   POST   /conversations/:id/drafts/:draftId/reject
@@ -23,7 +23,7 @@
  *   PATCH  /threads/auto {enabled}                    перемикач (лише власник; вимкнути також — «⛔ Зупинити все»)
  *   GET    /threads/links                             пости за посиланням (чернетки, чи можна «Відправити»)
  *   POST   /threads/links {url, text?, strong?}       «Додати пост»
- *   GET    /threads/links/preview?url=                oEmbed — ЛИШЕ показ поста (не зберігається, не йде в ІІ)
+ *   GET    /threads/links/preview?url=                oEmbed — ЛИШЕ показ поста (не зберігається, не йде в ШІ)
  *   POST   /threads/links/:id/text {text}             текст поста (вставив власник) → аналіз і чернетки
  *   POST   /threads/links/:id/strong {text}           «крутий коментар» → навчання
  *   POST   /threads/links/:id/used {draft}            «Скопіювати + відкрити пост» — який варіант використали
@@ -295,7 +295,7 @@ export async function registerThreadsRoutes(
     if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
     try {
       const draft = await d.service.redraft(id);
-      if (!draft) return reply.code(422).send({ ok: false, error: "ІІ не підключений — напишіть відповідь вручну" });
+      if (!draft) return reply.code(422).send({ ok: false, error: "ШІ не підключений — напишіть відповідь вручну" });
       return { ok: true, draft };
     } catch (e) {
       return fail(reply, e);

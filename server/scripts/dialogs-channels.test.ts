@@ -6,12 +6,12 @@
  * Перевіряє (варіант «А» — тихо зберігати):
  *  - типово лише Telegram; зміна каналів пишеться в журнал (AuditLog);
  *  - список і лічильники (значок, «Потрібна дія», щоденний звіт) — лише Telegram;
- *  - вхідне з Instagram: збережено, ІІ не викликано, сповіщень немає, нічого не надіслано;
- *  - діалог вимкненого каналу: «канал вимкнено», без історії; відправка туди (ІІ, менеджер) — відмова;
+ *  - вхідне з Instagram: збережено, ШІ не викликано, сповіщень немає, нічого не надіслано;
+ *  - діалог вимкненого каналу: «канал вимкнено», без історії; відправка туди (ШІ, менеджер) — відмова;
  *  - коментар під постом вимкненого каналу — без сповіщення; нове ручне звернення — відмова;
  *  - Threads вимкнено: авто-відповідь не йде, threadsReplies.auto не змінюється;
- *  - Telegram: ІІ відповідає, нагадування йде; з вимкненим Telegram нагадування немає;
- *  - канал увімкнули назад: усе видно, дані цілі, ІІ знову відповідає, авто-відповідь Threads іде.
+ *  - Telegram: ШІ відповідає, нагадування йде; з вимкненим Telegram нагадування немає;
+ *  - канал увімкнули назад: усе видно, дані цілі, ШІ знову відповідає, авто-відповідь Threads іде.
  */
 import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
 import { randomUUID } from "node:crypto";
@@ -53,7 +53,7 @@ const sender = new MockChannelSender();
 const alerts: Array<{ conv: ConversationRef; text: string }> = [];
 const notifier: OrderNotifier = { async orderCreated() {}, async orderUpdate() {}, async conversationAlert(conv, text) { alerts.push({ conv, text }); } };
 
-// Заглушка ІІ-продавця: рахує виклики й відповідає через ConversationService (як справжній).
+// Заглушка ШІ-продавця: рахує виклики й відповідає через ConversationService (як справжній).
 const agentCalls: bigint[] = [];
 // eslint-disable-next-line prefer-const
 let auto: ThreadsAutoReply;
@@ -102,7 +102,7 @@ async function main() {
     const sentBefore = sender.sent.length;
     const r1 = await incoming.execute({ channel: "INSTAGRAM", externalThreadId: `${run}-ig`, externalId: `${run}-ig-m1`, text: "Тест: скільки коштує 40oz?" });
     ok(r1.status === "disabled", "результат — «канал вимкнено»", r1);
-    ok(agentCalls.length === 0, "ІІ не викликано");
+    ok(agentCalls.length === 0, "ШІ не викликано");
     ok(alerts.length === 0, "сповіщень менеджерам немає", alerts);
     ok(sender.sent.length === sentBefore, "клієнту нічого не надіслано (навіть «передали менеджеру»)");
     const igMsgs = await prisma.message.count({ where: { conversationId: ig.id } });
@@ -134,13 +134,13 @@ async function main() {
     ok(!!g && g.disabled === true && !("messages" in g), "«канал вимкнено», історія не віддається", g);
     const sendAi = await conversations.sendToCustomer(ig, "ai", "Тест");
     const sendMgr = await conversations.managerReply(ig.id, "Тест від менеджера", "manager:owner");
-    ok(!sendAi.ok && sendAi.error.code === "channel.disabled", "ІІ не може писати у вимкнений канал");
+    ok(!sendAi.ok && sendAi.error.code === "channel.disabled", "ШІ не може писати у вимкнений канал");
     ok(!sendMgr.ok && sendMgr.error.code === "channel.disabled", "менеджер з CRM теж (канал вимкнено)");
 
     console.log("\n— Telegram працює як раніше");
     const r2 = await incoming.execute({ channel: "TELEGRAM", externalThreadId: `${run}-tg`, externalId: `${run}-tg-m1`, text: "Тест: хочу Quencher" });
     if (r2.status === "ai") await r2.done;
-    ok(r2.status === "ai" && agentCalls.length === 1, "ІІ відповідає в Telegram", r2.status);
+    ok(r2.status === "ai" && agentCalls.length === 1, "ШІ відповідає в Telegram", r2.status);
     ok(sender.sent.some((s) => s.target.channel === "TELEGRAM" && s.target.externalThreadId === `${run}-tg`), "відповідь пішла в Telegram");
 
     // Нагадування: окремий Telegram-діалог, ми писали останніми 25 год тому, 12:00 за Києвом.
@@ -199,7 +199,7 @@ async function main() {
     ok((await conversations.unreadTotal()) >= tgUnread + 3, "непрочитані Instagram знову в значку");
     const r3 = await incoming.execute({ channel: "INSTAGRAM", externalThreadId: `${run}-ig`, externalId: `${run}-ig-m2`, text: "Тест: ще питання" });
     if (r3.status === "ai") await r3.done;
-    ok(r3.status === "ai" && agentCalls.includes(ig.id), "ІІ знову відповідає в Instagram", r3.status);
+    ok(r3.status === "ai" && agentCalls.includes(ig.id), "ШІ знову відповідає в Instagram", r3.status);
     await redis.del(AUTO_NEXT_KEY);
     const sentAuto = await auto.processDue(5);
     const dr1 = await prisma.replyDraft.findUniqueOrThrow({ where: { id: draft.id } });

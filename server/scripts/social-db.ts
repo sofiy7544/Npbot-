@@ -1,9 +1,9 @@
 /**
  * Social Engine (фаза A+B) — правила і справжня база (лише локальна тестова БД!):
  *   - Capability Engine: «Працює» лише за доказом; підключено без доказу → «Обмежено»; без підключення → «Вручну».
- *   - ручне звернення: діалог manual:<нік>, ІІ вимкнений, дедуплікація, прив'язка клієнта (впевнено / вибір / новий),
+ *   - ручне звернення: діалог manual:<нік>, ШІ вимкнений, дедуплікація, прив'язка клієнта (впевнено / вибір / новий),
  *     уже прив'язаного клієнта не перетирає, «новий» не дублює клієнта;
- *   - сервер НІКОЛИ не надсилає в ручний діалог: ІІ/бот — відмова, менеджер — лише запис «надіслано вручну».
+ *   - сервер НІКОЛИ не надсилає в ручний діалог: ШІ/бот — відмова, менеджер — лише запис «надіслано вручну».
  * Запуск: DATABASE_URL=… npx tsx scripts/social-db.ts
  */
 import "./_guard-test-db.js"; // має бути першим: тести з базою — лише на локальній тестовій БД (аудит 19.12.2026)
@@ -62,7 +62,7 @@ async function db() {
     check("попередній перегляд: знайдено клієнта за ніком, нічого не створено", pv.autoLinkId === String(known.id) && pv.existingConversationId === null, pv);
     const a = await social.intake({ platform: "INSTAGRAM", kind: "dm", handle: "@" + tag + ".known", text: "Є чорний 1.2?", customer: "auto" }, "manager:test");
     const conv = await prisma.conversation.findUniqueOrThrow({ where: { id: BigInt(a.conversationId) } });
-    check("діалог manual:<нік>, ІІ вимкнений, прив'язаний до клієнта", conv.externalThreadId === "manual:" + tag + ".known" && !conv.aiEnabled && conv.customerId === known.id && conv.status === "OPEN" && conv.followUpAt !== null, conv);
+    check("діалог manual:<нік>, ШІ вимкнений, прив'язаний до клієнта", conv.externalThreadId === "manual:" + tag + ".known" && !conv.aiEnabled && conv.customerId === known.id && conv.status === "OPEN" && conv.followUpAt !== null, conv);
     const b = await social.intake({ platform: "INSTAGRAM", kind: "dm", handle: tag + ".known", text: " Є  чорний 1.2? ", customer: "auto" }, "manager:test");
     check("те саме звернення вдруге — дубль, нове повідомлення не створено", b.duplicate && (await prisma.message.count({ where: { conversationId: conv.id } })) === 1);
     const c2 = await social.intake({ platform: "INSTAGRAM", kind: "comment", handle: tag + ".known", text: "Ціна?", url: "https://www.instagram.com/p/abc/", customer: "none" }, "manager:test");
@@ -81,7 +81,7 @@ async function db() {
 
     // сервер не надсилає в ручний діалог
     const ai = await conversations.sendToCustomer(conv, "ai", "Так, є!");
-    check("ІІ не може писати в ручний діалог", !ai.ok && !ai.ok && ai.error.code === "channel.manual_only" && sent.length === 0);
+    check("ШІ не може писати в ручний діалог", !ai.ok && !ai.ok && ai.error.code === "channel.manual_only" && sent.length === 0);
     const bot = await conversations.sendToCustomer(conv, "bot", "статус");
     check("бот теж ні", !bot.ok && sent.length === 0);
     const man = await conversations.managerReply(conv.id, "Так, є в наявності", "manager:test");

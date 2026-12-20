@@ -1,6 +1,6 @@
 /**
  * Вхідне повідомлення клієнта з будь-якого каналу (Instagram, Facebook, Telegram):
- * зберегти → вирішити, хто відповідає (ІІ чи менеджер) → відповісти.
+ * зберегти → вирішити, хто відповідає (ШІ чи менеджер) → відповісти.
  *
  * Захист від подвійних відповідей: на один діалог одночасно працює лише один запуск
  * агента. Якщо під час роботи прийшло ще повідомлення — після завершення агент
@@ -20,10 +20,10 @@ export type ProfileLookup = (channel: Channel, userId: string) => Promise<string
 export type HandleIncomingDeps = {
   conversations: ConversationService;
   notifier: OrderNotifier;
-  /** null — ІІ не налаштований (немає ANTHROPIC_API_KEY). Функція — ключ можна підключити з CRM (етап 5). */
+  /** null — ШІ не налаштований (немає ANTHROPIC_API_KEY). Функція — ключ можна підключити з CRM (етап 5). */
   agent: SalesAgent | null | (() => SalesAgent | null);
   profileLookup?: ProfileLookup;
-  /** Глобальний вимикач ІІ з CRM → «Налаштування». Не задано — ІІ увімкнений. */
+  /** Глобальний вимикач ШІ з CRM → «Налаштування». Не задано — ШІ увімкнений. */
   aiEnabled?: () => Promise<boolean>;
   /** true — сповіщати групи про кожне повідомлення клієнта, а не лише про перше непрочитане. */
   notifyEveryMessage?: () => Promise<boolean>;
@@ -41,7 +41,7 @@ export type HandleIncomingDeps = {
 export type HandleIncomingResult =
   | { status: "duplicate" }
   | { status: "manager"; conversationId: bigint }
-  /** 18.12.2026: канал вимкнено в «Діалогах» — повідомлення лише збережено (без ІІ, без сповіщень). */
+  /** 18.12.2026: канал вимкнено в «Діалогах» — повідомлення лише збережено (без ШІ, без сповіщень). */
   | { status: "disabled"; conversationId: bigint }
   | { status: "ai"; conversationId: bigint; done: Promise<void> };
 
@@ -61,7 +61,7 @@ export class HandleIncomingMessageUseCase {
     const rec = await this.d.conversations.recordIncoming(input);
     if (rec.duplicate) return { status: "duplicate" };
     let conv = rec.conversation;
-    // 18.12.2026 (варіант «А»): канал вимкнено в «Діалогах» — тихо зберегли й усе. Без ІІ, без «передали менеджеру»,
+    // 18.12.2026 (варіант «А»): канал вимкнено в «Діалогах» — тихо зберегли й усе. Без ШІ, без «передали менеджеру»,
     // без сповіщень, без запитів до Meta по ім'я. Увімкнуть канал — історія буде на місці.
     if (!(await this.d.conversations.channelEnabled(conv.channel))) {
       log.info({ conversationId: String(conv.id), channel: conv.channel }, "incoming.channel_disabled_saved");
@@ -102,14 +102,14 @@ export class HandleIncomingMessageUseCase {
     }
 
     if (!aiActive) {
-      // ІІ увімкнений, але діалог веде менеджер — клієнт не має лишатися в тиші: коротке «передали менеджеру»
+      // ШІ увімкнений, але діалог веде менеджер — клієнт не має лишатися в тиші: коротке «передали менеджеру»
       // (не частіше ніж раз на 6 год і лише якщо нам ніхто не відповідав останні 30 хв).
       if (this.agent() && aiOn && !conv.optOut) await this.holdAck(conv);
       // Менеджер відповідає сам. Сповіщаємо групу лише про перше непрочитане, щоб не спамити
       // (або про кожне — якщо так налаштовано в CRM).
       const every = (await this.d.notifyEveryMessage?.().catch(() => false)) ?? false;
       if (conv.unreadCount <= 1 || every) {
-        const why = !this.agent() || !aiOn ? "ІІ-асистент вимкнений" : "діалог веде менеджер";
+        const why = !this.agent() || !aiOn ? "ШІ-асистент вимкнений" : "діалог веде менеджер";
         await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
       }
       return { status: "manager", conversationId: conv.id };
@@ -120,14 +120,14 @@ export class HandleIncomingMessageUseCase {
 
   /**
    * 18.12.2026: наш акаунт написав клієнту НЕ з CRM (менеджер у застосунку Instagram / Meta Business Suite):
-   * записуємо в історію і вимикаємо ІІ в діалозі, щоб він не відповідав поверх людини.
+   * записуємо в історію і вимикаємо ШІ в діалозі, щоб він не відповідав поверх людини.
    */
   async echo(input: EchoInput): Promise<"recorded" | "own" | "duplicate"> {
     return this.d.conversations.recordEcho(input);
   }
 
   /**
-   * 18.12.2026: новий коментар під постом Instagram / Facebook → гілка в «Діалогах» (без ІІ: відповідь публічна,
+   * 18.12.2026: новий коментар під постом Instagram / Facebook → гілка в «Діалогах» (без ШІ: відповідь публічна,
    * її пише менеджер) + сповіщення менеджерам.
    */
   async comment(input: IncomingInput): Promise<"recorded" | "duplicate"> {
@@ -194,7 +194,7 @@ export class HandleIncomingMessageUseCase {
     // Meta: якщо клієнт мовчить понад 24 год, автоматично писати не можна.
     if (outsideWindow(conv.channel, await this.d.conversations.lastIncomingAt(conv.id))) {
       await this.d.conversations.update(conv.id, { status: "OPEN" });
-      await this.alert(conv, "⏰ Минуло понад 24 год від останнього повідомлення клієнта — ІІ не може відповісти автоматично.");
+      await this.alert(conv, "⏰ Минуло понад 24 год від останнього повідомлення клієнта — ШІ не може відповісти автоматично.");
       return;
     }
 
@@ -203,12 +203,12 @@ export class HandleIncomingMessageUseCase {
       outcome = await agent.reply(conv.id);
     } catch (e) {
       log.error({ conversationId: conv.id, err: e instanceof Error ? e.message : String(e) }, "agent.crashed");
-      await this.alert(conv, "⚠️ ІІ-асистент зламався на цьому діалозі. Відповідайте вручну.");
+      await this.alert(conv, "⚠️ ШІ-асистент зламався на цьому діалозі. Відповідайте вручну.");
       return;
     }
     log.info({ conversationId: conv.id, outcome: outcome.kind }, "agent.done");
     if (outcome.kind === "replied" && !outcome.handedOff) {
-      // ІІ відповів — менеджеру нічого читати.
+      // ШІ відповів — менеджеру нічого читати.
       await this.d.conversations.markRead(conv.id);
       await this.d.conversations.update(conv.id, { status: "WAITING" });
     }

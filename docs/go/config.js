@@ -166,7 +166,7 @@ window.LANDING_CONFIG = {
       id: "stanley-protour-20",
       name: "Stanley ProTour 20 oz",
       short: "ProTour 20 oz",
-      tagline: "Компактна 591 мл з кришкою Flip Straw — для авто, спорту, поїздок.",
+      tagline: "Компактний термокухоль 591 мл з кришкою Flip Straw — для авто, спорту, поїздок.",
       description: "Натиснув кнопку — трубочка відкрилась, попив, закрив. Кришка Flip Straw з кнопкою-фіксатором — менше ризику розлити в дорозі. Підходить для більшості автомобільних підстаканників.",
       price: 2500,
       oldPrice: null,

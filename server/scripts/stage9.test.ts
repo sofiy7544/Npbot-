@@ -354,10 +354,10 @@ async function main() {
   const b1 = await prod(pB.id);
   assert(ttn.status === 200 && b1.stockQty === 3 && b1.reservedQty === 0, "створено ТТН → товар списано зі складу", { ttn: ttn.status, err: ttn.json.error, b1 });
 
-  // Каталог ІІ / сайту рахує вільний залишок.
+  // Каталог ШІ / сайту рахує вільний залишок.
   await c.stock.setQty(pB.id, 1, "Тест: залишився один", "crm:owner");
   const o3 = await call("POST", "/api/crm/orders", MM, orderBody([{ sku: SKU_B, qty: 1 }]));
-  assert(o3.status === 201 && c.catalog.get(SKU_B)?.inStock === false, "останній шт. у резерві → для ІІ / сайту «немає в наявності»", c.catalog.get(SKU_B));
+  assert(o3.status === 201 && c.catalog.get(SKU_B)?.inStock === false, "останній шт. у резерві → для ШІ / сайту «немає в наявності»", c.catalog.get(SKU_B));
   await call("PATCH", `/api/crm/orders/${o3.json.order.id}`, MM, { status: "CANCELLED" });
   assert(c.catalog.get(SKU_B)?.inStock === true, "скасували — знову в наявності");
 

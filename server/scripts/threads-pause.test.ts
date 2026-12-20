@@ -96,7 +96,7 @@ async function main(): Promise<void> {
   state.reqs = 0;
   assert((await job()) === "paused", "2. код 190: задача стає на паузу (без винятку назовні)");
   assert(await threads.isPaused(), "2. код 190: пауза збережена в Redis");
-  assert(alerts.length === 1 && alerts[0]!.includes("Threads призупинено") && alerts[0]!.includes("Переподключить"), "2. рівно одне сповіщення адмінам з інструкцією", alerts);
+  assert(alerts.length === 1 && alerts[0]!.includes("Threads призупинено") && alerts[0]!.includes("Перепідключити"), "2. рівно одне сповіщення адмінам з інструкцією", alerts);
   assert(!alerts[0]!.includes(TOKEN_A) && !(await c.redis.get(THREADS_PAUSE_KEY))!.includes("THAA"), "2. токен не потрапляє ні в сповіщення, ні в Redis (лише відбиток)");
   const before = state.reqs;
   for (let i = 0; i < 5; i++) await job();

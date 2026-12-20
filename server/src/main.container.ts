@@ -243,7 +243,7 @@ export async function buildContainer() {
   const deleteTtnForOrder = new DeleteTtnForOrderUseCase(prisma, np, liveNotifier, orderHooks);
   const syncOrderStatuses = new SyncOrderStatusesUseCase(prisma, np, liveNotifier, orderHooks);
 
-  // ── Етап 2: діалоги + ІІ-асистент ─────────────────────────
+  // ── Етап 2: діалоги + ШІ-асистент ─────────────────────────
   // Етап 3: товари в базі (CRM → «Товари») — головне джерело каталогу; сайт/файл — запасне.
   // eslint-disable-next-line prefer-const
   let products: ProductService;
@@ -443,7 +443,7 @@ export async function buildContainer() {
   let threadsAuto: ThreadsAutoReply;
   const conversationService = new ConversationService(prisma, channelSender, () => threadsAuto ?? null, dialogChannels);
   customerUpdates = new CustomerOrderUpdates({ prisma, conversations: conversationService, realTtn: () => !isMockMode() });
-  // Етап 6: провайдер ІІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
+  // Етап 6: провайдер ШІ (GPT або Claude) обирається в CRM або AI_PROVIDER; ключ і модель можуть
   // змінитися без перезапуску — клієнт створюється під поточні значення.
   const ai = () => aiState(config);
   let llmMemo: { sig: string; client: LlmClient } | null = null;
@@ -466,7 +466,7 @@ export async function buildContainer() {
     },
     async chat(req) {
       const client = currentClient();
-      if (!client) throw new Error("ІІ не підключений (CRM → Налаштування → ІІ)");
+      if (!client) throw new Error("ШІ не підключений (CRM → Налаштування → ШІ)");
       const name = AI_NAME[client.provider];
       try {
         const r = await client.chat(req);
@@ -780,7 +780,7 @@ export async function buildContainer() {
       facebook: fromCard("facebook"),
       tgbot: fromCard("telegram"),
       tggroups: fromCard("groups"),
-      ai: { ...fromCard("ai"), state: card("ai").state === "ok" && !st["ai.enabled"] ? "warn" : card("ai").state, note: card("ai").state === "ok" && !st["ai.enabled"] ? "Ключ є, але ІІ вимкнено в налаштуваннях" : fromCard("ai").note },
+      ai: { ...fromCard("ai"), state: card("ai").state === "ok" && !st["ai.enabled"] ? "warn" : card("ai").state, note: card("ai").state === "ok" && !st["ai.enabled"] ? "Ключ є, але ШІ вимкнено в налаштуваннях" : fromCard("ai").note },
       api: { state: "ok", note: `працює ${Math.round(process.uptime() / 60)} хв` },
       postgres: { state: pg ? "ok" : "bad", note: pg ? "база відповідає" : "база не відповідає" },
       redis: { state: rd ? "ok" : "bad", note: rd ? "кеш і черги працюють" : "Redis не відповідає" },
@@ -993,7 +993,7 @@ export async function buildContainer() {
     bus,
     tgApi,
     observed,
-    /** Етап 6: активний провайдер ІІ (ai=openai gpt-5.5). */
+    /** Етап 6: активний провайдер ШІ (ai=openai gpt-5.5). */
     ai,
     site,
     metaConnect,

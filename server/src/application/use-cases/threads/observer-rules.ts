@@ -218,7 +218,7 @@ export function standoutReplies(rows: ReplyStat[]): string[] {
 
 /** Нова оцінка інсайту після того, як наш коментар зібрав реакції (навчання на власних результатах). */
 export function updatedScore(score: number, likes: number, replies: number): number {
-  // Реакції → 0…10 (як оцінка ІІ): 0 → 0, ~14 → 6.8, 50+ → 10. Відповідь важить як два лайки.
+  // Реакції → 0…10 (як оцінка ШІ): 0 → 0, ~14 → 6.8, 50+ → 10. Відповідь важить як два лайки.
   const signal = Math.min(10, 2.5 * Math.log1p(Math.max(0, likes) + 2 * Math.max(0, replies)));
   return Math.round((score * 0.8 + signal * 0.2) * 1000) / 1000;
 }

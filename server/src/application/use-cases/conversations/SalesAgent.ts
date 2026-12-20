@@ -1,5 +1,5 @@
 /**
- * ІІ-асистент продажів Stanley: відповідає клієнтам в Instagram / Facebook / Telegram,
+ * ШІ-асистент продажів Stanley: відповідає клієнтам в Instagram / Facebook / Telegram,
  * підбирає товар з каталогу, шукає відділення НП і оформлює замовлення.
  *
  * Цикл інструментів пишемо самі (а не беремо хмарного агента), бо інструменти працюють
@@ -38,6 +38,7 @@ import { makeLogger } from "../../../shared/logger.js";
 import type { LlmClient, LlmMessage, LlmTurn, ToolCall, ToolResult, ToolSpec } from "../../ports/llm.js";
 import { AnthropicClient, toAnthropicTool, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 import { esc } from "../../../shared/html.js";
+import { pluralUk } from "../../../shared/plural.js";
 
 const log = makeLogger("ai.agent");
 
@@ -96,7 +97,7 @@ const CHANNEL_NAME: Record<Channel, string> = {
 };
 
 // ─── Системний промпт (стабільний — кешується разом з каталогом) ────────────
-// Етап 10: голос магазину з архіву Instagram Direct (sales-playbook). Ціни — лише з каталогу. Реквізити ІІ не
+// Етап 10: голос магазину з архіву Instagram Direct (sales-playbook). Ціни — лише з каталогу. Реквізити ШІ не
 // надсилає ніколи: інструмент send_requisites (історична назва) надсилає лише посилання Mono (19.12.2026).
 
 export const ROLE_PROMPT = `Ти — продавчиня магазину StanSmay (оригінальні термокухлі й пляшки Stanley, stanleybrand.com.ua). Пишеш клієнтам у Direct / Messenger / Telegram від імені магазину — так, як магазин пише вже рік.
@@ -318,7 +319,7 @@ export const TOOL_SPECS: ToolSpec[] = [
   {
     name: "handoff_to_manager",
     description:
-      "Передає діалог живому менеджеру: ІІ більше не відповідає в цьому діалозі, позначка «потрібен менеджер», чернетка відповіді для менеджера, сповіщення адмінам. Для опту, гравіювання, бартеру, замовлень зі США, повернень/браку/обміну, «платіж не пройшов», знижок, скарг, прохань покликати людину, невідомої наявності і будь-яких питань без точної відповіді.",
+      "Передає діалог живому менеджеру: ШІ більше не відповідає в цьому діалозі, позначка «потрібен менеджер», чернетка відповіді для менеджера, сповіщення адмінам. Для опту, гравіювання, бартеру, замовлень зі США, повернень/браку/обміну, «платіж не пройшов», знижок, скарг, прохань покликати людину, невідомої наявності і будь-яких питань без точної відповіді.",
     parameters: {
       type: "object",
       properties: {
@@ -364,7 +365,7 @@ export class SalesAgent {
     const lastIn = [...history].reverse().find((m) => m.direction === "IN");
     const ctx: ToolCtx = { conv, orderNumbers: [], handedOff: false, quoted: false, requisitesSent: false, orderCreatedNow: false };
 
-    // Етап 10: явні випадки «до менеджера» (опт, гравіювання, повернення, «платіж не пройшов»…) — без ІІ.
+    // Етап 10: явні випадки «до менеджера» (опт, гравіювання, повернення, «платіж не пройшов»…) — без ШІ.
     const fresh = freshCustomerText(history);
     const rule = detectHandoff(fresh);
     if (rule) {
@@ -397,7 +398,7 @@ export class SalesAgent {
         });
       } catch (e) {
         log.error({ conversationId: conv.id, err: errText(e) }, "ai.request_failed");
-        await this.alert(conv, `⚠️ ІІ-асистент не зміг відповісти (${errText(e).slice(0, 200)}). Відповідайте вручну.`);
+        await this.alert(conv, `⚠️ ШІ-асистент не зміг відповісти (${errText(e).slice(0, 200)}). Відповідайте вручну.`);
         return { kind: "failed", error: errText(e) };
       }
       log.debug(
@@ -406,7 +407,7 @@ export class SalesAgent {
       );
 
       if (res.stop === "refusal") {
-        await this.handoff(ctx, "other", "ІІ відмовився відповідати на це повідомлення — потрібна відповідь менеджера.", null);
+        await this.handoff(ctx, "other", "ШІ відмовився відповідати на це повідомлення — потрібна відповідь менеджера.", null);
         return { kind: "handoff", reason: "refusal" };
       }
 
@@ -424,18 +425,18 @@ export class SalesAgent {
       // end / max_tokens — відповідь клієнту.
       let text = res.text;
       if (!text) {
-        if (!ctx.handedOff) await this.handoff(ctx, "uncertain", "ІІ не сформував відповідь клієнту.", null);
+        if (!ctx.handedOff) await this.handoff(ctx, "uncertain", "ШІ не сформував відповідь клієнту.", null);
         return { kind: "handoff", reason: "empty_reply" };
       }
-      // Етап 10: запобіжники — жодних реквізитів (IBAN / картка) у відповіді ІІ; наявність лише з CRM.
+      // Етап 10: запобіжники — жодних реквізитів (IBAN / картка) у відповіді ШІ; наявність лише з CRM.
       const leak = paymentDetailsLeak(text, await this.requisites());
       if (leak) {
-        await this.handoff(ctx, "other", `ІІ спробував написати реквізити (IBAN або номер картки: ${leak.slice(0, 6)}…). Бот реквізити не надсилає — відповідь НЕ надіслано.`, text);
+        await this.handoff(ctx, "other", `ШІ спробував написати реквізити (IBAN або номер картки: ${leak.slice(0, 6)}…). Бот реквізити не надсилає — відповідь НЕ надіслано.`, text);
         return { kind: "handoff", reason: "payment_details" };
       }
       const claim = stockClaimIssue(text, this.d.catalog.all);
       if (claim) {
-        await this.handoff(ctx, "stock_unknown", `ІІ написав, що «${claim}» є в наявності, але в CRM його немає. Відповідь НЕ надіслано — уточніть наявність.`, text);
+        await this.handoff(ctx, "stock_unknown", `ШІ написав, що «${claim}» є в наявності, але в CRM його немає. Відповідь НЕ надіслано — уточніть наявність.`, text);
         text = "Уточню наявність цього кольору — менеджер відповість найближчим часом 🤍";
       }
       // Години тепла/холоду — лише з domain/product-specs.ts (обережні цифри магазину).
@@ -443,7 +444,7 @@ export class SalesAgent {
       const latest = (await this.d.conversations.getConversation(conv.id)) ?? conv;
       const sent = await this.d.conversations.sendToCustomer(latest, "ai", text, { replyTo: lastIn ? String(lastIn.id) : null });
       if (!sent.ok) {
-        await this.alert(conv, `⚠️ Відповідь ІІ не доставлено клієнту: ${sent.error.message}\n\nТекст:\n${text.slice(0, 1500)}`);
+        await this.alert(conv, `⚠️ Відповідь ШІ не доставлено клієнту: ${sent.error.message}\n\nТекст:\n${text.slice(0, 1500)}`);
         return { kind: "failed", error: sent.error.message };
       }
       const stage = stageFromReply(text) ?? (ctx.quoted ? "total" : null);
@@ -451,7 +452,7 @@ export class SalesAgent {
       return { kind: "replied", text, orderNumbers: ctx.orderNumbers, handedOff: ctx.handedOff };
     }
 
-    await this.handoff(ctx, "uncertain", `ІІ не впорався за ${this.d.maxIterations} кроків.`, null);
+    await this.handoff(ctx, "uncertain", `ШІ не впорався за ${this.d.maxIterations} ${pluralUk(this.d.maxIterations, "крок", "кроки", "кроків")}.`, null);
     return { kind: "handoff", reason: "max_iterations" };
   }
 
@@ -515,7 +516,7 @@ export class SalesAgent {
       case "waitlist_subscribe": {
         const item = this.d.catalog.get(String(input.sku ?? ""));
         if (!item) throw new Error(`Артикул ${String(input.sku)} не знайдено в каталозі`);
-        if (item.inStock) return `${item.name} зараз В НАЯВНОСТІ — запиши не потрібно, запропонуй замовити.`;
+        if (item.inStock) return `${item.name} зараз В НАЯВНОСТІ — записувати не потрібно, запропонуй замовити.`;
         if (!this.d.waitlist) return "Лист очікування недоступний — передай менеджеру.";
         const r = await this.d.waitlist.subscribe({ sku: item.sku, conversation: ctx.conv });
         return r.notifyByBot
@@ -576,7 +577,7 @@ export class SalesAgent {
       return "Посилання на оплату вже надсилалося в цьому діалозі раніше — повторно НЕ надсилай. Якщо клієнт питає про оплату, нагадай коротко, що посилання вище; якщо воно не відкривається — handoff_to_manager (payment_failed).";
     }
     // Аудит 18.12.2026: суму рахує СЕРВЕР за відкритим замовленням діалогу (передоплата / повна сума).
-    // Число від ІІ (amount) лише для журналу: клієнт міг попросити «посилання на 1 грн» — і ІІ підставляв це.
+    // Число від ШІ (amount) лише для журналу: клієнт міг попросити «посилання на 1 грн» — і ШІ підставляв це.
     const open = await this.d.conversations.openOrderDue(ctx.conv.id).catch(() => null);
     const sum = open && open.due > 0 ? Math.round(open.due) : null;
     if (amount != null && sum != null && Math.round(amount) !== sum) {
@@ -589,7 +590,7 @@ export class SalesAgent {
       ? await this.d.paymentLink({ amountUah: sum, reference: String(open.id), destination: "Оплата замовлення StanSmay" }).catch(() => null)
       : null;
     if (!payUrl) {
-      // Лише позначка й сповіщення менеджеру — ІІ далі веде розмову (клієнт не має лишатися без відповіді).
+      // Лише позначка й сповіщення менеджеру — ШІ далі веде розмову (клієнт не має лишатися без відповіді).
       if (ctx.conv.handoffReason !== HANDOFF_LABEL.requisites_missing) {
         await this.handoff(ctx, "requisites_missing", `Клієнт готовий оплатити ${sum} грн, але посилання monobank не створилось (перевірте токен еквайрингу в CRM → Налаштування). Надішліть клієнту посилання на оплату вручну.`, null, { keepAi: true });
       }
@@ -744,8 +745,8 @@ function contextNote(conv: Conversation, history: Message[], now: Date): string 
 
 /**
  * Історія з БД → повідомлення API.
- *  - Відповідь ІІ ставиться одразу після повідомлення, на яке вона відповідала (meta.replyTo):
- *    якщо клієнт дописав, поки ІІ думав, нове повідомлення опиниться після відповіді й
+ *  - Відповідь ШІ ставиться одразу після повідомлення, на яке вона відповідала (meta.replyTo):
+ *    якщо клієнт дописав, поки ШІ думав, нове повідомлення опиниться після відповіді й
  *    отримає власну відповідь.
  *  - Підряд однакові ролі склеюються; на початку — лише клієнт.
  */
@@ -763,7 +764,7 @@ export function toApiMessages(history: Message[]): { role: "user" | "assistant";
   for (const { m } of keyed) {
     const role = m.direction === "IN" ? "user" : "assistant";
     if (!out.length && role === "assistant") continue;
-    // Етап 10: повідомлення з оплатою (надіслав сервер) у промпт ІІ не потрапляє — лише позначка.
+    // Етап 10: повідомлення з оплатою (надіслав сервер) у промпт ШІ не потрапляє — лише позначка.
     const isRequisites = m.direction === "OUT" && (m.meta as { requisites?: unknown } | null)?.requisites === true;
     const text = isRequisites
       ? "[Посилання на оплату карткою надіслано клієнту окремим повідомленням]"

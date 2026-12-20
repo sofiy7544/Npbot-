@@ -325,7 +325,7 @@ async function main() {
   assert(cards.json.secrets.keySource === "env" && cards.json.secrets.keyId === c.secretBox.keyId, "ключ шифрування зі змінної SECRETS_KEY");
   assert((await call("POST", "/api/crm/integrations/secrets-key/reveal", OWNER)).status === 400, "ключ із SECRETS_KEY не показується");
   const dis = await call("DELETE", "/api/crm/integrations/ai", OWNER);
-  assert(dis.status === 200 && c.config.ANTHROPIC_API_KEY === "", "«Відключити» ІІ через CRM");
+  assert(dis.status === 200 && c.config.ANTHROPIC_API_KEY === "", "«Відключити» ШІ через CRM");
   await call("POST", "/api/crm/integrations/ai/reset", OWNER);
   await c.runtime.reset(["NP_API_KEY", "META_APP_SECRET"], "test");
 

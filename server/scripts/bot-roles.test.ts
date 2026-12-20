@@ -60,7 +60,7 @@ async function main() {
   const STAFF = /ТТН|\/whoami|\/test|Chat ID|Підтримувані формати|адміністратор|Режим адміна|Режим клієнта|Підключати групи|Інвентаризац/i;
   for (const ai of [true, false]) {
     const { bot, seen } = make(ai);
-    const label = ai ? "(ІІ увімкнено)" : "(ІІ вимкнено)";
+    const label = ai ? "(ШІ увімкнено)" : "(ШІ вимкнено)";
     calls.length = 0;
     await bot.handleUpdate(msg(CLIENT, "/start"));
     const start = calls.map((x) => x.text).join("\n");
@@ -74,7 +74,7 @@ async function main() {
     calls.length = 0;
     await bot.handleUpdate(msg(ai ? BUYER : BUYER2, "Іванова Олена Петрівна\n+380501234567\nКиїв № 5\nОпл 2500"));
     check(`текст клієнта не йде в розбір ТТН ${label}`, !seen.includes("ingest"), seen);
-    check(`текст клієнта → ${ai ? "ІІ-продавець" : "підказка магазину"} ${label}`, ai ? seen.includes("ai") : calls.length > 0 && !STAFF.test(calls.map((x) => x.text).join("\n")), { seen, calls });
+    check(`текст клієнта → ${ai ? "ШІ-продавець" : "підказка магазину"} ${label}`, ai ? seen.includes("ai") : calls.length > 0 && !STAFF.test(calls.map((x) => x.text).join("\n")), { seen, calls });
   }
 
   {

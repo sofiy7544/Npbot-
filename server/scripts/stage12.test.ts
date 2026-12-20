@@ -9,7 +9,7 @@
  *     клієнт прив'язується до Telegram лише за номером, який підтвердив Telegram; лист очікування.
  *  3. Статуси: підтверджено / відправлено (ТТН лише справжня) / отримано — по одному разу, «стоп» — не пишемо.
  *  4. Бот: /start — фото + одна кнопка web_app; старі кнопки ведуть у магазин; /catalog з кнопкою магазину;
- *     перша відповідь ІІ — з кнопкою, друга — ні; кнопка меню «🛍 Магазин» синхронізується й не валить старт.
+ *     перша відповідь ШІ — з кнопкою, друга — ні; кнопка меню «🛍 Магазин» синхронізується й не валить старт.
  *  5. Браузер (Playwright, якщо встановлений): 390×844, світла й темна тема Telegram — вітрина, товар, кошик,
  *     оформлення, «Дякуємо» (скриншоти в crm-screens/miniapp/), замовлення справді створюється.
  *
@@ -206,7 +206,7 @@ async function main() {
   const priceOf = new Map(dbProducts.map((p) => [p.sku, p]));
   const allColors = models.flatMap((m) => m.colors);
   assert(cat.status === 200 && models.length >= 3 && allColors.length >= 10, "вітрина: моделі з кольорами з каталогу CRM", { models: models.length, colors: allColors.length });
-  // Етап 13: наявність — одне правило isSellable (прапорець + вільний залишок), як на сайті й у ІІ.
+  // Етап 13: наявність — одне правило isSellable (прапорець + вільний залишок), як на сайті й у ШІ.
   assert(allColors.every((x) => { const p = priceOf.get(x.sku); return p?.price === x.price && !!p && isSellable(p) === x.inStock; }), "ціни й наявність — з CRM (Товари)",
     allColors.filter((x) => { const p = priceOf.get(x.sku); return !(p?.price === x.price && !!p && isSellable(p) === x.inStock); }).map((x) => ({ sku: x.sku, price: x.price, inStock: x.inStock, db: priceOf.get(x.sku) && { price: priceOf.get(x.sku)!.price, f: priceOf.get(x.sku)!.inStock, q: priceOf.get(x.sku)!.stockQty, r: priceOf.get(x.sku)!.reservedQty } })).slice(0, 5));
   assert(allColors.every((x) => !x.oldPrice || priceOf.get(x.sku)?.oldPriceVerified === true), "закреслена ціна — лише підтверджена власником");
@@ -380,13 +380,13 @@ async function main() {
   await bot2.handleUpdate({ update_id: 1, message: { message_id: 1, date: 0, chat: { id: U3, type: "private" }, from: { id: U3, is_bot: false, first_name: "К" }, text: "/start", entities: [{ type: "bot_command", offset: 0, length: 6 }] } } as unknown as Update);
   assert(calls2.some((x) => x.method === "sendMessage" && webAppUrl(x.payload) === SHOP), "фото не надіслалось — привітання текстом з тією ж кнопкою");
 
-  // Перша відповідь ІІ — з кнопкою магазину, наступні — без.
+  // Перша відповідь ШІ — з кнопкою магазину, наступні — без.
   calls.length = 0;
   const conv3 = await conversations.ensure("TELEGRAM", String(U3), "Клієнт");
   await conversations.sendToCustomer(conv3, "ai", "Вітаю💖 Які кольори вас цікавлять?");
   await conversations.sendToCustomer(conv3, "ai", "Рожевий є в наявності 🤍");
   const aiMsgs = calls.filter((x) => x.method === "sendMessage");
-  assert(webAppUrl(aiMsgs[0]?.payload) === SHOP && webAppUrl(aiMsgs[1]?.payload) === null, "перша відповідь ІІ — з кнопкою «Відкрити магазин», друга — без", aiMsgs.map((x) => !!webAppUrl(x.payload)));
+  assert(webAppUrl(aiMsgs[0]?.payload) === SHOP && webAppUrl(aiMsgs[1]?.payload) === null, "перша відповідь ШІ — з кнопкою «Відкрити магазин», друга — без", aiMsgs.map((x) => !!webAppUrl(x.payload)));
   const conv4 = await conversations.ensure("TELEGRAM", String(U2) + "0", "Інший");
   calls.length = 0;
   await conversations.sendToCustomer(conv4, "manager:owner", "Добрий день!");

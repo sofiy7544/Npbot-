@@ -9,6 +9,7 @@
 
 import { esc } from "../shared/html.js";
 import { prepaidUnpaid } from "./shop-rules.js";
+import { pluralUk } from "../shared/plural.js";
 
 export { esc }; // старий публічний шлях; спільна реалізація — shared/html.ts
 
@@ -187,10 +188,10 @@ export function suppliesArrivalText(a: { no: string; supplier: string | null; li
   const total = a.lines.reduce((s, l) => s + l.qty, 0);
   const shown = a.lines.slice(0, 30);
   return [
-    `📦 <b>Прийшов товар</b> · закупка ${esc(a.no)}${a.supplier ? ` · ${esc(a.supplier)}` : ""}`,
+    `📦 <b>Прийшов товар</b> · закупівля ${esc(a.no)}${a.supplier ? ` · ${esc(a.supplier)}` : ""}`,
     "",
     ...shown.map((l) => `• ${esc(l.name)} — +${l.qty} шт${l.stockAfter != null ? ` (тепер на складі ${l.stockAfter})` : ""}`),
-    a.lines.length > shown.length ? `… і ще ${a.lines.length - shown.length} позицій` : null,
+    a.lines.length > shown.length ? `… і ще ${a.lines.length - shown.length} ${pluralUk(a.lines.length - shown.length, "позиція", "позиції", "позицій")}` : null,
     "",
     `Разом: ${total} шт`,
     a.by ? `Прийняв(ла): ${esc(a.by)}` : null,

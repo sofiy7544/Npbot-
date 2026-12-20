@@ -1,6 +1,6 @@
 /**
  * Етап 10: ЄДИНЕ місце, звідки беруться «скільки тримає тепло/холод» і закреслена ціна —
- * для карток автопілота, підписів ІІ, бота, CRM-каталогу й сайту (docs/catalog-data.json,
+ * для карток автопілота, підписів ШІ, бота, CRM-каталогу й сайту (docs/catalog-data.json,
  * docs/go/config.js мають збігатися — це перевіряє scripts/stage10.test.ts).
  *
  * Обережні цифри (рішення власника): клієнтам магазин пише «тепло 5–7 годин, холод 10–12 годин
@@ -76,7 +76,7 @@ export function stripThermoClaims(text: string): string {
   return kept.join(" ").replace(/\s{2,}/g, " ").trim();
 }
 
-/** Опис для ІІ і каталогу: без чужих цифр + одна обережна фраза про температуру. */
+/** Опис для ШІ і каталогу: без чужих цифр + одна обережна фраза про температуру. */
 export function safeDesc(p: SpecInput & { desc?: string | null }): string {
   const base = stripThermoClaims(p.desc ?? "");
   const t = thermoText(p);
@@ -99,7 +99,7 @@ export function thermoClaimIssue(text: string, p: SpecInput | null): string | nu
   return null;
 }
 
-/** Для промпту ІІ-продавця: дозволені цифри «скільки тримає» по моделях. */
+/** Для промпту ШІ-продавця: дозволені цифри «скільки тримає» по моделях. */
 export function thermoPrompt(): string {
   const rows: string[] = [];
   for (const [m, byOz] of Object.entries(THERMO_SPECS)) {

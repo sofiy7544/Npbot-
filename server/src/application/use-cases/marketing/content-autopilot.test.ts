@@ -4,7 +4,7 @@
  *      заплановані пости автопілота назад у чернетки (ручні — не чіпаємо); «⛔ Зупинити всі публікації».
  *   B) акція / сума на картці ≠ поточній ціні → не публікуємо (і власниці — «Інший варіант»); картку товару
  *      перед виходом малюємо знову з поточною ціною.
- *   C) товар без фото: ІІ не викликається, товар на добу випадає з автопілота, сповіщення — раз на добу.
+ *   C) товар без фото: ШІ не викликається, товар на добу випадає з автопілота, сповіщення — раз на добу.
  *   D) «Опублікувати» / ✅ після помилки: спершу шукаємо, чи пост уже вийшов, і не задвоюємо.
  * Run: npx tsx src/application/use-cases/marketing/content-autopilot.test.ts
  */
@@ -245,7 +245,7 @@ async function main() {
       check("… адмінам — повідомлення з порадою «Інший варіант»", /Інший варіант/.test(alerts.at(-1) ?? ""), alerts.at(-1));
     }
 
-    // ── C: товар без фото — без ІІ, добу пропускаємо, одне повідомлення ──
+    // ── C: товар без фото — без ШІ, добу пропускаємо, одне повідомлення ──
     {
       const alerts: string[] = [];
       let llmCalls = 0;
@@ -273,11 +273,11 @@ async function main() {
       });
       let err = "";
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch((e) => (err = String(e)));
-      check("товар без фото → помилка ДО виклику ІІ", /фото товару/.test(err) && llmCalls === 0, { err, llmCalls });
+      check("товар без фото → помилка ДО виклику ШІ", /фото товару/.test(err) && llmCalls === 0, { err, llmCalls });
       check("… адмінам одне повідомлення", alerts.length === 1 && /TEST-NOPHOTO/.test(alerts[0]!), alerts);
       err = "";
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch((e) => (err = String(e)));
-      check("наступні проходи: товар пропускаємо (без ІІ і без нових повідомлень)", /з фото/.test(err) && llmCalls === 0 && alerts.length === 1, { err, alerts: alerts.length });
+      check("наступні проходи: товар пропускаємо (без ШІ і без нових повідомлень)", /з фото/.test(err) && llmCalls === 0 && alerts.length === 1, { err, alerts: alerts.length });
       await svc.create({ kind: "STORY", sku: "TEST-NOPHOTO", by: "manager:test", channels: ["INSTAGRAM"] }).catch(() => undefined);
       check("явний запит того самого товару в ту ж добу — без повторного повідомлення", alerts.length === 1 && llmCalls === 0);
       clock = new Date(now.getTime() + 25 * 3_600_000);
@@ -347,7 +347,7 @@ async function main() {
       });
       let err = "";
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM", "FACEBOOK"] }).catch((e) => (err = String(e)));
-      check("немає жодного живого фото → поста немає, ІІ не викликали", /живого фото/.test(err) && llmCalls === 0 && posts.length === 1, { err, llmCalls });
+      check("немає жодного живого фото → поста немає, ШІ не викликали", /живого фото/.test(err) && llmCalls === 0 && posts.length === 1, { err, llmCalls });
       check("… адмінам одне нагадування про медіатеку", alerts.length === 1 && /Медіатека/.test(alerts[0]!), alerts);
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch(() => undefined);
       check("… повторно в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);

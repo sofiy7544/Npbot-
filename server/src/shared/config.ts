@@ -169,13 +169,13 @@ const Schema = z.object({
   // Адреса сайту магазину — для картки «Сайт» і посилань у боті.
   SITE_URL: z.string().default("https://stanleybrand.com.ua").transform(httpsSite),
 
-  // ─── Етап 2: ІІ-асистент продажів ─────────────────────────
-  // Ключ Claude API. Порожньо — ІІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
+  // ─── Етап 2: ШІ-асистент продажів ─────────────────────────
+  // Ключ Claude API. Порожньо — ШІ не відповідає, нові повідомлення йдуть менеджеру в Telegram.
   ANTHROPIC_API_KEY: z.string().default(""),
   AI_MODEL: z.string().default("claude-opus-5-5"),
   AI_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   AI_MAX_ITERATIONS: z.coerce.number().int().min(1).max(20).default(8),
-  // ─── Етап 6: провайдер ІІ — openai (GPT) або anthropic (Claude). Порожньо — той, чий ключ задано.
+  // ─── Етап 6: провайдер ШІ — openai (GPT) або anthropic (Claude). Порожньо — той, чий ключ задано.
   AI_PROVIDER: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(["", "openai", "anthropic"])).default(""),
   OPENAI_API_KEY: z.string().default(""),
   OPENAI_MODEL: z.string().default("gpt-5.5"),
@@ -204,7 +204,7 @@ const Schema = z.object({
   // береться локальний файл CATALOG_PATH або docs/catalog-data.json.
   CATALOG_URL: z.string().default("https://stanleybrand.com.ua/catalog-data.json").transform(httpsSite),
   CATALOG_PATH: z.string().default(""),
-  // true → особисті повідомлення боту від клієнтів (не адмінів) обробляє ІІ-асистент.
+  // true → особисті повідомлення боту від клієнтів (не адмінів) обробляє ШІ-асистент.
   TG_CUSTOMER_CHAT: z
     .string()
     .default("")

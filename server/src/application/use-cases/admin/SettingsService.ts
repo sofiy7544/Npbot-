@@ -8,9 +8,9 @@ import { DEFAULT_TOPICS } from "../threads/observer-rules.js";
 import { DEFAULT_DIALOG_CHANNELS, DIALOG_CHANNELS } from "../../../domain/dialog-channels.js";
 
 export const SETTINGS_SCHEMA = {
-  /** Глобальний вимикач ІІ-асистента (усі діалоги переходять до менеджера). */
+  /** Глобальний вимикач ШІ-асистента (усі діалоги переходять до менеджера). */
   "ai.enabled": z.boolean(),
-  /** Додаткові інструкції ІІ від власника: акції, тон, що казати/не казати. */
+  /** Додаткові інструкції ШІ від власника: акції, тон, що казати/не казати. */
   "ai.instructions": z.string().max(4000),
   /** Повідомляти групи про кожне нове повідомлення, а не лише про перше непрочитане. */
   "notify.everyMessage": z.boolean(),
@@ -26,7 +26,7 @@ export const SETTINGS_SCHEMA = {
   "autopilot.hourFrom": z.number().int().min(0).max(23),
   "autopilot.hourTo": z.number().int().min(1).max(24),
   "autopilot.channels": z.array(z.enum(["INSTAGRAM", "FACEBOOK"])).min(1).max(2),
-  /** Вказівки для ІІ: тон, акції, про що писати. */
+  /** Вказівки для ШІ: тон, акції, про що писати. */
   "autopilot.notes": z.string().max(2000),
   /** Які товари рекламувати (артикули). Порожньо — автоматично: акції й хіти з наявних. */
   "autopilot.skus": z.array(z.string().max(80)).max(200),
@@ -48,7 +48,7 @@ export const SETTINGS_SCHEMA = {
 
   // ── Етап 8: «Авто-відповіді під нашими постами» (CRM → «Маркетинг» → «Threads») ──
   /**
-   * true — ІІ сам відповідає на коментарі під НАШИМИ постами Threads (у межах рейок: 100/добу, ≥ 60 с,
+   * true — ШІ сам відповідає на коментарі під НАШИМИ постами Threads (у межах рейок: 100/добу, ≥ 60 с,
    * лише посилання магазину, ціни з каталогу; скарги, повернення, негатив → менеджеру).
    * Типово увімкнено (прохання власника). «⛔ Зупинити все» ставить false.
    */
@@ -72,7 +72,7 @@ export const SETTINGS_SCHEMA = {
   // ── 18.12.2026: «Діалоги» — які канали показувати й обслуговувати (domain/dialog-channels.ts) ──
   /**
    * Увімкнені канали. Вимкнений — нічого не видаляється: нові повідомлення тихо зберігаються, але не видні в CRM,
-   * ІІ не відповідає, нагадування й сповіщення не йдуть, автовідповіді Threads не надсилаються.
+   * ШІ не відповідає, нагадування й сповіщення не йдуть, автовідповіді Threads не надсилаються.
    */
   "dialogs.channels": z.array(z.enum(DIALOG_CHANNELS)).min(1).max(DIALOG_CHANNELS.length).transform((a) => DIALOG_CHANNELS.filter((c) => a.includes(c))),
 } as const;

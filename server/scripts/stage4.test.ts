@@ -296,7 +296,7 @@ async function main() {
   );
   const expected = planSlots(await c.settings.all(), clock).length;
   const first = await svc.plan();
-  assert(first === 3, "за один прохід — не більше 3 нових (не перевантажуємо ІІ)", first);
+  assert(first === 3, "за один прохід — не більше 3 нових (не перевантажуємо ШІ)", first);
   let total = first;
   for (let i = 0; i < 5; i++) total += await svc.plan();
   assert(total === expected, `черга заповнена на 2 доби: ${total} з ${expected}`);
@@ -504,7 +504,7 @@ async function main() {
   const r4 = await svc3.publishOne(p4.id);
   assert(/PUBLIC_URL/.test(r4.error ?? ""), "без PUBLIC_URL — підказка в помилці", r4.error);
 
-  // ── 6. Тексти: ІІ і шаблон ────────────────────────────────
+  // ── 6. Тексти: ШІ і шаблон ────────────────────────────────
   console.log("\n— Тексти");
   const product = (await prisma.product.findFirst({ where: { oldPrice: { not: null } } })) ?? (await prisma.product.findFirstOrThrow());
   const t = templateText("POST", { ...product, desc: product.desc });
@@ -521,13 +521,13 @@ async function main() {
   };
   const aiGen = new ContentGenerator(() => ({ create: fakeLlm, model: "claude-opus-5-5" }));
   const gt = await aiGen.generate({ kind: "STORY", product: { ...product, desc: product.desc }, notes: "Акція до неділі", avoid: ["Старий заголовок"] });
-  // Задовгий заголовок ІІ більше не обрізаємо мовчки: ще одна спроба з поясненням, потім — шаблон.
-  assert(gt.by === "template" && gt.text.headline.length <= 40 && !gt.text.headline.endsWith("…"), "ІІ: задовгий заголовок → не обрізаємо, а беремо шаблон", gt);
-  assert(llmCalls === 2 && JSON.stringify(req.messages).includes("не пройшов перевірку"), "ІІ: друга спроба з поясненням, що не так", llmCalls);
-  assert(req.output_config?.format?.type === "json_schema" && req.model === "claude-opus-5-5", "ІІ: structured output за JSON-схемою", req.output_config);
-  assert(JSON.stringify(req.messages).includes("Акція до неділі") && JSON.stringify(req.messages).includes("Старий заголовок"), "ІІ бачить вказівки власника й попередні заголовки");
+  // Задовгий заголовок ШІ більше не обрізаємо мовчки: ще одна спроба з поясненням, потім — шаблон.
+  assert(gt.by === "template" && gt.text.headline.length <= 40 && !gt.text.headline.endsWith("…"), "ШІ: задовгий заголовок → не обрізаємо, а беремо шаблон", gt);
+  assert(llmCalls === 2 && JSON.stringify(req.messages).includes("не пройшов перевірку"), "ШІ: друга спроба з поясненням, що не так", llmCalls);
+  assert(req.output_config?.format?.type === "json_schema" && req.model === "claude-opus-5-5", "ШІ: structured output за JSON-схемою", req.output_config);
+  assert(JSON.stringify(req.messages).includes("Акція до неділі") && JSON.stringify(req.messages).includes("Старий заголовок"), "ШІ бачить вказівки власника й попередні заголовки");
   const badGen = new ContentGenerator(() => ({ create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "не JSON" }] }) as any, model: "m" }));
-  assert((await badGen.generate({ kind: "POST", product: { ...product, desc: product.desc }, notes: "", avoid: [] })).by === "template", "ІІ відповів не JSON → шаблон, без падіння");
+  assert((await badGen.generate({ kind: "POST", product: { ...product, desc: product.desc }, notes: "", avoid: [] })).by === "template", "ШІ відповів не JSON → шаблон, без падіння");
 
   // ── 7. Картинки ───────────────────────────────────────────
   console.log("\n— Картинки");

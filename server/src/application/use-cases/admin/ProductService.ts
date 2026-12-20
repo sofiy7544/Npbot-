@@ -1,8 +1,8 @@
 /**
- * Товари (CRM → «Товари»). Таблиця Product — джерело правди для цін ІІ-асистента
+ * Товари (CRM → «Товари»). Таблиця Product — джерело правди для цін ШІ-асистента
  * і ручних замовлень. Перший запуск: таблиця порожня → заповнюється з каталогу сайту.
  *
- * Після кожної зміни викликається onChanged (перезавантаження каталогу ІІ),
+ * Після кожної зміни викликається onChanged (перезавантаження каталогу ШІ),
  * щоб нова ціна/наявність діяли одразу, без перезапуску сервера.
  */
 import { isSellable } from "../../../domain/stock.js";
@@ -76,7 +76,7 @@ export class ProductService {
     private readonly onChanged: () => Promise<void> = async () => {},
   ) {}
 
-  /** Для каталогу ІІ: лише активні товари. */
+  /** Для каталогу ШІ: лише активні товари. */
   async catalogItems(): Promise<CatalogItem[]> {
     const rows = await this.prisma.product.findMany({ where: { isActive: true }, orderBy: { sku: "asc" } });
     return rows.map(productToCatalogItem);

@@ -8,10 +8,10 @@
  *      або в CRM «Додати пост».
  *   2. Текст: офіційний oEmbed (graph.threads.com/v1.0/oembed) Meta дозволяє ЛИШЕ для показу поста — не для
  *      витягування, збереження чи аналізу (developers.facebook.com/docs/threads/tools-and-resources/embed-a-threads-post).
- *      Тому oEmbed тут — тільки прев'ю в CRM (не зберігається), а текст для ІІ вставляє власник:
+ *      Тому oEmbed тут — тільки прев'ю в CRM (не зберігається), а текст для ШІ вставляє власник:
  *      бот просить «надішліть текст поста», у CRM — поле «Текст поста». Якщо oEmbed не відповів — CRM
  *      показує посилання й те саме поле.
- *   3. Навчання: ІІ розбирає пост і «круті коментарі», які вставив власник → прийоми в «Пам'ять Threads»
+ *   3. Навчання: ШІ розбирає пост і «круті коментарі», які вставив власник → прийоми в «Пам'ять Threads»
  *      (схожі зливаються; їх можна вимкнути / виправити).
  *   4. Чернетки: 1–3 коментарі з урахуванням пам'яті й правил пропуску (здоров'я, політика, війна, діти,
  *      негатив, конкуренти), без посилань і продажу.
@@ -34,6 +34,7 @@ import { AUTO_AUTHOR } from "./auto-reply-rules.js";
 import { kyivHour } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { esc } from "../../../shared/html.js";
+import { pluralUk } from "../../../shared/plural.js";
 
 const log = makeLogger("threads.links");
 
@@ -107,7 +108,7 @@ export function splitLinkMessage(text: string): { url: string | null; postText: 
   return { url, postText: post.join("\n").trim(), strong };
 }
 
-// ── ІІ ──────────────────────────────────────────────────────
+// ── ШІ ──────────────────────────────────────────────────────
 
 const LinkSchema = z.object({
   relevant: z.boolean(),
@@ -292,7 +293,7 @@ export class ThreadsLinks {
 
   // ── 2. Прев'ю (oEmbed — лише показ) ───────────────────────
 
-  /** HTML вбудованого поста для показу в CRM. Не зберігається й не йде в ІІ (умови Meta). */
+  /** HTML вбудованого поста для показу в CRM. Не зберігається й не йде в ШІ (умови Meta). */
   async preview(url: string): Promise<{ ok: true; html: string; url: string } | { ok: false; error: string; url: string | null }> {
     const p = parseThreadsUrl(url);
     if (!p) return { ok: false, error: "Це не посилання на пост Threads", url: null };
@@ -316,7 +317,7 @@ export class ThreadsLinks {
       { username: l.username, text: l.text, postedAt: this.now(), isReply: false },
       { now: this.now(), ownUsername: own, competitors: s["threadsObs.competitors"] },
     );
-    // Чутливий / негативний / конкурентний пост без «крутих коментарів» — навіть не відправляємо в ІІ.
+    // Чутливий / негативний / конкурентний пост без «крутих коментарів» — навіть не відправляємо в ШІ.
     if (reason && !l.strongReplies.length) {
       return this.d.prisma.threadsLink.update({ where: { id }, data: { status: "SKIPPED", skipReason: reason, drafts: [], error: null } });
     }
@@ -324,11 +325,11 @@ export class ThreadsLinks {
     if (!ai) {
       return this.d.prisma.threadsLink.update({
         where: { id },
-        data: reason ? { status: "SKIPPED", skipReason: reason } : { error: "ІІ не підключено (CRM → Налаштування → ІІ) — чернеток не буде" },
+        data: reason ? { status: "SKIPPED", skipReason: reason } : { error: "ШІ не підключено (CRM → Налаштування → ШІ) — чернеток не буде" },
       });
     }
     const out = await this.analyze(l, ai, { drafts: !reason });
-    if (!out) return this.d.prisma.threadsLink.update({ where: { id }, data: { error: "ІІ не відповів — спробуйте ще раз" } });
+    if (!out) return this.d.prisma.threadsLink.update({ where: { id }, data: { error: "ШІ не відповів — спробуйте ще раз" } });
     const learned = await this.merge(out.insights);
     if (reason) {
       return this.d.prisma.threadsLink.update({ where: { id }, data: { status: "SKIPPED", skipReason: reason, drafts: [], learned: { increment: learned }, error: null } });
@@ -348,7 +349,7 @@ export class ThreadsLinks {
       }
     }
     const status = drafts.length ? "DRAFTED" : "SKIPPED";
-    const skip = drafts.length ? null : out.relevant ? "жодна чернетка не пройшла перевірку (посилання, продаж, повтор)" : `ІІ: недоречно${out.why ? ` — ${out.why.slice(0, 160)}` : ""}`;
+    const skip = drafts.length ? null : out.relevant ? "жодна чернетка не пройшла перевірку (посилання, продаж, повтор)" : `ШІ: недоречно${out.why ? ` — ${out.why.slice(0, 160)}` : ""}`;
     const saved = await this.d.prisma.threadsLink.update({
       where: { id },
       data: { status, skipReason: skip, drafts: drafts as unknown as Prisma.InputJsonValue, learned: { increment: learned }, error: null },
@@ -405,7 +406,7 @@ export class ThreadsLinks {
       await this.d.observer.mergeInsight(ins);
       n++;
     }
-    if (n) this.d.onEvent?.("learn", `Пам'ять Threads: +${n} прийом(и) з поста за посиланням`);
+    if (n) this.d.onEvent?.("learn", `Пам'ять Threads: +${n} ${pluralUk(n, "прийом", "прийоми", "прийомів")} з поста за посиланням`);
     return n;
   }
 

@@ -1,12 +1,12 @@
 /**
  * Етап 8: «Авто-відповіді під нашими постами» — рейки безпеки. Чисті функції (без бази й мережі).
  *
- * ІІ сам відповідає ЛИШЕ на коментар під нашим власним постом Threads і лише коли:
+ * ШІ сам відповідає ЛИШЕ на коментар під нашим власним постом Threads і лише коли:
  *   - коментар не потребує людини (скарга, негатив, проблема із замовленням / доставкою, повернення,
- *     лайка, спам, персональні дані, низька впевненість ІІ) — інакше чернетка «потрібен менеджер»;
+ *     лайка, спам, персональні дані, низька впевненість ШІ) — інакше чернетка «потрібен менеджер»;
  *   - текст ≤ 500 символів, посилання лише https://stanleybrand.com.ua (з utm_source=threads&utm_medium=reply)
  *     або https://t.me/StanSmayBot, ціни — лише з каталогу, без персональних даних, не повтор недавніх;
- *   - ≤ 100 відповідей на добу, ≥ 60 с між ними + випадкова пауза, одна відповідь ІІ на коментар.
+ *   - ≤ 100 відповідей на добу, ≥ 60 с між ними + випадкова пауза, одна відповідь ШІ на коментар.
  */
 import { similarity } from "./observer-rules.js";
 
@@ -17,7 +17,7 @@ export const AUTO_MIN_SPACING_MS = 60_000;
 /** Випадкова пауза понад мінімум: 0–90 с. */
 export const AUTO_JITTER_MS = 90_000;
 export const AUTO_MAX_LEN = 500;
-/** Нижче цієї впевненості ІІ — не надсилаємо, а віддаємо менеджеру. */
+/** Нижче цієї впевненості ШІ — не надсилаємо, а віддаємо менеджеру. */
 export const AUTO_MIN_CONFIDENCE = 0.7;
 export const AUTO_DUP_THRESHOLD = 0.72;
 export const AUTO_DUP_WINDOW = 50;
@@ -27,7 +27,7 @@ export const AUTO_MAX_DRAFT_AGE_MS = 24 * 3_600_000;
 export const SITE_HOST = "stanleybrand.com.ua";
 export const BOT_LINK = "https://t.me/StanSmayBot";
 
-/** Типи коментарів, які ІІ ніколи не відповідає сам. */
+/** Типи коментарів, які ШІ ніколи не відповідає сам. */
 export const HANDOFF_INTENTS = new Set(["complaint", "order_problem", "refund", "spam", "negative", "profanity"]);
 
 const HANDOFF_RULES: [string, RegExp][] = [
@@ -59,7 +59,7 @@ export function personalData(text: string): string | null {
   return null;
 }
 
-/** Причина віддати коментар менеджеру (без ІІ, за словами), або null. */
+/** Причина віддати коментар менеджеру (без ШІ, за словами), або null. */
 export function handoffReason(comment: string): string | null {
   const t = comment.trim();
   if (!t) return "порожній коментар";
@@ -72,7 +72,7 @@ export function handoffReason(comment: string): string | null {
   return null;
 }
 
-/** Причина за відповіддю ІІ (тип, впевненість, прапорець), або null. */
+/** Причина за відповіддю ШІ (тип, впевненість, прапорець), або null. */
 export function aiHandoffReason(ai: { intent?: string | null; confidence?: number | null; handoff?: boolean | null; reason?: string | null }): string | null {
   const intent = (ai.intent ?? "").toLowerCase();
   const names: Record<string, string> = {
@@ -84,9 +84,9 @@ export function aiHandoffReason(ai: { intent?: string | null; confidence?: numbe
     profanity: "лайка",
   };
   if (HANDOFF_INTENTS.has(intent)) return names[intent] ?? intent;
-  if (ai.handoff) return `ІІ: ${ai.reason?.trim() || "потрібен менеджер"}`.slice(0, 160);
+  if (ai.handoff) return `ШІ: ${ai.reason?.trim() || "потрібен менеджер"}`.slice(0, 160);
   if (typeof ai.confidence !== "number" || !Number.isFinite(ai.confidence) || ai.confidence < AUTO_MIN_CONFIDENCE) {
-    return `низька впевненість ІІ (${typeof ai.confidence === "number" ? ai.confidence.toFixed(2) : "—"})`;
+    return `низька впевненість ШІ (${typeof ai.confidence === "number" ? ai.confidence.toFixed(2) : "—"})`;
   }
   return null;
 }

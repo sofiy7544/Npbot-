@@ -1,6 +1,6 @@
 /**
  * Етап 3 — центр керування CRM: вхід і ролі, товари, ручні замовлення, огляд,
- * налаштування ІІ, Telegram-групи. Ганяє справжній HTTP-сервер (fastify.inject)
+ * налаштування ШІ, Telegram-групи. Ганяє справжній HTTP-сервер (fastify.inject)
  * на справжньому Postgres/Redis — як у проді, але без мережі назовні.
  *
  * УВАГА: очищає таблиці Product, Setting, StaffUser, TelegramChat тестової бази.
@@ -133,7 +133,7 @@ async function main() {
   await c.bootstrapCatalog();
   const count = await prisma.product.count();
   assert(count >= 40, `перший запуск: товари імпортовано з каталогу сайту (${count})`);
-  assert(c.catalog.loadedFrom === "db", "каталог ІІ тепер читається з бази", c.catalog.loadedFrom);
+  assert(c.catalog.loadedFrom === "db", "каталог ШІ тепер читається з бази", c.catalog.loadedFrom);
   const list = await call("GET", "/api/crm/products?filter=active", M);
   assert(list.status === 200 && list.json.items.length === count, "менеджер бачить товари");
   const p0 = list.json.items.find((p: { sku: string }) => p.sku === "q40-ash") ?? list.json.items[0];
@@ -142,21 +142,21 @@ async function main() {
   // Етап 10: закреслену ціну показуємо лише після підтвердження власником (oldPriceVerified).
   const upd = await call("PATCH", `/api/crm/products/${p0.id}`, T, { price: 1999, oldPrice: 2599, oldPriceVerified: true });
   assert(upd.status === 200 && upd.json.product.price === 1999, "власник змінює ціну");
-  assert(c.catalog.get(p0.sku)?.price === 1999, "нова ціна одразу в каталозі ІІ");
+  assert(c.catalog.get(p0.sku)?.price === 1999, "нова ціна одразу в каталозі ШІ");
   const pub = await call("GET", "/api/catalog");
   const pubItem = pub.json.items.find((i: { id: string }) => i.id === p0.sku);
   assert(pub.status === 200 && pubItem?.price === 1999 && pubItem?.compareAt === 2599, "публічний /api/catalog віддає нову ціну");
   await call("PATCH", `/api/crm/products/${p0.id}`, M, { stockQty: 0 });
-  assert(c.catalog.get(p0.sku)?.inStock === false, "залишок 0 → «немає в наявності» для ІІ");
+  assert(c.catalog.get(p0.sku)?.inStock === false, "залишок 0 → «немає в наявності» для ШІ");
   await call("PATCH", `/api/crm/products/${p0.id}`, M, { stockQty: null });
   const hideId = list.json.items.find((p: { sku: string }) => p.sku !== p0.sku).id;
   assert((await call("PATCH", `/api/crm/products/${hideId}`, M, { isActive: false })).status === 403, "менеджер НЕ приховує товари (етап 9)");
   const hidden = await call("PATCH", `/api/crm/products/${hideId}`, T, { isActive: false });
-  assert(!c.catalog.get(hidden.json.product.sku), "прихований товар зникає з каталогу ІІ");
+  assert(!c.catalog.get(hidden.json.product.sku), "прихований товар зникає з каталогу ШІ");
   assert(!(await call("GET", "/api/catalog")).json.items.some((i: { id: string }) => i.id === hidden.json.product.sku), "…і з публічного каталогу");
   assert((await call("POST", "/api/crm/products", M, { sku: "test-bottle-m", name: "Від менеджера", price: 990 })).status === 403, "менеджер НЕ створює товари (етап 9)");
   const created = await call("POST", "/api/crm/products", T, { sku: "test-bottle-1", name: "Тестова пляшка", price: 990 });
-  assert(created.status === 201 && c.catalog.get("test-bottle-1")?.price === 990, "новий товар доступний ІІ одразу");
+  assert(created.status === 201 && c.catalog.get("test-bottle-1")?.price === 990, "новий товар доступний ШІ одразу");
   assert((await call("POST", "/api/crm/products", T, { sku: "test-bottle-1", name: "Дубль", price: 1 })).status === 409, "дубль артикула — 409");
   assert((await call("POST", "/api/crm/products", T, { sku: "bad sku!", name: "x", price: 1 })).status === 400, "невалідний артикул — 400");
   assert((await call("POST", "/api/crm/products/import-site", M)).status === 403, "менеджер НЕ імпортує з сайту (етап 9)");
@@ -216,15 +216,15 @@ async function main() {
   assert(d.bySource30d.some((s: { source: string }) => s.source === "MANUAL") && d.topProducts30d[0]?.qty >= 1, "джерела й топ товарів");
   assert(d.products.hidden >= 1, "лічильник прихованих товарів");
 
-  // ── 6. Налаштування ІІ ────────────────────────────────────
-  console.log("\n— Налаштування ІІ");
+  // ── 6. Налаштування ШІ ────────────────────────────────────
+  console.log("\n— Налаштування ШІ");
   const st = await call("PATCH", "/api/crm/settings", T, { "ai.enabled": false, "ai.instructions": "Знижка 10% до неділі" });
-  assert(st.status === 200 && st.json.settings["ai.enabled"] === false, "власник вимикає ІІ");
+  assert(st.status === 200 && st.json.settings["ai.enabled"] === false, "власник вимикає ШІ");
   assert((await call("PATCH", "/api/crm/settings", T, { "ai.unknown": 1 })).status === 400, "невідомий ключ налаштувань — 400");
   const gs = await call("GET", "/api/crm/settings", T);
   assert(gs.json.integrations.meta.webhookUrl === "https://hub.example.com/webhooks/meta", "адреса вебхука Meta для вставки");
   assert(!JSON.stringify(gs.json).includes(OWNER), "секрети не віддаються в налаштуваннях");
-  // 18.12.2026: типово в «Діалогах» лише Telegram — для перевірки вимикача ІІ на Instagram вмикаємо канал (потім повертаємо).
+  // 18.12.2026: типово в «Діалогах» лише Telegram — для перевірки вимикача ШІ на Instagram вмикаємо канал (потім повертаємо).
   assert(JSON.stringify(gs.json.settings["dialogs.channels"]) === '["TELEGRAM"]', "типово в «Діалогах» лише Telegram", gs.json.settings["dialogs.channels"]);
   await call("PATCH", "/api/crm/settings", T, { "dialogs.channels": ["TELEGRAM", "INSTAGRAM"] });
   let agentCalls = 0;
@@ -236,11 +236,11 @@ async function main() {
     aiEnabled: () => c.settings.get("ai.enabled"),
   });
   const r1 = await incoming.execute({ channel: "INSTAGRAM", externalThreadId: `ig-s3-off-${Date.now()}`, externalId: `x-${Date.now()}`, text: "Привіт" });
-  assert(r1.status === "manager" && agentCalls === 0, "ІІ вимкнено в CRM → повідомлення йде менеджеру", r1.status);
+  assert(r1.status === "manager" && agentCalls === 0, "ШІ вимкнено в CRM → повідомлення йде менеджеру", r1.status);
   await call("PATCH", "/api/crm/settings", T, { "ai.enabled": true });
   const r2 = await incoming.execute({ channel: "INSTAGRAM", externalThreadId: `ig-s3-on-${Date.now()}`, externalId: `y-${Date.now()}`, text: "Привіт" });
   if (r2.status === "ai") await r2.done;
-  assert(r2.status === "ai" && agentCalls === 1, "ІІ увімкнено → відповідає ІІ", r2.status);
+  assert(r2.status === "ai" && agentCalls === 1, "ШІ увімкнено → відповідає ШІ", r2.status);
   await call("PATCH", "/api/crm/settings", T, { "dialogs.channels": ["TELEGRAM"] });
 
   // ── 7. Telegram-групи ─────────────────────────────────────

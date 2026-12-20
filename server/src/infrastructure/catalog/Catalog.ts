@@ -1,11 +1,11 @@
 /**
- * Каталог товарів для ІІ-асистента та цін замовлень із соцмереж.
+ * Каталог товарів для ШІ-асистента та цін замовлень із соцмереж.
  *
  * Джерело правди — сайт (docs/catalog-data.json). Сервер бере каталог:
  *   1. з CATALOG_URL (за замовчуванням живий сайт), оновлює раз на годину;
  *   2. якщо сайт недоступний — з локального файлу (CATALOG_PATH, ../docs/catalog-data.json
  *      у монорепо або server/data/catalog-data.json у Docker-образі).
- * Ціни для замовлень завжди беруться звідси, а не з тексту ІІ.
+ * Ціни для замовлень завжди беруться звідси, а не з тексту ШІ.
  */
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -172,7 +172,7 @@ export class Catalog {
         log.warn({ path: p, err: String(e) }, "catalog.file_failed");
       }
     }
-    if (!this.items.length) log.error("catalog.empty — ІІ-асистент не зможе називати ціни");
+    if (!this.items.length) log.error("catalog.empty — ШІ-асистент не зможе називати ціни");
   }
 
   /** Перезавантажує, якщо каталог старший за refreshMs (за замовчуванням 1 год). */

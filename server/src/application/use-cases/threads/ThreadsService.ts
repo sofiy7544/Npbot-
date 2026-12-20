@@ -8,7 +8,7 @@
  *   збережено зашифрованим (THREADS_TOKEN, THREADS_USER_ID, THREADS_USERNAME, дата видачі й закінчення).
  * Подовження: refreshIfDue() раз на кілька годин — коли до кінця < 7 днів і токен старший за 24 год.
  *
- * Відповіді клієнтів (коментарі під нашими постами) → діалог THREADS «@нік» → ІІ лише пише чернетку
+ * Відповіді клієнтів (коментарі під нашими постами) → діалог THREADS «@нік» → ШІ лише пише чернетку
  * (ReplyDraft), надсилає менеджер. ConversationService окремо забороняє автору «ai» писати в Threads.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -107,7 +107,7 @@ function tokenPrint(token: string): string {
 
 export type CatalogLite = { name: string; price: number; oldPrice?: number | null; oldPriceVerified?: boolean; inStock: boolean; volume?: string; color?: string | null };
 
-/** «Потрібен менеджер» — коментар під нашим постом, на який ІІ сам не відповідає. */
+/** «Потрібен менеджер» — коментар під нашим постом, на який ШІ сам не відповідає. */
 export type HandoffInfo = {
   conversationId: bigint;
   username: string;
@@ -146,13 +146,13 @@ const REPLY_JSON = {
     intent: { type: "string", enum: ["price", "order", "question", "praise", "complaint", "order_problem", "refund", "spam", "negative", "profanity", "other"] },
     confidence: { type: "number", description: "Наскільки ти впевнений, що відповідь доречна й точна, 0…1" },
     handoff: { type: "boolean", description: "true — тут має відповісти людина (скарга, проблема із замовленням, повернення, конфлікт, незрозуміло)" },
-    reason: { type: "string", description: "Коротко чому handoff (або порожньо)" },
+    reason: { type: "string", description: "Коротко, чому handoff (або порожньо)" },
   },
 } as const;
 
 const PRICE_RE = /(ціна|цiна|скільки|скiльки|сколько|почём|почем|вартість|price|how much|cost|купити|куплю|купить|замовити|заказать|замов|order|де купити|где купить|доставк)/i;
 
-/** Шаблон без ІІ: лише для питань про ціну / замовлення (решта — менеджер пише сам). */
+/** Шаблон без ШІ: лише для питань про ціну / замовлення (решта — менеджер пише сам). */
 export function templateReply(comment: string): string | null {
   if (!PRICE_RE.test(comment)) return null;
   return "Дякуємо за інтерес! 🙌 Ціну й наявність підкажемо в Direct або в Telegram @StanSmayBot. А оформити можна тут: https://stanleybrand.com.ua/go/";
@@ -243,7 +243,7 @@ export class ThreadsService {
     if (this.d.alert) {
       await this.d
         .alert(
-          `⚠️ Threads призупинено.\n${reason}\n\nАвтопілот, відповіді й спостерігач Threads не працюють, доки ви не підключите Threads знову: CRM → Налаштування → Інтеграції → Threads → «Переподключить».`,
+          `⚠️ Threads призупинено.\n${reason}\n\nАвтопілот, відповіді й спостерігач Threads не працюють, доки ви не підключите Threads знову: CRM → Налаштування → Інтеграції → Threads → «Перепідключити».`,
         )
         .catch((err) => log.warn({ err: String(err) }, "threads.pause_alert_failed"));
     }
@@ -577,7 +577,7 @@ export class ThreadsService {
         });
         if (rec.duplicate) continue;
         fresh++;
-        // 18.12.2026 (варіант «А»): Threads вимкнено в «Діалогах» — коментар лише збережено: без чернетки ІІ,
+        // 18.12.2026 (варіант «А»): Threads вимкнено в «Діалогах» — коментар лише збережено: без чернетки ШІ,
         // без авто-відповіді, без сповіщень. Увімкнуть канал — історія на місці.
         if (!(await this.d.conversations.channelEnabled("THREADS"))) {
           if (rec.conversation.aiEnabled) await this.d.conversations.update(rec.conversation.id, { aiEnabled: false });
@@ -614,7 +614,7 @@ export class ThreadsService {
   }
 
   /**
-   * Чернетка відповіді від ІІ (або шаблон для питань про ціну). Сама нічого не надсилає.
+   * Чернетка відповіді від ШІ (або шаблон для питань про ціну). Сама нічого не надсилає.
    * Етап 8: fresh — новий коментар із опитування; тоді чернетка може бути позначена auto (надішле
    * ThreadsAutoReply у межах рейок), або handoff — «потрібен менеджер» (+ сповіщення адмінам).
    */
@@ -667,14 +667,14 @@ export class ThreadsService {
       const tpl = templateReply(comment);
       text = tpl ? withReplyUtm(tpl) : null;
     }
-    // «Потрібен менеджер»: правила за словами важать більше за ІІ.
+    // «Потрібен менеджер»: правила за словами важать більше за ШІ.
     const contentHandoff = ruleReason ?? (by === "ai" ? aiHandoffReason({ intent, confidence, ...aiFlag }) : null);
     const autoOn = !!ctx.fresh && !!this.d.settings && (await this.d.settings.get("threadsReplies.auto").catch(() => false));
     let handoff: string | null = null;
     let auto = false;
     if (autoOn) {
       if (contentHandoff) handoff = contentHandoff;
-      else if (by !== "ai" || !text) handoff = "ІІ не підключено — відповідь пише менеджер";
+      else if (by !== "ai" || !text) handoff = "ШІ не підключено — відповідь пише менеджер";
       else {
         const problem = replyProblem(text, { catalogPrices: this.catalogPrices(), recent: [] });
         if (problem) handoff = `не надіслано автоматично: ${problem}`;
@@ -725,7 +725,7 @@ export class ThreadsService {
 
   /**
    * Менеджер підтверджує чернетку (можна з правками) → відповідь іде в Threads від імені менеджера.
-   * Це єдиний шлях, яким текст ІІ потрапляє в Threads.
+   * Це єдиний шлях, яким текст ШІ потрапляє в Threads.
    */
   async approveDraft(draftId: bigint, manager: string, editedText?: string): Promise<Result<ReplyDraft>> {
     if (!/^manager:/.test(manager)) return err(new AppError("channel.approval_required", "Підтвердити може лише менеджер"));
