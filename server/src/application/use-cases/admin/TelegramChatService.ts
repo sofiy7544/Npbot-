@@ -64,6 +64,8 @@ export class TelegramChatService implements ChatTargets, ChatSendPolicy {
     private readonly available: () => boolean = () => true,
     /** Інші чати, яким бот уже відповідав до появи режимів (ALLOWED_CHAT_IDS). */
     private readonly legacyChatIds: readonly number[] = [],
+    /** ADMIN_TG_IDS — особисті чати адмінів: сюди йдуть пости на підтвердження, якщо немає групи «Контент». */
+    private readonly adminIds: readonly number[] = [],
   ) {}
 
   get canSend(): boolean {
@@ -135,11 +137,15 @@ export class TelegramChatService implements ChatTargets, ChatSendPolicy {
 
   /**
    * Куди слати сторіс/пости автопілота на підтвердження: групи з галочкою «Контент»;
-   * якщо таких немає — групи замовлень (щоб підтвердження не губились).
+   * якщо таких немає — адмінам в особисті (НЕ в групи замовлень).
+   * Група Posta (purpose "shipping") — лише ТТН (власник, 20.12.2026): контент туди ніколи не йде.
    */
   async content(): Promise<number[]> {
-    const db = (await this.active()).filter((c) => c.notifyContent && c.mode === "ACTIVE").map((c) => Number(c.chatId));
-    return db.length ? this.sendable(db) : this.orders();
+    const db = (await this.active())
+      .filter((c) => c.notifyContent && c.mode === "ACTIVE" && c.purpose !== "shipping")
+      .map((c) => Number(c.chatId));
+    const groups = db.length ? await this.sendable(db) : [];
+    return groups.length ? groups : [...new Set(this.adminIds)];
   }
 
   /**

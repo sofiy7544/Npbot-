@@ -98,6 +98,14 @@ async function main() {
   assert(!orderT.includes(POSTA) && orderT.includes(ACTIVE_G), "сповіщення: OBSERVE не в цілях навіть із галочками і в ORDER_NOTIFY_CHAT_IDS", orderT);
   assert(!(await chats.dialogs()).includes(POSTA) && !(await chats.content()).includes(POSTA), "діалоги й автопілот — теж без OBSERVE");
   assert(!orderT.includes(OFF_G), "OFF не отримує сповіщень");
+  {
+    // 20.12.2026, власник: у Posta — лише ТТН. Навіть ACTIVE + «Контент» → пости на підтвердження туди не йдуть.
+    await chats.update(posta.id, { mode: "ACTIVE" });
+    const adm = new TelegramChatService(prisma, [ACTIVE_G], null, () => true, [], [7001]);
+    const c = await adm.content();
+    assert(!c.includes(POSTA) && !c.includes(ACTIVE_G) && c.includes(7001), "контент: не в Posta і не в групи замовлень — адмінам в особисті", c);
+    await chats.update(posta.id, { mode: "OBSERVE" });
+  }
 
   // ── 2. Сторожа на Telegram API ────────────────────────────
   console.log("\n— Сторожа на Telegram API");

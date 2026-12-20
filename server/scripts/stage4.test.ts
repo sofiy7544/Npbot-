@@ -338,6 +338,13 @@ async function main() {
   await press(`content_ok:${d1.id}`, 555, -1001112223334);
   assert((await prisma.contentPost.findUnique({ where: { id: d1.id } }))!.status === "DRAFT", "чужа група / не адмін — кнопка не діє");
   assert(tgCalls.some((x) => x.method === "answerCallbackQuery" && x.payload.show_alert), "… і показує «немає доступу»");
+  // 20.12.2026: не-адмін підтверджує лише в групі з галочкою «Контент» (групи замовлень / Posta — ні).
+  const testChat = await prisma.telegramChat.upsert({
+    where: { chatId: BigInt(-1009990001) },
+    create: { chatId: BigInt(-1009990001), title: "Контент (тест)", type: "supergroup", mode: "ACTIVE", addedBy: "test" },
+    update: {},
+  });
+  await c.telegramChats.update(testChat.id, { mode: "ACTIVE", notifyContent: true });
   await press(`content_ok:${d1.id}`, 555, -1009990001);
   const ok1 = (await prisma.contentPost.findUnique({ where: { id: d1.id } }))!;
   assert(ok1.status === "SCHEDULED" && ok1.scheduledAt!.getTime() === d1.scheduledAt!.getTime(), "✅ у групі для контенту → заплановано на свій слот", ok1.status);

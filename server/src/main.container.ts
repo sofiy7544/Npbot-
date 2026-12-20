@@ -185,6 +185,7 @@ export async function buildContainer() {
     },
     () => tgApi() !== null,
     config.ALLOWED_CHAT_IDS,
+    config.ADMIN_TG_IDS,
   );
   const observed = new ObservedMessageStore(prisma);
   const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "threads", TIKTOK: "site", TELEGRAM: "tgbot", MANUAL: "crm" };
