@@ -163,10 +163,23 @@ p{margin:0 0 1em}
 .hero__media{position:relative;margin:0}
 .hero__media img{width:100%;aspect-ratio:4/3;object-fit:cover;object-position:50% 78%;border-radius:var(--r);background:var(--sand)}
 .hero__media figcaption{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.94);font-size:.75rem;font-weight:600;padding:4px 8px;border-radius:999px;color:var(--ink)}
+/* Новорічний ролик: картинка вантажиться першою (швидко), відео тихо грає поверх один раз і зупиняється на теплому кадрі */
+.hero__media--film{background:#0d1a14;border-radius:var(--r);overflow:hidden}
+.hero__media--film img,.hero__film{width:100%;aspect-ratio:4/3;object-fit:cover;object-position:80% 50%;border-radius:var(--r);display:block}
+.hero__media--film img{background:#0d1a14}
+.hero__film{position:absolute;inset:0;height:100%;opacity:0;transition:opacity .6s ease}
+.hero__film.is-on{opacity:1}
+.hero__filmlink{position:absolute;left:12px;bottom:12px;display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.95);color:var(--ink);font-size:.875rem;font-weight:700;padding:9px 14px 9px 10px;border-radius:999px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.hero__filmlink span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font-size:.6rem;padding-left:2px}
+.hero__filmlink:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.hero__pause{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:.8rem;line-height:1;cursor:pointer;display:none}
+.hero__pause.is-on{display:block}
+.hero__pause:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media (min-width:900px){
   .hero{padding:40px 0 16px}
   .hero__grid{grid-template-columns:1.1fr .9fr;align-items:center;gap:48px}
   .hero__media img{aspect-ratio:4/5;object-position:50% 70%}
+  .hero__media--film img,.hero__film{aspect-ratio:4/5;object-position:50% 50%}
   .trust{grid-template-columns:repeat(4,1fr)}
 }
 html.route-other .hero{display:none}
@@ -558,9 +571,14 @@ h3{font-weight:600}
           <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4"/></svg>14 днів на повернення</li>
         </ul>
       </div>
-      <figure class="hero__media">
-        <img src="img/gallery/g10.webp" width="724" height="1086" fetchpriority="high" alt="Термокухлі Stanley Quencher 40oz кількох кольорів поруч із коробками — фото з нашого Instagram">
-        <figcaption>Фото з нашого Instagram</figcaption>
+      <figure class="hero__media hero__media--film">
+        <picture>
+          <source media="(min-width: 900px)" srcset="img/hero/ny-start-tall.webp" width="614" height="768">
+          <img id="heroStill" src="img/hero/ny-start.webp" width="960" height="542" fetchpriority="high" alt="Три термокухлі Stanley Quencher 40oz на темному камені, позаду новорічні вогники">
+        </picture>
+        <video id="heroFilm" class="hero__film" muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+        <button class="hero__pause" id="heroPause" type="button" aria-label="Пауза">❚❚</button>
+        <a class="hero__filmlink" href="cinema/"><span aria-hidden="true">▶</span>Новорічне відео</a>
       </figure>
     </div>
   </section>
@@ -609,6 +627,46 @@ h3{font-weight:600}
 <div class="satc" id="satc"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>
+/* Новорічний ролик у шапці: лише після завантаження сторінки, не на повільному інтернеті / «економії трафіку»,
+   не тим, хто вимкнув анімації (їм — одразу теплий кінцевий кадр). Грає один раз, коли його видно, і лишається на останньому кадрі. */
+(function () {
+  var still = document.getElementById("heroStill"), v = document.getElementById("heroFilm");
+  if (!still || !v) return;
+  /* На комп'ютері (≥900px) — вертикальний кадр у кращій якості, на телефоні — широкий і легший. */
+  var tall = window.matchMedia && matchMedia("(min-width: 900px)").matches;
+  var END = tall ? "img/hero/ny-end-tall.webp" : "img/hero/ny-end.webp";
+  var SRC = (tall ? "img/hero/ny-hero-tall.mp4" : "img/hero/ny-hero.mp4") + "?v=1";
+  var pause = document.getElementById("heroPause");
+  /* Кінцевий кадр показуємо через <img>; <source> у <picture> інакше перекрив би його на комп'ютері. */
+  function showEnd() { var pic = still.parentNode; if (pic && pic.tagName === "PICTURE") [].forEach.call(pic.querySelectorAll("source"), function (x) { x.remove(); }); still.src = END; }
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var c = navigator.connection || {};
+  var slow = c.saveData || /(^|-)2g$/.test(c.effectiveType || "");
+  if (reduce || slow) { showEnd(); return; }
+  function start() {
+    v.src = SRC;
+    v.addEventListener("playing", function () { v.classList.add("is-on"); if (pause) pause.classList.add("is-on"); }, { once: true });
+    v.addEventListener("ended", function () { showEnd(); if (pause) pause.classList.remove("is-on"); }, { once: true });
+    /* Пауза / продовжити — рухоме відео довше 5 секунд має зупинятися на вимогу (доступність). */
+    if (pause) pause.addEventListener("click", function () {
+      if (v.paused) { v.play(); pause.textContent = "❚❚"; pause.setAttribute("aria-label", "Пауза"); }
+      else { v.pause(); pause.textContent = "▶"; pause.setAttribute("aria-label", "Відтворити"); }
+    });
+    var p = v.play(); if (p && p.catch) p.catch(function () { showEnd(); });
+  }
+  /* Стартує, коли ролик реально видно (на телефоні він нижче першого екрана) і сторінка вже завантажилась. */
+  function whenVisible() {
+    if (!("IntersectionObserver" in window)) return start();
+    var io = new IntersectionObserver(function (es) {
+      if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); start(); }
+    }, { threshold: 0.5 });
+    io.observe(still);
+  }
+  if (document.readyState === "complete") setTimeout(whenVisible, 300);
+  else window.addEventListener("load", function () { setTimeout(whenVisible, 300); }, { once: true });
+})();
+</script>
 <script src="site-config.js" defer></script>
 <script src="catalog-map.js" defer></script>
 <script src="catalog-sync.js" defer></script>

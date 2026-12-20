@@ -428,11 +428,31 @@ export class ContentService {
 
   private livePhotoReminderAt = 0;
 
-  /** Одне нагадування на добу: автопілоту бракує підписаних живих фото. */
+  /**
+   * Одне нагадування на добу: автопілоту бракує підписаних живих фото. Час останнього нагадування — і в пам'яті,
+   * і в Setting `content.live_photo_reminder_at` (20.12.2026: раніше кожен перезапуск/викладка слали його знову).
+   */
   private async remindLivePhotos(): Promise<void> {
     const now = this.now().getTime();
     if (now - this.livePhotoReminderAt < NO_PHOTO_MS) return;
+    const key = "content.live_photo_reminder_at";
+    let saved = 0;
+    try {
+      const row = await this.d.prisma.setting.findUnique({ where: { key } });
+      if (typeof row?.value === "number") saved = row.value;
+    } catch (e) {
+      log.warn({ err: String(e) }, "content.reminder_read_failed");
+    }
+    if (now - saved < NO_PHOTO_MS) {
+      this.livePhotoReminderAt = saved;
+      return;
+    }
     this.livePhotoReminderAt = now;
+    try {
+      await this.d.prisma.setting.upsert({ where: { key }, create: { key, value: now, updatedBy: "content" }, update: { value: now, updatedBy: "content" } });
+    } catch (e) {
+      log.warn({ err: String(e) }, "content.reminder_save_failed");
+    }
     log.warn("content.no_live_photo");
     await this.alert(
       "🖼 Автопілот пропускає публікацію: немає живого фото товару.\n\nНамальовані картки (фото з сайту + ціна) більше не публікуємо. " +

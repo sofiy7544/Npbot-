@@ -103,12 +103,21 @@ const matches = (row: Row, where: Row | undefined): boolean => {
 
 function fakeDb(products: Row[], posts: Row[]) {
   let nextId = 100n;
+  const settingRows = new Map<string, Row>();
   return {
     product: {
       findUnique: async ({ where }: Row) => products.find((p) => p.sku === where.sku) ?? null,
       findMany: async ({ where }: Row) => products.filter((p) => p.isActive && p.inStock && (!where?.sku?.in || where.sku.in.includes(p.sku))),
     },
     orderItem: { groupBy: async () => [] },
+    setting: {
+      findUnique: async ({ where }: Row) => settingRows.get(where.key) ?? null,
+      upsert: async ({ where, create, update }: Row) => {
+        const row = { ...(settingRows.get(where.key) ?? create), ...update };
+        settingRows.set(where.key, row);
+        return row;
+      },
+    },
     contentPost: {
       findUnique: async ({ where }: Row) => posts.find((p) => p.id === where.id) ?? null,
       findFirst: async ({ where }: Row) => posts.find((p) => matches(p, where)) ?? null,
@@ -351,6 +360,10 @@ async function main() {
       check("… адмінам одне нагадування про медіатеку", alerts.length === 1 && /Медіатека/.test(alerts[0]!), alerts);
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch(() => undefined);
       check("… повторно в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);
+      // 20.12.2026: після перезапуску сервера (пам'ять порожня) — теж без нового нагадування в ту ж добу.
+      (svc as unknown as { livePhotoReminderAt: number }).livePhotoReminderAt = 0;
+      await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch(() => undefined);
+      check("… і після перезапуску в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);
       await svc.publishOne(30n);
       check("вже заплановану картку автопілота (без живого фото) не публікуємо", posts[0]!.status === "FAILED" && publishedCount === 0 && /живого фото/.test(posts[0]!.error), posts[0]!.error);
       check("… порада — додати фото в медіатеку", /Медіатека/.test(alerts.at(-1) ?? ""), alerts.at(-1));
