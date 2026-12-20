@@ -13,7 +13,7 @@
  * Канали публікуються незалежно: якщо Instagram вийшов, а Facebook ні — повтор торкнеться лише Facebook.
  * Без токена сторінки — mock: нічого не надсилає, повертає фейкові id (видно в CRM як «тест»).
  */
-import { type MetaGraphClient, explainMetaError } from "./MetaGraphClient.js";
+import { type MetaGraphClient, MetaApiError, explainMetaError } from "./MetaGraphClient.js";
 import { makeLogger } from "../../shared/logger.js";
 
 const log = makeLogger("content.publish");
@@ -96,13 +96,21 @@ export class ContentPublisher {
 
   /**
    * Перевірка після публікації: перечитуємо пост і звіряємо текст. null — усе гаразд, інакше — що не так.
-   * Сторіс: лише що вона існує (тексту немає).
+   * Сторіс Instagram: лише що вона існує (тексту немає). Сторіс Facebook не перевіряємо: Graph на GET
+   * /{story-id}?fields=id відповідає 400 «nonexisting field (id)», код 100 (прод-лог 20.12.2026) — кожна сторіс
+   * давала хибне «публікацію не знайдено». Така сама відповідь для інших публікацій — теж не розбіжність.
    */
   async verify(ch: PublishChannel, kind: "STORY" | "POST", ref: PublishedRef, caption: string): Promise<string | null> {
     if (this.isMock || ref.mock) return null;
+    if (ch === "FACEBOOK" && kind === "STORY") return null;
     const { pageToken } = this.creds();
     const field = ch === "INSTAGRAM" ? "caption" : "message";
-    const got = await this.graph.get<Record<string, string | undefined>>(ref.id, pageToken, { fields: kind === "STORY" ? "id" : `id,${field}` }).catch(() => null);
+    let got: Record<string, string | undefined> | null = null;
+    try {
+      got = await this.graph.get<Record<string, string | undefined>>(ref.id, pageToken, { fields: kind === "STORY" ? "id" : `id,${field}` });
+    } catch (e) {
+      if (isNonexistingField(e)) return null;
+    }
     if (!got?.id) return "публікацію не знайдено після виходу";
     if (kind === "POST" && got[field] !== undefined && same(got[field]!) !== same(caption)) return "текст відрізняється від підготовленого";
     return null;
@@ -166,6 +174,11 @@ export class ContentPublisher {
 }
 
 const same = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Graph 400 «nonexisting field (…)», код 100: поле недоступне для цього типу об'єкта (напр. сторіс Facebook). */
+function isNonexistingField(e: unknown): boolean {
+  return e instanceof MetaApiError && e.code === 100 && /nonexisting field/i.test(e.message);
+}
 
 function mockRef(ch: PublishChannel): PublishedRef {
   return { id: `mock-${ch === "INSTAGRAM" ? "ig" : "fb"}-${Date.now().toString(36)}`, permalink: null, mock: true };

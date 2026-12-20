@@ -174,7 +174,8 @@ async function main() {
   assert(isReceiptAttachment({ attachments: ["image"] }) && isReceiptAttachment({ attachments: ["file"] }) && !isReceiptAttachment({}) && !isReceiptAttachment(null), "чек — фото чи файл");
   const FAKE_REQ = "ФОП Тестовий Т. Т. (тест)\nIBAN: UA00 0000 0000 0000 0000 0000 0000 0\nПризначення: оплата за товар";
   assert(paymentDetailsLeak("Оплатіть на UA11 2233 4455 6677 8899 0011 2233 4", FAKE_REQ) !== null && paymentDetailsLeak("Оплата на картку 4111 1111 1111 1111", "") !== null, "ІІ не може «вигадати» IBAN чи картку");
-  assert(paymentDetailsLeak(FAKE_REQ, FAKE_REQ) === null && paymentDetailsLeak("Ціна 2200 гривень", "") === null, "реквізити з налаштувань і звичайні числа — не порушення");
+  assert(paymentDetailsLeak(FAKE_REQ, FAKE_REQ) !== null, "19.12: навіть збережені реквізити ІІ не надсилає — це порушення");
+  assert(paymentDetailsLeak("Ціна 2200 гривень", "") === null && paymentDetailsLeak("Телефон +380670000000, ТТН 20450000000000", FAKE_REQ) === null, "звичайні числа, телефон і ТТН — не порушення");
   const cat: CatalogItem[] = [
     { sku: "S10-Q40-ROSE", name: "Stanley Quencher H2.0 FlowState 40oz", model: "Quencher", volume: "1.18 л", color: "Rose Quartz", category: "cups", price: 2200, inStock: true, status: "", desc: "Тримає тепло до 8 год і холод до 30 год. Кришка FlowState." },
     { sku: "S10-PT30-BLACK", name: "Stanley ProTour 30oz", model: "ProTour", volume: "887 мл", color: "Black", category: "cups", price: 2999, inStock: false, status: "", desc: "" },
@@ -206,8 +207,8 @@ async function main() {
   assert(!/оплат\S* після огляду|Без передоплати|огляд перед оплатою|оглядаєте посилку/i.test(allSite), "сайт: прибрано «оплату після огляду без передоплати»");
   assert(/PREPAY_MIN: 200/.test(app) && /Повна оплата карткою онлайн/.test(app) && !/на рахунок ФОП/.test(app) && /Накладений платіж з передоплатою/.test(app) && /20 грн \+ 2%/.test(app) && /Одеси/.test(app), "сайт: наложка з передоплатою 200 / повна оплата карткою (без переказу на ФОП) / комісія НП 20 грн + 2% / відправка з Одеси");
   assert(/не був у використанні/.test(app) && /Брак чи пошкодження — обмін/.test(app), "сайт: обмін — якщо не у використанні; брак — обмін");
-  // Етап 13: клієнту з сайту бот сам не пише — менеджер дзвонить / пише у Viber чи Telegram і надсилає реквізити.
-  assert(/посилання на оплату карткою/.test(app) && /зателефонує або напише у Viber чи Telegram/.test(app) && /Оплатити карткою онлайн/.test(app), "сайт: після замовлення — кнопка «Оплатити карткою онлайн» (або менеджер надішле посилання), без реквізитів ФОП");
+  // Етап 13: клієнту з сайту бот сам не пише — менеджер пише в Telegram або дзвонить і надсилає посилання на оплату.
+  assert(/посилання на оплату карткою/.test(app) && /Менеджер напише в Telegram або зателефонує/.test(app) && /Оплатити карткою онлайн/.test(app), "сайт: після замовлення — кнопка «Оплатити карткою онлайн» (або менеджер надішле посилання), без реквізитів ФОП");
   assert(/paymentAccepted": "Накладений платіж з передоплатою 200 грн/.test(index) && !/shippingRate/.test(app), "структуровані дані: оплата як в Instagram, без вигаданої вартості доставки");
   assert(/prepay: 200/.test(goCfg) && /посилання на оплату карткою/.test(goCfg) && !/на рахунок ФОП|реквізити ФОП/.test(goCfg + goJs) && /data\.payUrl/.test(goJs) && /total: subtotal \}/.test(goJs), "лендинг /go/: передоплата 200, сума = товари, оплата лише карткою (кнопка з payUrl)");
   assert(/compareAtVerified === true/.test(sync) && !/e\.item\.compareAt/.test(sync), "сайт: стара ціна — лише підтверджена (oldPriceVerified)");

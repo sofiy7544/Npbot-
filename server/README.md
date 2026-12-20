@@ -291,7 +291,7 @@ Render і Fly.io. Там же — граблі: webhook-режим не реал
 # 1. Скопіюй папку на сервер
 scp -r tg-ttn-bot user@server:/home/user/
 
-# 2. Встановити Node 20+ і PM2 (якщо ще немає)
+# 2. Встановити Node 22 (20 теж працює) і PM2 (якщо ще немає)
 ssh user@server
 cd /home/user/tg-ttn-bot
 npm install

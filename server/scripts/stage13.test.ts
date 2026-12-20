@@ -88,7 +88,7 @@ function units() {
   const app = read("docs/app.js");
   assert(!/data-show-comment/.test(app) && /id="f-comment-wrap">/.test(app), "коментар видно одразу");
   assert(/o\.lines\.map/.test(app) && /Ваше замовлення/.test(app), "«Замовлення прийнято» — склад замовлення");
-  assert(/зателефонує або напише у Viber чи Telegram/.test(app) && !/Менеджер або наш бот напише/.test(app), "«що далі» — правдиво: менеджер дзвонить / пише у Viber чи Telegram");
+  assert(/Менеджер напише в Telegram або зателефонує/.test(app) && !/напише у Viber/.test(app) && !/Менеджер або наш бот напише/.test(app), "«що далі» — правдиво: менеджер пише в Telegram або дзвонить (без Viber, 20.12.2026)");
 
   console.log("\n— Telegram-магазин і бот");
   const tg = read("server/public/tg/app.js");

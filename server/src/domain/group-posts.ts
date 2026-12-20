@@ -135,7 +135,7 @@ export function receiptText(r: ReceiptView, hasFile: boolean): string {
     `🧾 <b>Чек на перевірку</b>${r.number ? ` · замовлення ${esc(r.number)}` : ""}`,
     `👤 ${esc(r.customer || "клієнт")} · ${CHANNEL[r.channel] ?? esc(r.channel)}`,
     r.dueNow != null ? `💰 Мав сплатити: ${money(r.dueNow)}${r.total != null && r.total !== r.dueNow ? ` (замовлення ${money(r.total)})` : ""}` : null,
-    r.paymentType ? `Оплата: ${r.paymentType === "COD" ? "накладений платіж (передоплата)" : "повна оплата карткою"}` : null,
+    r.paymentType ? `Оплата: ${r.paymentType === "COD" ? "накладений платіж (передоплата)" : "повна оплата"}` : null,
     hasFile ? "Чек — наступним повідомленням 👇" : "Файл чека — у CRM «Діалоги».",
     "Оплату підтверджує менеджер у CRM (кнопка «Чек перевірено»).",
     r.crmUrl ? `<a href="${esc(r.crmUrl)}">Відкрити CRM</a>` : null,

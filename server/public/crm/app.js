@@ -2853,7 +2853,7 @@
     return api("/settings/requisites").then(function (d) {
       if ($("#reqText")) $("#reqText").value = d.text || "";
       if ($("#reqState")) $("#reqState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати збережені реквізити (змінився ключ шифрування) — введіть їх знову."
-        : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано — бот не надсилатиме реквізити сам.";
+        : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано. Бот, магазин у Telegram і сайт реквізити не надсилають у жодному разі — їх надсилають менеджери в Instagram.";
     }).catch(function () {});
   }
   function loadMono() {
@@ -2926,7 +2926,7 @@
           '<p class="sub" id="mstRes"></p></form></section>' +
 
       '<section data-set-sec="ai" hidden><form class="box" id="aiForm">' +
-        '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в Instagram / Facebook / Telegram</label>" +
+        '<label class="switch"><input type="checkbox" name="enabled"' + (st["ai.enabled"] ? " checked" : "") + "> ІІ відповідає клієнтам в увімкнених каналах (зараз — Telegram; Налаштування → «Діалоги: канали»)</label>" +
         '<label class="field">Додаткові вказівки для ІІ (акції, тон, що не обіцяти). Діють з наступного повідомлення.' +
         '<textarea class="inp" name="instructions" rows="5" maxlength="4000" placeholder="Напр.: До неділі на всі Quencher 40oz знижка 10%. Звертайся на «Ви». Не обіцяй доставку в день замовлення.">' + esc(st["ai.instructions"]) + "</textarea></label>" +
         '<label class="switch"><input type="checkbox" name="every"' + (st["notify.everyMessage"] ? " checked" : "") + "> Сповіщати групи про кожне повідомлення клієнта (а не лише про перше непрочитане)</label>" +
@@ -2945,7 +2945,7 @@
         '<p class="sub">Публікації автопілота й реклама від цього не залежать.</p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти</button></div></form></section>' +
 
-      // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). З 18.12.2026 клієнтам НЕ надсилаються — лише оплата карткою (Mono).
+      // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). 19.12.2026: бот / Mini App / сайт їх НЕ надсилають (лише оплата карткою Mono); в Instagram їх надсилають менеджери вручну.
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
         '<p class="sub">Бот, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — там оплата карткою за посиланням monobank (налаштування нижче). В Instagram клієнти платять переказом на ці реквізити (з 19.12.2026) — такі перекази сервер бачить через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається: бот не дасть ІІ написати клієнту реквізити.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
@@ -2954,7 +2954,7 @@
         // Еквайринг Mono: швидка оплата в один дотик (Apple Pay / картка) на ФОП.
         '<form class="box" id="monoForm" style="margin-top:12px">' +
           '<h3 style="margin:0 0 6px">Швидка оплата (еквайринг Mono)</h3>' +
-          '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. З 18.12.2026 це ЄДИНИЙ спосіб оплати для клієнтів у всіх каналах (сайт, бот, Telegram-магазин) — реквізити вище клієнтам не надсилаються. Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
+          '<p class="sub">Введіть токен еквайрингу Monobank («plata by mono») — і бот надсилатиме клієнту посилання на оплату з уже проставленою сумою: Apple Pay · Google Pay · картка, гроші на Ваш ФОП. На сайті, в боті й Telegram-магазині це ЄДИНИЙ спосіб оплати — реквізити вище бот і сайт не надсилають (в Instagram їх надсилають менеджери, з 19.12.2026). Токен створюється у кабінеті Mono (Еквайринг → інтеграція на сайт) і вводиться лише тут; зберігається зашифровано й назад не показується.</p>' +
           '<input class="inp" name="token" id="monoToken" type="password" autocomplete="off" maxlength="200" placeholder="Токен еквайрингу Monobank">' +
           '<p class="sub" id="monoState"></p>' +
           '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button> ' +

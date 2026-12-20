@@ -11,7 +11,7 @@ Production під час аудиту не змінювався.
 Клієнт ─► Telegram @StanSmayBot / Mini App /tg/ ───────────────────────────────┤
 Менеджер ─► /crm (статичний JS) ──Bearer──► /api/crm/*                          ▼
                                    Railway «sunny-encouragement» / production
-                                   ├─ Npbot-   (Dockerfile, /server, Node 20, Fastify, grammY, таймери задач)
+                                   ├─ Npbot-   (Dockerfile, /server, Node 22, Fastify, grammY, таймери задач)
                                    ├─ Postgres (postgres-ssl:18, том 259/5000 МБ)  ◄── Prisma
                                    └─ Redis    (redis:8.2, том 161/5000 МБ)        ◄── замки, кеш, пауза Threads
 Зовнішні: Нова Пошта API · OpenAI (gpt-5.5) · Telegram Bot API · Meta Graph / Threads Graph

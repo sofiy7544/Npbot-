@@ -12,7 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "npm run test:all",
     "test:watch": "vitest",
-    "test:orders": "tsx src/domain/order-status.test.ts && tsx src/domain/np-document.test.ts && tsx src/domain/np-cities.test.ts && tsx src/domain/Money.test.ts && tsx src/domain/Phone.test.ts && tsx src/domain/fingerprint.test.ts && tsx src/domain/ttn-payment.test.ts && npm run test:parser",
+    "test:orders": "tsx src/domain/order-status.test.ts && tsx src/domain/np-document.test.ts && tsx src/domain/np-cities.test.ts && tsx src/domain/Money.test.ts && tsx src/domain/Phone.test.ts && tsx src/domain/fingerprint.test.ts && tsx src/domain/ttn-payment.test.ts && tsx src/application/use-cases/sync-diff.test.ts && npm run test:parser",
     "test:migrations": "tsx scripts/migrations-order.test.ts",
     "test:threads-pause": "tsx scripts/threads-pause.test.ts",
     "test:dashboard": "tsx src/application/use-cases/admin/dashboard-rules.test.ts && tsx src/application/use-cases/clients/client-sort.test.ts && tsx src/application/use-cases/health/db-watch.test.ts && tsx src/domain/bulk-rules.test.ts && tsx src/domain/finance-rules.test.ts && tsx src/domain/daily-report.test.ts && tsx scripts/daily-report-db.ts",

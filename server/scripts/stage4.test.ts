@@ -432,6 +432,24 @@ async function main() {
   assert(fb.params.url === img1 && fb.params.caption === "Підпис поста #stanley" && fb.params.published === undefined, "пост FB: /photos з url і підписом", fb.params);
   assert(rp.results.FACEBOOK?.id === "4242_888" && rp.results.FACEBOOK.permalink === "https://www.facebook.com/4242_888", "FB пост: post_id і посилання");
 
+  // 20.12.2026: перевірка після виходу. Сторіс Facebook Graph не віддає (400 «nonexisting field (id)», код 100) —
+  // не перевіряємо й не шлемо хибне «не знайдено»; сторіс і пости Instagram перевіряємо як раніше.
+  const gv = graphStub((call) => {
+    if (call.path === "story-55") throw Object.assign(new Error("(#100) Tried accessing nonexisting field (id) on node type (Story)"), { code: 100 });
+    if (call.path === "fb-odd") throw Object.assign(new Error("(#100) Tried accessing nonexisting field (message) on node type (Photo)"), { code: 100 });
+    if (call.path === "ig-story-1") return { id: "ig-story-1" };
+    if (call.path === "ig-post-1") return { id: "ig-post-1", caption: "Інший текст" };
+    if (call.path === "ig-gone") throw Object.assign(new Error("Unsupported get request. Object with ID 'ig-gone' does not exist"), { code: 100 });
+    return {};
+  });
+  const ver = new ContentPublisher(new MetaGraphClient(() => "v21.0", gv.fetch), () => creds, { sleep: async () => undefined });
+  assert((await ver.verify("FACEBOOK", "STORY", { id: "story-55" }, "")) === null && gv.calls.length === 0, "сторіс Facebook: не перевіряємо (без запиту до Graph)", gv.calls);
+  assert((await ver.verify("FACEBOOK", "POST", { id: "fb-odd" }, "Підпис")) === null, "Graph 100 «nonexisting field» — не розбіжність");
+  assert((await ver.verify("INSTAGRAM", "STORY", { id: "ig-story-1" }, "")) === null, "сторіс Instagram існує — гаразд");
+  assert((await ver.verify("INSTAGRAM", "STORY", { id: "ig-missing" }, "")) === "публікацію не знайдено після виходу", "сторіс Instagram без id — «не знайдено»");
+  assert((await ver.verify("INSTAGRAM", "POST", { id: "ig-gone" }, "Підпис")) === "публікацію не знайдено після виходу", "інша помилка Graph 100 (об'єкта немає) — «не знайдено»");
+  assert((await ver.verify("INSTAGRAM", "POST", { id: "ig-post-1" }, "Підпис")) === "текст відрізняється від підготовленого", "пост Instagram: текст звіряємо як раніше");
+
   // Частковий збій: Facebook падає, Instagram вийшов → повтор лише для Facebook.
   let fbDown = true;
   const g2 = graphStub((call) => {

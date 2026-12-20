@@ -412,7 +412,7 @@
     var full = payment() === "card";
     setText("sumCodLbl", full ? (T.fullLbl || "Оплата карткою онлайн") : T.codLbl);
     setText("sumCod", money(full ? t.total : t.prepay));
-    setText("sumHint", full ? (T.fullHint || "Доставку оплачуєте Новій Пошті за її тарифами. Комісії за наложку немає.")
+    setText("sumHint", full ? (T.fullHint || "Доставку оплачуєте Новій Пошті за її тарифами. Комісії за накладений платіж немає.")
       : String(T.freeHint || "").replace("{codFee}", SHIP.npCodFee || "20 грн + 2%"));
     setText("sumTotal", money(t.total));
   }

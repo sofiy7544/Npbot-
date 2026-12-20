@@ -96,8 +96,8 @@ const CHANNEL_NAME: Record<Channel, string> = {
 };
 
 // ─── Системний промпт (стабільний — кешується разом з каталогом) ────────────
-// Етап 10: голос магазину з архіву Instagram Direct (sales-playbook). Ціни — лише з каталогу, реквізити —
-// лише з налаштувань CRM (їх надсилає сервер інструментом send_requisites, а не ІІ).
+// Етап 10: голос магазину з архіву Instagram Direct (sales-playbook). Ціни — лише з каталогу. Реквізити ІІ не
+// надсилає ніколи: інструмент send_requisites (історична назва) надсилає лише посилання Mono (19.12.2026).
 
 export const ROLE_PROMPT = `Ти — продавчиня магазину StanSmay (оригінальні термокухлі й пляшки Stanley, stanleybrand.com.ua). Пишеш клієнтам у Direct / Messenger / Telegram від імені магазину — так, як магазин пише вже рік.
 
@@ -427,10 +427,10 @@ export class SalesAgent {
         if (!ctx.handedOff) await this.handoff(ctx, "uncertain", "ІІ не сформував відповідь клієнту.", null);
         return { kind: "handoff", reason: "empty_reply" };
       }
-      // Етап 10: запобіжники — реквізити лише з налаштувань; наявність лише з CRM.
+      // Етап 10: запобіжники — жодних реквізитів (IBAN / картка) у відповіді ІІ; наявність лише з CRM.
       const leak = paymentDetailsLeak(text, await this.requisites());
       if (leak) {
-        await this.handoff(ctx, "other", `ІІ спробував написати реквізити, яких немає в налаштуваннях (${leak.slice(0, 6)}…). Відповідь НЕ надіслано.`, text);
+        await this.handoff(ctx, "other", `ІІ спробував написати реквізити (IBAN або номер картки: ${leak.slice(0, 6)}…). Бот реквізити не надсилає — відповідь НЕ надіслано.`, text);
         return { kind: "handoff", reason: "payment_details" };
       }
       const claim = stockClaimIssue(text, this.d.catalog.all);

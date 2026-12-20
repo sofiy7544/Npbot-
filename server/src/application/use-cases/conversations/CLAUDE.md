@@ -14,10 +14,11 @@ handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». S
 **Stage 10** (README «Етап 10», `server/INTEGRATIONS.md#етап-10-…`): shop voice + funnel — pure
 `domain/sales-playbook.ts` (verbatim templates, `detectHandoff` rules run BEFORE the LLM, `paymentDetailsLeak`,
 `stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment —
-both by card via the Mono link, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`).
+in the bot by card via the Mono link only, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`).
+Owner, 19.12.2026: Instagram customers pay by transfer to the FOP requisites, sent by managers by hand — never by the bot/AI.
 The server tool `send_requisites` (historic name) sends ONLY the Mono pay link (no link → hand-off to a manager).
-FOP requisites stay stored in the encrypted setting `secret.requisites` (`RequisitesService`, owner-only) but are never
-sent to customers (CRM shows them to the owner; the agent uses them only in `paymentDetailsLeak` to block a reply that contains them). A receipt photo/PDF only sets `receiptAt`
+FOP requisites stay stored in the encrypted setting `secret.requisites` (`RequisitesService`, owner-only); the bot/AI never
+sends them (CRM shows them to the owner; `paymentDetailsLeak` blocks ANY IBAN/card number in an AI reply, saved requisites included). A receipt photo/PDF only sets `receiptAt`
 («чек отримано — перевірити») — payment is never auto-confirmed. Temperature hours + old-price gating
 (`oldPriceVerified`) + card footer per channel: `domain/product-specs.ts` (single source). Site orders are repriced
 from CRM `Product.price` in `server.ts acceptOrder`. Clients: `clients/ClientService` (import ≤5000, idempotent by

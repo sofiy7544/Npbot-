@@ -258,7 +258,7 @@ const item = (id: string, p: Partial<StatementItem> = {}): StatementItem => ({
   e.setStatement([1, 2, 3].map((i) => item(`old-${i}`, { time: old + i, amount: (500 + i) * 100, counterName: "СИДОРЕНКО ОЛЕГ" })));
   await e.svc.tick();
   assert.equal(e.notes.length, 1, e.notes.join("\n"));
-  assert.ok(e.notes[0]!.includes("ще 3 надходж."));
+  assert.ok(e.notes[0]!.includes("кількість надходжень: 3"));
 }
 
 // 10) Повна сторінка (500): наступний прохід дочитує старішу частину вікна, потім продовжує з місця старту.
@@ -483,7 +483,7 @@ const status = (e: ReturnType<typeof fakeEnv>, id: string) => (e.settings.get(`b
   e.advance(5 * 60_000);
   await e.svc.tick();
   assert.equal(e.notes.length, 2, e.notes.join("\n"));
-  assert.ok(e.notes[1]!.includes("ще 3 надходж."), "друга сторінка першого запуску — теж зведення");
+  assert.ok(e.notes[1]!.includes("кількість надходжень: 3"), "друга сторінка першого запуску — теж зведення");
   const cur2 = e.settings.get("mono.statement.cursor:acc-fop")!.value as { first?: boolean; to?: number };
   assert.ok(cur2.first === undefined && cur2.to === undefined, JSON.stringify(cur2));
 }

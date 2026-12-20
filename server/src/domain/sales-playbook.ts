@@ -42,7 +42,8 @@ export function totalMessage(total: number): string {
 
 /**
  * Повідомлення з посиланням на оплату (еквайринг Mono: Apple Pay / Google Pay / картка).
- * 18.12.2026 (власник): реквізити ФОП для переказу більше НЕ надсилаємо в жодному каналі — лише це посилання.
+ * Бот / Mini App / сайт (власник, 18–19.12.2026): лише це посилання, реквізити ФОП бот не надсилає ніколи.
+ * Instagram (19.12.2026): клієнти платять переказом на реквізити ФОП — їх надсилають менеджери вручну, не бот.
  * Банк сам повідомляє про оплату, тож чек просити не треба.
  */
 export function payLinkMessage(amount: number | null | undefined, payUrl: string): string {
@@ -298,16 +299,15 @@ const IBAN_RE = /\bUA\s?\d{2}(?:\s?\d){25}\b/gi;
 const CARD_RE = /\b(?:\d[ -]?){15}\d\b/g;
 
 /**
- * Реквізити — ЛИШЕ з налаштувань CRM (сервер надсилає їх сам). Якщо ІІ «вигадав» IBAN або номер картки,
- * якого немає в налаштуваннях, — відповідь не надсилаємо.
+ * 19.12.2026 (власник): бот / ІІ реквізити не надсилає НІКОЛИ — оплата в боті, Mini App і на сайті лише за
+ * посиланням Mono; реквізити ФОП для Instagram надсилають менеджери вручну. Тому будь-який IBAN або номер картки
+ * у відповіді ІІ (і вигаданий, і збережений у налаштуваннях) — порушення: відповідь не надсилаємо.
+ * `_requisites` лишився в сигнатурі для сумісності з викликами; на результат не впливає.
  */
-export function paymentDetailsLeak(text: string, requisites: string | null): string | null {
-  const known = (requisites ?? "").replace(/[\s-]/g, "");
+export function paymentDetailsLeak(text: string, _requisites?: string | null): string | null {
   for (const re of [IBAN_RE, CARD_RE]) {
-    for (const m of text.match(re) ?? []) {
-      const v = m.replace(/[\s-]/g, "");
-      if (!known.includes(v)) return v;
-    }
+    const m = text.match(re)?.[0];
+    if (m) return m.replace(/[\s-]/g, "");
   }
   return null;
 }

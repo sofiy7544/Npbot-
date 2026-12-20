@@ -183,7 +183,7 @@ export function customerOrderNo(number: string): string {
   return digits ? `№${digits}` : String(number ?? "");
 }
 
-/** Підтвердження після замовлення в Mini App (без реквізитів — вони окремим повідомленням). */
+/** Підтвердження після замовлення в Mini App (без посилання на оплату — воно окремим повідомленням; реквізити ФОП бот не надсилає). */
 export function miniAppConfirmation(o: ConfirmOrder, l: MiniLang): string {
   const t = orderTerms(o);
   const lines: string[] = [];
