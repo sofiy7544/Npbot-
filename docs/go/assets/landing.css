@@ -405,3 +405,55 @@ button,input{font:inherit;color:inherit}
   .topbar{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgb(245,240,232)}
   .sticky{-webkit-backdrop-filter:none;backdrop-filter:none;background:#fff;will-change:transform}
 }
+
+/* =====================================================================
+   21.12.2026 — вигляд «B: чиста, як сайт» (власник обрав із трьох макетів).
+   Білий фон, чорні кнопки, без шрифту із засічками — як головна сторінка після 20.12.
+   Старі правила вище не видаляли: тут лише перекриття.
+   ===================================================================== */
+:root{
+  --bg:#FFFFFF;--bg-2:#F4F4F2;--surface:#FFFFFF;--text:#1C1A18;--muted:#6B665F;
+  --line:#E6E4DF;--accent:#1C1A18;--accent-2:#000;--ok:#2E6B3F;
+  --serif:var(--sans);
+  --r-lg:16px;--r-md:14px;--shadow:none;
+}
+.promo{background:#1C1A18;color:#fff;text-align:center;font-size:13px;line-height:1.35;padding:8px 16px}
+.topbar{background:rgba(255,255,255,.92);border-bottom-color:var(--line)}
+.hero__media{background:#F4F4F2;max-height:none;aspect-ratio:1/1;padding:28px 0 10px}
+@media (min-width:900px){.hero__media{max-height:560px}}
+.hero__media img{filter:none;height:92%}
+.tag{background:#fff;border:1px solid var(--line);font-weight:700}
+.hero__title{font-weight:800;letter-spacing:-.02em;font-size:clamp(26px,7vw,40px);line-height:1.15}
+.hero__tagline{max-width:none}
+.price{align-items:center}
+.price__now{font-size:30px;font-weight:800}
+.stock{font-size:13px;font-weight:700;color:var(--ok);background:#E9F3EC;border-radius:999px;padding:4px 10px;line-height:1.2}
+.stock::before{content:"● "}
+.swatches{gap:10px}
+.swatch{width:40px;height:40px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.swatch[aria-checked="true"]::after{border-color:#1C1A18}
+/* назва кольору — завжди видно (11 кольорів, без назви не зрозуміло, який обрано) */
+@media (max-width:439px){ .pick .swatch-name{display:block;width:100%} }
+.pick{flex-direction:column;align-items:flex-start}
+.btn{border-radius:12px;letter-spacing:0;font-weight:700}
+.btn--primary{letter-spacing:0}
+.btn--tg{background:#fff;color:#1C1A18;border:1.5px solid #1C1A18;margin-top:10px}
+.btn--tg svg{color:#229ED9;flex:none}
+.btn--tg:hover{background:#F4F4F2}
+.trust li::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231C1A18' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.2 4.2L19 7'/%3E%3C/svg%3E")}
+.model{border-radius:12px;background:#fff;border-color:var(--line)}
+.h2{font-weight:800;font-size:clamp(22px,5.6vw,30px);letter-spacing:-.01em}
+.hl{background:#F4F4F2;box-shadow:none}
+.gallery figure{background:#F4F4F2}
+.specs{background:transparent;padding:0;border-top:1px solid var(--line)}
+.inbox li{background:#F4F4F2}
+.card{border:1px solid var(--line)}
+.order-product{background:#F4F4F2}
+.input{border-color:#D9D6D0}
+.sticky{gap:10px;align-items:center}
+.sticky__img{width:40px;height:40px;object-fit:contain;background:#F4F4F2;border-radius:8px;flex:none}
+.sticky__price{flex:1;min-width:0}
+.sticky__price span{font-size:17px;font-weight:800}
+.sticky__price small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sticky .btn{flex:none;padding:0 26px}
+.dots i.on{background:#1C1A18}

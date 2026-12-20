@@ -24,6 +24,8 @@ import { makeLogger } from "../../shared/logger.js";
 import { T, langOf, phoneKeyboard, renderCatalog, renderOrders, shopKeyboard } from "./shop-commands.js";
 import { renderPreview, renderSuccess, renderError, renderHelp, renderStart } from "./views.js";
 import type { CustomerOrders } from "../../application/use-cases/bot/CustomerOrders.js";
+import { goStartReply, goStartRequest, parseGoStart } from "../../domain/go-start.js";
+import { ORDER_FORM } from "../../domain/sales-playbook.js";
 import { CANCEL_CB, CANCEL_CB_RE, CANCEL_KEPT_TEXT, cancelButton, cancelConfirmText, cancelledText } from "../../domain/customer-cancel.js";
 
 const log = makeLogger("tg.handlers");
@@ -213,6 +215,37 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
         await ctx.reply(`Не знайшли цей товар 🙈 Подивіться каталог: ${site()}`, { link_preview_options: { is_disabled: true } });
       }
       return;
+    }
+    // 21.12.2026: /start go_<артикул> — кнопка «Замовити в Telegram» на /go/: бот уже знає модель і колір.
+    const goSku = parseGoStart(ctx.match?.toString());
+    if (goSku && isShopper(ctx) && ctx.chat && ctx.from && deps.shop) {
+      const item = await deps.shop.queries.productForStart(goSku).catch((e) => {
+        log.warn({ err: String(e), sku: goSku }, "tg.go_start_lookup_failed");
+        return null;
+      });
+      if (item && deps.customerChat) {
+        const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
+        try {
+          await ctx.api.sendChatAction(ctx.chat.id, "typing").catch(() => {});
+          await deps.customerChat.execute({
+            channel: "TELEGRAM",
+            externalThreadId: String(ctx.chat.id),
+            externalId: ctx.message ? String(ctx.message.message_id) : null,
+            text: goStartRequest(item),
+            at: ctx.message ? new Date(ctx.message.date * 1000) : new Date(),
+            title: name,
+            meta: { username: ctx.from.username ?? null, languageCode: ctx.from.language_code ?? null, source: "go", sku: item.sku },
+          });
+          return;
+        } catch (e) {
+          log.error({ err: e instanceof Error ? e.message : String(e) }, "customer_chat.go_start_failed");
+        }
+      }
+      if (item) {
+        await ctx.reply(goStartReply(item, ORDER_FORM), { link_preview_options: { is_disabled: true } });
+        return;
+      }
+      // Товару немає / не в продажу — звичайне привітання з магазином.
     }
     if (isShopper(ctx) || !isStaff(ctx)) {
       await sendWelcome(ctx);

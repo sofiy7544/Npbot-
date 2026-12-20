@@ -48,6 +48,16 @@ export class ShopBotQueries {
       .map(({ s: _s, ...p }) => p);
   }
 
+  /** 21.12.2026: товар для кнопки «Замовити в Telegram» на /go/ (лише активний і в продажу; інакше null). */
+  async productForStart(sku: string): Promise<{ sku: string; name: string; color: string | null; price: number } | null> {
+    const p = await this.prisma.product.findUnique({
+      where: { sku },
+      select: { sku: true, name: true, color: true, price: true, isActive: true, inStock: true, stockQty: true, reservedQty: true },
+    });
+    if (!p || !p.isActive || !isSellable(p)) return null;
+    return { sku: p.sku, name: p.name, color: p.color, price: p.price };
+  }
+
   /** Замовлення користувача Telegram (null — ми його ще не знаємо: треба поділитися номером). */
   async ordersByTgUser(tgUserId: number): Promise<ShopOrder[] | null> {
     const customer = await this.prisma.customer.findUnique({ where: { tgUserId: BigInt(tgUserId) }, select: { id: true } });

@@ -36,6 +36,9 @@ window.LANDING_CONFIG = {
     email: "",
   },
 
+  /* Плашка над сторінкою (сезонна). "" — не показувати. Після свят — поставте "". */
+  promo: "🎄 Встигніть до Нового року — відправка з Одеси 1–2 дні",
+
   currency: "₴",
   maxQty: 10,             // максимум штук в одному замовленні
   defaultModel: "q40",    // яка модель відкривається без ?model=
@@ -54,12 +57,19 @@ window.LANDING_CONFIG = {
       description: "Лінія 2.0 — оновлена палітра й покриття. Кришка FlowState з трьома позиціями, ручка, трубочка. Поміщається у підстаканник авто.",
       price: 2200,
       oldPrice: null,
-      badge: "",
+      badge: "Подарунок, який зігріває",
       colors: [
-        { id: "cream", sku: "q40-cream",    name: "Ваніль",         hex: "#E6DDCC", images: ["../img/q40-cream-front.webp", "../img/q40-cream-back.webp", "../img/q40-cream-lid.webp"] },
-        { id: "rose", sku: "q40-rose",      name: "Рожевий кварц",  hex: "#E3C9C3", images: ["../img/q40-rose-front.webp", "../img/q40-rose-back.webp"] },
-        { id: "black", sku: "q40-black",    name: "Чорний",         hex: "#1A1A1C", images: ["../img/q40-black-front.webp", "../img/q40-black-back.webp", "../img/q40-black-lid.webp"] },
-        { id: "purple", sku: "q40-purple",  name: "Пурпуровий",     hex: "#B3A9C6", images: ["../img/q40-purple-front.webp", "../img/q40-purple-back.webp"] },
+        { id: "cream", sku: "q40-cream", name: "Ваніль", hex: "#EFE9DA", images: ["../img/q40-cream-front.webp", "../img/q40-cream-back.webp", "../img/q40-cream-lid.webp"] },
+        { id: "black", sku: "q40-black", name: "Чорний", hex: "#2B2B2B", images: ["../img/q40-black-front.webp", "../img/q40-black-back.webp", "../img/q40-black-lid.webp"] },
+        { id: "rose", sku: "q40-rose", name: "Рожевий кварц", hex: "#D8A5A0", images: ["../img/q40-rose-front.webp", "../img/q40-rose-back.webp"] },
+        { id: "ash", sku: "q40-ash", name: "Попелястий", hex: "#B7B2A8", images: ["../img/q40-ash-front.webp", "../img/q40-ash-back.webp", "../img/q40-ash-lid.webp"] },
+        { id: "frost", sku: "q40-frost", name: "Іній", hex: "#CFD9D8", images: ["../img/q40-frost-front.webp", "../img/q40-frost-back.webp", "../img/q40-frost-lid.webp"] },
+        { id: "lilac", sku: "q40-lilac", name: "Бузковий", hex: "#C4B6D6", images: ["../img/q40-lilac-front.webp", "../img/q40-lilac-lid.webp", "../img/q40-lilac-detail.webp"] },
+        { id: "peri", sku: "q40-peri", name: "Перивінкл", hex: "#9AA6D6", images: ["../img/q40-peri-front.webp", "../img/q40-peri-lid.webp", "../img/q40-peri-detail.webp"] },
+        { id: "peach", sku: "q40-peach", name: "Персиковий", hex: "#E8B59A", images: ["../img/q40-peach-front.webp", "../img/q40-peach-back.webp"] },
+        { id: "daffodil", sku: "q40-daffodil", name: "Нарцис", hex: "#F2D774", images: ["../img/q40-daffodil-front.webp", "../img/q40-daffodil-back.webp", "../img/q40-daffodil-lid.webp"] },
+        { id: "spring", sku: "q40-spring", name: "Весняна зелень", hex: "#B9C9A6", images: ["../img/q40-spring-front.webp", "../img/q40-spring-back.webp"] },
+        { id: "purple", sku: "q40-purple", name: "Пурпуровий", hex: "#7D6B9E", images: ["../img/q40-purple-front.webp", "../img/q40-purple-back.webp"] },
       ],
       highlights: [
         { icon: "cold",   value: "11 год",  label: "тримає холод" },
@@ -248,7 +258,8 @@ window.LANDING_CONFIG = {
 
   /* ---------- Тексти інтерфейсу ---------- */
   texts: {
-    buy: "КУПИТИ",
+    buy: "Купити",
+    telegramBuy: "Замовити в Telegram",
     submit: "ОФОРМИТИ ЗАМОВЛЕННЯ",
     sending: "Надсилаємо…",
     discount: "Знижка",

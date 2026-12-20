@@ -94,6 +94,14 @@
     document.querySelectorAll("[data-brand-name]").forEach(function (el) { el.textContent = BRAND.name; });
     setText("disclaimer", String(cfg.disclaimer || "{brand} — незалежний продавець, не повʼязаний зі Stanley / PMI.").replace("{brand}", BRAND.name));
     setText("stickyBuy", T.buy || "КУПИТИ");
+    /* 21.12.2026: сезонна плашка над сторінкою (config.promo; "" — немає). */
+    if (cfg.promo) { setText("promo", cfg.promo); $("promo").hidden = false; }
+    /* Кнопка «Замовити в Telegram»: бот одразу знає модель і колір (/start go_<артикул>). */
+    if (BRAND.telegram) {
+      setText("heroTgLabel", T.telegramBuy || "Замовити в Telegram");
+      $("heroTg").hidden = false;
+      $("heroTg").addEventListener("click", function () { pixel("Contact", { value: priceOf(P(), C()) }); });
+    }
 
     $("trust").innerHTML = (cfg.trust || []).filter(Boolean).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("");
     setText("highlightsTitle", T.highlightsTitle);
@@ -309,6 +317,11 @@
     hero.alt = p.name + " — " + c.name;
     $("formImg").src = imgs[0] || "";
     $("formImg").alt = c.name;
+    $("stickyImg").src = imgs[0] || "";
+    setText("stickyColor", c.name);
+    /* Telegram дозволяє в start лише A–Z a–z 0–9 _ -, до 64 символів. */
+    var startSku = String(skuOf(p, c)).replace(/[^A-Za-z0-9-]/g, "").slice(0, 48);
+    if (BRAND.telegram) $("heroTg").href = BRAND.telegram + (startSku ? "?start=go_" + startSku : "");
 
     renderPrice();
     renderGallery(imgs, c.name);
@@ -328,6 +341,7 @@
       var pct = Math.round((1 - now / old) * 100);
       if (pct > 0) { setText("heroOff", "−" + pct + "%"); $("heroOff").hidden = false; }
     }
+    $("stockPill").hidden = !(c && c.live && c.live.inStock === true);
     $("formPrice").innerHTML = esc(money(now)) + (old ? "  ·  <s>" + esc(money(old)) + "</s>" : "");
 
     var buyText = out ? (T.outOfStock || "Немає в наявності") : (T.buy || "КУПИТИ");

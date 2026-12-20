@@ -18,6 +18,7 @@ const check = (name: string, cond: boolean, ev?: unknown) => {
   if (cond) { ok++; console.log("✅", name); } else { fail++; console.error("❌", name, JSON.stringify(ev ?? "").slice(0, 400)); }
 };
 const ADMIN = 111_000_001, CLIENT = 222_000_002, BUYER = 333_000_003, BUYER2 = 333_000_004, OWNER_OC = 444_000_005;
+const GO1 = 555_000_006, GO2 = 555_000_007;
 const BOT: UserFromGetMe = { id: 999_000_222, is_bot: true, first_name: "RolesBot", username: "roles_bot", can_join_groups: true, can_read_all_group_messages: true, supports_inline_queries: false, can_connect_to_business: false, can_manage_bots: false, has_topics_enabled: false, allows_users_to_create_topics: false, has_main_web_app: false };
 let n = 1;
 const msg = (from: number, text: string): Update => ({
@@ -34,10 +35,10 @@ const msg = (from: number, text: string): Update => ({
 async function main() {
   // Ізоляція: ліміт частоти зберігається в Redis хвилину — повторний запуск поспіль не має «втикатися» в попередній.
   const r = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { lazyConnect: true, maxRetriesPerRequest: 1 });
-  await r.connect().then(() => r.del(...[ADMIN, CLIENT, BUYER, BUYER2, OWNER_OC].map((id) => `rl:user:${id}`))).catch(() => undefined).finally(() => r.disconnect());
+  await r.connect().then(() => r.del(...[ADMIN, CLIENT, BUYER, BUYER2, OWNER_OC, GO1, GO2].map((id) => `rl:user:${id}`))).catch(() => undefined).finally(() => r.disconnect());
   const c = await buildContainer();
   const calls: Array<{ method: string; text: string; chat: unknown }> = [];
-  const make = (customerChat: boolean, customerOrders?: unknown) => {
+  const make = (customerChat: boolean, customerOrders?: unknown, extra?: Record<string, unknown>) => {
     const tg = new TelegramBot(process.env.TG_BOT_TOKEN!, c.rateLimiter);
     tg.bot.api.config.use(async (_p, method, payload) => {
       const p = payload as { text?: string; caption?: string; chat_id?: unknown };
@@ -51,8 +52,9 @@ async function main() {
       createTtn: c.createTtnUseCase, draftRepo: c.draftRepo, np: c.np, createTtnForOrder: c.createTtnForOrder,
       orderChats: [], adminIds: [ADMIN],
       ttnApproval: { mode: async () => "approval", request: async () => ({ ok: true, value: { already: false } }), decide: async () => { seen.push("decide"); return "ok"; } },
-      ...(customerChat ? { customerChat: { execute: async () => { seen.push("ai"); } } as never } : {}),
+      ...(customerChat ? { customerChat: { execute: async (i: { text: string }) => { seen.push("ai"); seen.push("ai:" + i.text); } } as never } : {}),
       ...(customerOrders ? { customerOrders: customerOrders as never } : {}),
+      ...(extra ?? {}),
     });
     return { bot: tg.bot, seen };
   };
@@ -134,6 +136,28 @@ async function main() {
     calls.length = 0;
     await bot.handleUpdate(msg(OWNER_OC, "/order"));
     check("/order без замовлень у старому списку — кнопок не вигадує", !calls.some((x) => /Скасувати/.test(x.text)), calls);
+  }
+
+  // 21.12.2026: кнопка «Замовити в Telegram» на /go/ → /start go_<артикул>: бот знає модель і колір.
+  {
+    const shop = {
+      siteUrl: () => "https://stanleybrand.com.ua",
+      queries: { productForStart: async (sku: string) => (sku === "q40-cream" ? { sku, name: "Stanley Quencher 40oz", color: "Ваніль (Cream)", price: 2200 } : null) },
+    };
+    const withAi = make(true, undefined, { shop });
+    calls.length = 0;
+    await withAi.bot.handleUpdate(msg(GO1, "/start go_q40-cream"));
+    check("/start go_<артикул> → запит ШІ-продавцю з моделлю, кольором і ціною",
+      withAi.seen.includes("ai:🛒 З сайту: хочу замовити Stanley Quencher 40oz, колір Ваніль (Cream) (2200 грн)."), withAi.seen);
+    const noAi = make(false, undefined, { shop });
+    calls.length = 0;
+    await noAi.bot.handleUpdate(msg(GO2, "/start go_q40-cream"));
+    const t = calls.map((x) => x.text).join("\n");
+    check("… без ШІ → товар, ціна і форма замовлення", /Ви обрали Stanley Quencher 40oz, колір Ваніль \(Cream\) — 2200 грн/.test(t) && /Для замовлення напишіть/.test(t), t);
+    calls.length = 0;
+    await noAi.bot.handleUpdate(msg(GO2, "/start go_unknown-sku"));
+    const t2 = calls.map((x) => x.text).join("\n");
+    check("… невідомий артикул → звичайне привітання, без вигаданого товару", calls.length > 0 && !/Ви обрали/.test(t2), t2);
   }
 
   const { bot, seen } = make(true);
