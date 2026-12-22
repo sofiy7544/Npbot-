@@ -15,3 +15,7 @@ Posta = "shipping" — `orders/TtnApprovalService` (setting `ttn.confirmInPosta`
 
 **Daily report**: `domain/daily-report.ts` + `admin/DailyReportService.ts` — admin DMs only, from 21:00 Kyiv, once per day
 (PK row `report.daily:<day>` in `Setting`; removed again if nobody got it so the next tick retries). Setting `report.daily`.
+
+**22.12.2026 (audit):** the report counts midnight → send time, so orders after ~21:00 were in no report. `collect` now adds
+`lateYesterday` (from yesterday's stored `report.daily:<day>.at`, or 21:00 if there was no report, to midnight) → line
+«🌙 Учора після звіту (з ГГ:ХХ)»; the day's own numbers are unchanged. Tests: `daily-report.test.ts`, `scripts/daily-report-db.ts`.

@@ -133,6 +133,20 @@ async function db() {
   const best = await c.shopQueries.bestsellers(100);
   assert(best.some((b) => b.sku === "s13-pt30-cream") && !best.some((b) => b.sku === "s13-q40-ash"), "бот /catalog: з залишком — є, з нулем — немає");
 
+  // Аудит 22.12.2026: товар зняли з продажу вручну, залишок є — списання / +N / інвентаризація його не повертають.
+  await prisma.product.update({ where: { id: p.id }, data: { inStock: false } });
+  await c.stock.setQty(p.id, 9, "Списання браку (тест етапу 13)", "stage13");
+  const stopped = await prisma.product.findUniqueOrThrow({ where: { id: p.id } });
+  assert(!stopped.inStock && stopped.stockQty === 9, "знятий вручну: 10 → 9 не повертає «в наявності»", stopped);
+  await c.stock.adjust(p.id, 3, "Знайшли на складі (тест етапу 13)", "stage13");
+  const stopped2 = await prisma.product.findUniqueOrThrow({ where: { id: p.id } });
+  assert(!stopped2.inStock && stopped2.stockQty === 12, "знятий вручну: +3 до наявного залишку теж не повертає", stopped2);
+  assert((await pub("s13-pt30-cream"))?.inStock === false, "сайт: знятий вручну товар лишається «немає»");
+  await c.stock.setQty(p.id, 0, "Розпродано (тест етапу 13)", "stage13");
+  await c.stock.setQty(p.id, 5, "Поповнення з нуля (тест етапу 13)", "stage13");
+  const back = await prisma.product.findUniqueOrThrow({ where: { id: p.id } });
+  assert(back.inStock && back.stockQty === 5, "справжнє поповнення (було 0 → стало 5) вмикає «в наявності»", back);
+
   await c.stock.setQty(p.id, 0, "Розпродано (тест етапу 13)", "stage13");
   assert((await pub("s13-pt30-cream"))?.inStock === false, "залишок 0 → знову немає");
   await prisma.product.update({ where: { id: p.id }, data: { isActive: false } });

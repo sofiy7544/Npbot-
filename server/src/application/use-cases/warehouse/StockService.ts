@@ -158,7 +158,11 @@ export class StockService {
       if (cur.stockQty === qty) return cur;
       // Етап 13: поповнення (вільний залишок > 0) знову робить товар «в наявності» — інакше прапорець,
       // знятий колись при імпорті/розпродажі, ховав товар з сайту й Telegram-магазину попри залишок.
-      const restocked = qty != null && qty - (cur.reservedQty ?? 0) > 0 && !cur.inStock;
+      // Аудит 22.12.2026: саме поповнення — вільного залишку НЕ було (≤ 0 або облік не вівся), а тепер є.
+      // Списання 5 → 4 чи інвентаризація не повертають у продаж товар, який власник зняв вручну.
+      const reserved = cur.reservedQty ?? 0;
+      const hadFree = cur.stockQty != null && cur.stockQty - reserved > 0;
+      const restocked = qty != null && qty - reserved > 0 && !cur.inStock && !hadFree;
       const updated = await tx.product.update({ where: { id: productId }, data: { stockQty: qty, ...(restocked ? { inStock: true } : {}) } });
       await this.log(tx, updated, {
         kind: opts.kind ?? "adjust",

@@ -19,9 +19,17 @@ export function renderPreview(d: OrderDraft, isReady: boolean): string {
   const whLabel = d.warehouseType === "courier" ? `Кур'єр: ${escape(d.courierAddress ?? "—")}` :
     `${d.warehouseType === "postomat" ? "Поштомат" : "Відділення"} ${d.warehouseNumber ? `№${escape(d.warehouseNumber)}` : ""}`;
   lines.push(`${ICON[d.fieldStatus.warehouse ?? "missing"]} <b>Доставка:</b> ${whLabel}`);
-  if (d.cost) lines.push(`💰 <b>Сума:</b> ${d.cost} ₴`);
+  if (d.cost) lines.push(`💰 <b>Оголошена вартість:</b> ${d.cost} ₴`);
+  // Аудит 22.12.2026: рівно те, що піде в ТТН. Раніше тут було «Накладений (готівка)», а ТТН ішла без наложки.
+  lines.push(
+    d.codMissing
+      ? "❌ <b>Накладений платіж:</b> у тексті є, а суми немає — допишіть, напр. «наложка 2800»"
+      : d.codAmount
+        ? `💵 <b>Накладений платіж:</b> ${d.codAmount} ₴ — отримувач сплатить на пошті`
+        : "💵 <b>Накладений платіж:</b> немає — посилку видадуть без оплати",
+  );
   if (d.description) lines.push(`📦 <b>Опис:</b> ${escape(d.description)}`);
-  lines.push(`💳 <b>Оплата:</b> ${d.paymentMethod === "Cash" ? "Накладений (готівка)" : "Безготівково"} · платить ${d.payerType === "Recipient" ? "отримувач" : "відправник"}`);
+  lines.push(`🚚 <b>Доставку оплачує:</b> ${d.payerType === "Recipient" ? "отримувач" : "відправник"} (${d.paymentMethod === "Cash" ? "готівкою" : "безготівково"})`);
 
   if (d.warnings.length > 0) {
     lines.push(`\n⚠️ <i>${d.warnings.map(escape).join(", ")}</i>`);
@@ -36,6 +44,8 @@ export function renderPreview(d: OrderDraft, isReady: boolean): string {
 export function renderSuccess(o: {
   ttn: string;
   cost: number;
+  /** Накладений платіж у ТТН, грн; null / 0 — без наложки. */
+  codAmount?: number | null;
   estimatedDelivery: Date | null;
   recipientName: string;
   city: string;
@@ -51,6 +61,7 @@ export function renderSuccess(o: {
 👤 ${escape(o.recipientName)}
 📍 ${escape(o.city)} · ${escape(o.warehouse)}
 💰 ${o.cost} ₴ за доставку
+💵 Накладений платіж: ${o.codAmount ? `${o.codAmount} ₴` : "немає"}
 🗓 Прибуття: ${eta}${mock}
 
 <a href="https://novaposhta.ua/tracking/?cargo_number=${o.ttn}">🔗 Відстежити</a>`;

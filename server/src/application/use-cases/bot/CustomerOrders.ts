@@ -92,12 +92,12 @@ export class CustomerOrders {
    * Інструмент ШІ «my_orders»: надсилає клієнту список (у Telegram — з кнопками «Скасувати» під неоплаченими)
    * і повертає його для ШІ. sent=false — надіслати не вдалося.
    */
-  async showInDialog(conv: Conversation): Promise<{ lines: CustomerOrderLine[]; sent: boolean; buttons: boolean }> {
+  async showInDialog(conv: Conversation, replyTo: string | null = null): Promise<{ lines: CustomerOrderLine[]; sent: boolean; buttons: boolean }> {
     const tg = conv.channel === "TELEGRAM" && /^\d{1,18}$/.test(conv.externalThreadId);
     const where = tg ? await this.ownerWhere(Number(conv.externalThreadId)) : { conversationId: conv.id };
     const lines = where ? await this.query(where, true) : [];
     const buttons = tg ? lines.filter((l) => l.cancellable).map((l) => [cancelButton(l.id, l.number)]) : [];
-    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines), { kind: "orders_list" }, buttons.length ? { buttons } : {});
+    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
     return { lines, sent: r.ok, buttons: buttons.length > 0 };
   }
 

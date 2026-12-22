@@ -493,7 +493,15 @@
     if (!String(form.whText || "").trim()) return showErr("whText", L.errWh);
     var lines = cartLines();
     if (!lines.length) return go("cart", null, true);
-    var id = "TG-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    // Аудит 22.12.2026: номер замовлення один, доки цей самий кошик не надіслано успішно. Раніше кожне натискання
+    // давало новий номер: запит дійшов, відповідь загубилась (слабкий зв'язок) → повтор створював ДРУГЕ замовлення.
+    var PENDING_KEY = "stansmay_pending_order_v1" + (user ? "_" + user.id : "");
+    var pendingKey = JSON.stringify([phone, lines.map(function (l) { return [l.sku, l.color.name, l.qty]; })]);
+    var pending = load(PENDING_KEY, null);
+    var id = pending && pending.key === pendingKey && pending.id && Date.now() - (pending.at || 0) < 24 * 3600 * 1000
+      ? pending.id
+      : "TG-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    save(PENDING_KEY, { key: pendingKey, id: id, at: (pending && pending.id === id && pending.at) || Date.now() });
     var body = {
       initData: tg.initData,
       contact: form.contactProof || null,
@@ -516,6 +524,7 @@
       sending = false;
       if (j.ok && j.number) {
         haptic("success");
+        save(PENDING_KEY, null);
         cart = []; save(CART_KEY, cart);
         form.comment = ""; save("stansmay_form_v1", strip(form));
         stack = [{ screen: "catalog" }, { screen: "done", arg: { number: j.number } }];

@@ -25,6 +25,8 @@
  * Then aggregated into a draft.
  */
 
+import { codFromOrderText, stripPhones } from "../../domain/text-order-cod.js";
+
 export type ParseFieldStatus = "ok" | "missing" | "guessed";
 
 export type OrderDraft = {
@@ -34,7 +36,11 @@ export type OrderDraft = {
   warehouseType: "branch" | "postomat" | "courier";
   warehouseNumber?: string;
   courierAddress?: string;
-  cost?: number;             // UAH
+  cost?: number;             // UAH (оголошена вартість)
+  /** Накладений платіж, грн (domain/text-order-cod.ts); null/undefined — ТТН без накладеного платежу. */
+  codAmount?: number | null;
+  /** У тексті наложка є, а суми немає — ТТН створювати не можна. */
+  codMissing?: boolean;
   weightKg?: number;
   description?: string;
   paymentMethod: "Cash" | "NonCash";
@@ -84,9 +90,11 @@ const NUMBER_RE = /\b(\d{1,5})\b/;
 
 // Sum: priority — payment keyword + number ("НАЛОЖКА 2800", "ОПЛ 2200").
 // Typo-tolerant: "наложка/надожка/наложкі/накладка" all match.
-const PAYMENT_SUM_RE = /(?:на[лд]ожк[аи]|на[лд]ожки|наклад(?:ка|ен[іи])?|опл(?:ата|ачено|\.)?|оплата|сума|нал[\.]?|cod)\s*[:=]?\s*(\d{2,6})/i;
+// Аудит 22.12.2026: слово має починатись із початку («передоплата 200» — це не «опл 200»).
+const PAYMENT_SUM_RE = /(?<![а-яіїєґa-z])(?:на[лд]ожк[аи]|на[лд]ожки|наклад(?:ка|ен[іи])?|опл(?:ата|ачено|\.)?|оплата|сума|нал[\.]?|cod)\s*[:=]?\s*(\d{2,6})/i;
 // Looser fallback: keyword and number with up to 30 chars in between ("оплата при отриманні 2500")
-const PAYMENT_SUM_LOOSE_RE = /(?:на[лд]ожк[аи]|наклад[еі]н|опл(?:ата|\w*)|сума|нал\b|cod|при\s+отриманн)[\s\S]{0,30}?(\d{2,6})/i;
+// Аудит 22.12.2026: лише в межах одного рядка й без цифр між словом і сумою.
+const PAYMENT_SUM_LOOSE_RE = /(?<![а-яіїєґa-z])(?:на[лд]ожк[аи]|наклад[еі]н|наложен|опл(?:ата|\w*)|сума|нал\b|cod|при\s+отриманн)[^\n\r\d]{0,30}?(\d{2,6})/i;
 const SUM_RE = /(?:сума|сум[аоі]|ціна|cost|price)\s*[:=]?\s*(\d{2,6})/i;
 const SUM_CURRENCY_RE = /(\d{2,6})\s*(?:₴|грн|uah)/i;
 
@@ -302,7 +310,7 @@ export function parseOrder(rawText: string): OrderDraft {
 
     // Payment + sum — extract but don't skip city/warehouse on same line
     if (!draft.cost) {
-      const m = line.match(PAYMENT_SUM_RE);
+      const m = stripPhones(line).match(PAYMENT_SUM_RE);
       if (m) {
         draft.cost = parseInt(m[1], 10);
         draft.fieldStatus.cost = "ok";
@@ -340,6 +348,19 @@ export function parseOrder(rawText: string): OrderDraft {
       }
     }
     if (consumedAsCity) continue;
+
+    // Аудит 22.12.2026: населений пункт не зі списку — «смт Макарів», «Вишгород Київська область». Раніше через
+    // «Київська» підставлявся Київ; тепер беремо саму назву (⚠️ «вгадано») і не чіпаємо рядок лише з областю.
+    const region = splitRegion(line);
+    if (region.hadRegion || region.prefixed) {
+      if (!draft.cityName && region.name) {
+        draft.cityName = region.name;
+        draft.fieldStatus.city = "guessed";
+        if (region.rest && !draft.warehouseNumber && draft.warehouseType !== "courier") tryParseWarehouseLine(region.rest, draft, { allowBareNumber: true });
+        continue;
+      }
+      if (!region.name && !region.rest) continue;
+    }
 
     // Warehouse line — must have explicit keyword (НП/відділення/поштомат + number).
     // Bare number NOT allowed here — would falsely capture cost lines like "Опл 2200".
@@ -385,11 +406,13 @@ export function parseOrder(rawText: string): OrderDraft {
 
   // 4. Fallback sum extraction from entire text — tight then loose
   if (!draft.cost) {
+    // Аудит 22.12.2026: без номерів телефонів — інакше «оплата карткою / 0670000001» давало суму 67000.
+    const noPhones = stripPhones(text);
     const m =
-      text.match(PAYMENT_SUM_RE) ??
-      text.match(SUM_RE) ??
-      text.match(SUM_CURRENCY_RE) ??
-      text.match(PAYMENT_SUM_LOOSE_RE);
+      noPhones.match(PAYMENT_SUM_RE) ??
+      noPhones.match(SUM_RE) ??
+      noPhones.match(SUM_CURRENCY_RE) ??
+      noPhones.match(PAYMENT_SUM_LOOSE_RE);
     if (m) {
       draft.cost = parseInt(m[1], 10);
       draft.fieldStatus.cost = "ok";
@@ -416,6 +439,17 @@ export function parseOrder(rawText: string): OrderDraft {
   if (PAY_CARD_RE.test(text)) draft.paymentMethod = "NonCash";
   else if (PAY_COD_RE.test(text)) draft.paymentMethod = "Cash";
   if (PAYER_SENDER_RE.test(text)) draft.payerType = "Sender";
+
+  // 5b. Накладений платіж — рівно те, що піде в ТТН (аудит 22.12.2026).
+  const cod = codFromOrderText(text, draft.cost ?? null);
+  draft.codAmount = cod.amount;
+  draft.codMissing = cod.missing;
+  if (cod.note) draft.warnings.push(cod.note);
+  // Оголошена вартість не може бути меншою за накладений платіж.
+  if (cod.amount && (!draft.cost || draft.cost < cod.amount)) {
+    draft.cost = cod.amount;
+    draft.fieldStatus.cost = "ok";
+  }
 
   // 6. Weight
   if (!draft.weightKg) {
@@ -475,6 +509,28 @@ export function parseOrder(rawText: string): OrderDraft {
 // Helpers
 // ─────────────────────────────────────────────────────────────────────
 
+/** Літера або апостроф — сусід, поруч із яким назва міста є частиною іншого слова. */
+const WORD_CHAR = /[\p{L}'’ʼ`]/u;
+const REGION_RE = /[\p{L}'’ʼ-]+(?:ськ|цьк|зьк)(?:а|ої|ій|ую|ая|ой)\s+обл(?:асть|асті|асти|\.)?|[\p{L}'’ʼ-]+(?:ськ|цьк|зьк)(?:ий|ого|ому|ий)\s+(?:р-н|район\p{L}*)|(?<![\p{L}])обл(?:асть|\.)?(?![\p{L}])/giu;
+const SETTLEMENT_PREFIX_RE = /^(?:смт\.?|с\.|село|селище|сел\.|пгт\.?|місто|город)\s*/iu;
+const SETTLEMENT_NAME_RE = /^([\p{Lu}][\p{L}'’ʼ-]+(?:\s+[\p{Lu}][\p{L}'’ʼ-]+){0,2})(?![\p{L}])/u;
+
+/**
+ * Рядок із населеним пунктом не зі списку: «смт Макарів», «Вишгород Київська область НП 2», «Київська обл.».
+ * name — назва (якщо схожа на назву: 1–3 слова з великої літери), rest — решта рядка (напр. відділення).
+ */
+function splitRegion(line: string): { hadRegion: boolean; prefixed: boolean; name: string | null; rest: string } {
+  const noRegion = line.replace(REGION_RE, " ");
+  const hadRegion = noRegion !== line;
+  const trimmed = noRegion.replace(/^[\s,.;]+|[\s,.;]+$/g, "").replace(/\s+/g, " ");
+  const noPrefix = trimmed.replace(SETTLEMENT_PREFIX_RE, "");
+  const prefixed = noPrefix !== trimmed;
+  const m = noPrefix.match(SETTLEMENT_NAME_RE);
+  const name = m && !/\d/.test(m[1]!) ? m[1]! : null;
+  const rest = (name ? noPrefix.slice(name.length) : noPrefix).replace(/^[\s,.;]+/, "").trim();
+  return { hadRegion, prefixed, name, rest };
+}
+
 /**
  * Find a known city in a line (either Cyrillic from KNOWN_CITIES or Latin alias).
  * Returns position, length in original string, and canonical Cyrillic name.
@@ -483,10 +539,17 @@ export function parseOrder(rawText: string): OrderDraft {
 function findCityInLine(line: string): { canonical: string; start: number; length: number } | null {
   const lower = line.toLowerCase();
   // 1) Cyrillic known cities (already ordered longer-first)
+  // Аудит 22.12.2026: лише ціле слово — «Київська обл.» це не Київ, «Барвінкове» / «Баранова» — не Бар.
   for (const city of KNOWN_CITIES) {
-    const idx = lower.indexOf(city.toLowerCase());
-    if (idx !== -1) {
-      return { canonical: city, start: idx, length: city.length };
+    const needle = city.toLowerCase();
+    let from = 0;
+    for (;;) {
+      const idx = lower.indexOf(needle, from);
+      if (idx === -1) break;
+      const before = idx > 0 ? lower[idx - 1]! : "";
+      const after = lower[idx + needle.length] ?? "";
+      if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return { canonical: city, start: idx, length: city.length };
+      from = idx + 1;
     }
   }
   // 2) Latin aliases — only match on word boundary so we don't catch "kyivska" etc.
@@ -632,8 +695,11 @@ function applyLabeledValue(draft: OrderDraft, key: string, val: string) {
           if (remainder) tryParseWarehouseLine(remainder, draft, { allowBareNumber: true });
         }
       } else {
-        draft.cityName = cityVal;
+        // Аудит 22.12.2026: «Золочів Львівська обл» → «Золочів» (область у назву міста не потрапляє).
+        const region = splitRegion(cityVal);
+        draft.cityName = region.name ?? cityVal;
         draft.fieldStatus.city = "ok";
+        if (region.name && region.rest && !draft.warehouseNumber && draft.warehouseType !== "courier") tryParseWarehouseLine(region.rest, draft, { allowBareNumber: true });
       }
       break;
     }
@@ -704,6 +770,7 @@ export function isDraftReady(draft: OrderDraft): boolean {
     !!draft.recipientName &&
     !!draft.recipientPhone &&
     !!draft.cityName &&
+    !draft.codMissing &&
     (draft.warehouseType === "courier" ? !!draft.courierAddress : !!draft.warehouseNumber)
   );
 }

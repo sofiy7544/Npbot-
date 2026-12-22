@@ -28,6 +28,7 @@ import type { NovaPoshtaClient } from "../ports/nova-poshta.js";
 import { type Result, ok, err, AppError } from "../../shared/result.js";
 import { makeLogger } from "../../shared/logger.js";
 import { loadConfig } from "../../shared/config.js";
+import { codFromOrderText } from "../../domain/text-order-cod.js";
 import { Phone } from "../../domain/value-objects/Phone.js";
 
 const log = makeLogger("usecase.createTtn");
@@ -153,7 +154,12 @@ export class CreateTtnUseCase {
     }
 
     // ── 6. Create TTN via NP ───────────────────────────────────
-    const cost = draft.cost ?? 1;
+    // Аудит 22.12.2026: накладений платіж із тексту («наложка 2800») іде в ТТН — раніше ТТН створювалась без нього.
+    const cod = codFromOrderText(draft.sourceText, draft.cost);
+    if (cod.missing) {
+      return err(new AppError("validation.invalid_input", "У тексті накладений платіж, але суми немає — надішліть замовлення ще раз із сумою, напр. «наложка 2800».", { draftId: draft.id }));
+    }
+    const cost = Math.max(draft.cost ?? 1, cod.amount ?? 0);
     const weight = draft.weightKg ?? cfg.NP_DEFAULT_WEIGHT_KG;
     const description = (draft.description ?? cfg.NP_DEFAULT_DESCRIPTION).slice(0, 100);
 
@@ -170,13 +176,14 @@ export class CreateTtnUseCase {
       serviceType: draft.warehouseType === "COURIER" ? "DoorsDoors" : cfg.NP_DEFAULT_SERVICE_TYPE,
       paymentMethod: draft.paymentMethod === "NON_CASH" ? "NonCash" : "Cash",
       payerType: draft.payerType === "SENDER" ? "Sender" : "Recipient",
+      ...(cod.amount ? { codAmount: cod.amount } : {}),
     });
 
     if (!ttnResult.ok) {
       await this.failedReqRepo.log({
         service: "nova_poshta",
         endpoint: "InternetDocument.save",
-        request: { draftId: draft.id.toString(), cityRef: city.ref, warehouseRef, cost, weight },
+        request: { draftId: draft.id.toString(), cityRef: city.ref, warehouseRef, cost, weight, codAmount: cod.amount },
         errorMessage: ttnResult.error.message,
         context: { draftId: draft.id.toString(), userId: draft.userId.toString() },
       });
@@ -212,6 +219,7 @@ export class CreateTtnUseCase {
         warehouseRef,
         courierAddress,
         cost,
+        codAmount: cod.amount,
         weightKg: Number(weight),
         description,
         paymentMethod: draft.paymentMethod,

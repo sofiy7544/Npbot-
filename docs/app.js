@@ -778,7 +778,7 @@ function phoneFormat(d) {
   const p = [d.slice(0, 2), d.slice(2, 5), d.slice(5, 7), d.slice(7, 9)].filter(Boolean);
   return p.join(" ");
 }
-const UA_OPERATORS = ["39", "50", "63", "66", "67", "68", "73", "91", "92", "93", "94", "95", "96", "97", "98", "99"];
+const UA_OPERATORS = ["39", "50", "63", "66", "67", "68", "73", "75", "77", "91", "92", "93", "94", "95", "96", "97", "98", "99"];
 function validate(field) {
   const v = String(CO[field] || "").trim();
   switch (field) {

@@ -34,3 +34,9 @@ saved silently (no AI, no hold-ack, no profile lookup, no alerts), hidden from `
 dashboard «Потрібна дія» and the daily report; `sendToCustomer` refuses any author (`channel.disabled`); follow-ups, Threads drafts and
 `ThreadsAutoReply` stop (`threadsReplies.auto` itself untouched); `SocialService.intake` refuses; «Соцмережі» menu hidden when only Telegram
 is on. Services without the source (old tests) see all channels. Test: `npm run test:dialogs`.
+
+**22.12.2026 (audit) — message during an AI run:** everything a run sends (pay link, photos via `sendImage(..., meta)`,
+orders list `showInDialog(conv, replyTo)`) carries `meta.replyTo` = the IN message the run answers (`ToolCtx.anchor`), not only
+the final text. `inTalkOrder(history)` (used by `toApiMessages` and `freshCustomerText`) puts those right after that message,
+so a message that arrived mid-run stays last → the rerun answers it, and `detectHandoff` rules see it. `runOnce` does not
+`markRead` when a rerun is pending. Test: `lockWithPayLink` + the «гравіювання» case in `agent.test.ts` (`npm run test:agent`).

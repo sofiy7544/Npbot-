@@ -68,6 +68,14 @@ const t1 = Phone.tryParse("0501234567");
 if (t1?.value === "+380501234567") { console.log("✅ tryParse valid → Phone"); passed++; }
 else { console.log("❌ tryParse valid failed"); failed++; }
 
+// Аудит 22.12.2026: нові коди операторів — 075 (Vodafone) і 077 (Київстар).
+for (const [raw, want] of [["0750000001", "+380750000001"], ["0770000001", "+380770000001"], ["+380 77 000 00 01", "+380770000001"]] as const) {
+  if (Phone.tryParse(raw)?.value === want) { console.log(`✅ tryParse ${raw} → ${want}`); passed++; }
+  else { console.log(`❌ tryParse ${raw} має давати ${want}`); failed++; }
+}
+if (Phone.tryParse("0740000001") === null) { console.log("✅ невідомий код 074 → null"); passed++; }
+else { console.log("❌ код 074 не має проходити"); failed++; }
+
 const t2 = Phone.tryParse("garbage");
 if (t2 === null) { console.log("✅ tryParse invalid → null"); passed++; }
 else { console.log("❌ tryParse invalid should return null"); failed++; }

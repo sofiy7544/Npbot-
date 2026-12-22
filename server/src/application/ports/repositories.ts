@@ -76,6 +76,8 @@ export type CreateShipmentInput = {
   warehouseRef?: string | null;
   courierAddress?: string | null;
   cost: number;
+  /** Накладений платіж у ТТН, грн; null — без наложки. */
+  codAmount?: number | null;
   weightKg: number;
   description: string;
   paymentMethod: PaymentMethod;

@@ -9,7 +9,7 @@ import type { HttpDeps } from "./server.js";
 import { badRequest, idOf, nullableStr, type CrmCtx } from "./route-helpers.js";
 
 /** Етап 9: що менеджер може змінити в товарі (лише склад). Ціни, назви, приховування — власник. */
-const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "inStock", "lowStockThreshold", "stockReason"]);
+const MANAGER_PRODUCT_FIELDS = new Set(["stockQty", "stockQtyWas", "inStock", "lowStockThreshold", "stockReason"]);
 
 const ProductFields = {
   name: z.string().trim().min(1).max(200),
@@ -30,6 +30,8 @@ const ProductFields = {
 const ProductStockFields = {
   lowStockThreshold: z.number().int().min(0).max(100_000).nullable(),
   stockReason: z.string().trim().max(300),
+  /** Залишок, який людина бачила у відкритій картці (аудит 22.12.2026): якщо в базі вже інший — не перезаписуємо. */
+  stockQtyWas: z.number().int().min(0).max(1_000_000).nullable(),
 };
 const ProductCreateSchema = z
   .object({ sku: z.string().trim().min(1).max(80).regex(/^[\w.-]+$/, "лише латиниця, цифри, - _ ."), ...ProductFields })
@@ -72,8 +74,15 @@ export async function registerCrmProductRoutes(crm: FastifyInstance, deps: HttpD
       const denied = Object.keys(req.body as object).filter((k) => !MANAGER_PRODUCT_FIELDS.has(k));
       if (denied.length) return reply.code(403).send({ ok: false, error: `Менеджер може змінювати лише залишки (не: ${denied.join(", ")})` });
     }
-    if (!id || !(await admin.products.get(id))) return reply.code(404).send({ ok: false, error: "Товар не знайдено" });
-    const { stockQty, stockReason, lowStockThreshold, ...rest } = body.data;
+    const current = id ? await admin.products.get(id) : null;
+    if (!id || !current) return reply.code(404).send({ ok: false, error: "Товар не знайдено" });
+    const { stockQty, stockQtyWas, stockReason, lowStockThreshold, ...rest } = body.data;
+    // Аудит 22.12.2026: картка була відкрита давно, а залишок за цей час змінився (ТТН, прихід, інвентаризація) —
+    // старе число не записуємо поверх нового.
+    if (stockQty !== undefined && stockQtyWas !== undefined && (current.stockQty ?? null) !== stockQtyWas) {
+      const now = current.stockQty == null ? "облік не ведеться" : `${current.stockQty} шт`;
+      return reply.code(409).send({ ok: false, error: `Залишок уже змінився: зараз ${now}. Оновіть сторінку й внесіть зміну ще раз.` });
+    }
     const stock = deps.warehouse?.stock;
     try {
       // Залишок — через склад: рух у журналі з причиною й автором.

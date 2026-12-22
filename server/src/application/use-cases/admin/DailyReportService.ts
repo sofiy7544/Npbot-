@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { channelWhere, NO_CHANNEL_FILTER, type DialogChannelsSource } from "../../../domain/dialog-channels.js";
-import { dailyReportDue, dailyReportKey, dailyReportText, type DailyReportData } from "../../../domain/daily-report.js";
-import { kyivMidnight } from "../../../shared/kyiv-time.js";
+import { DAILY_REPORT_HOUR, dailyReportDue, dailyReportKey, dailyReportText, type DailyReportData } from "../../../domain/daily-report.js";
+import { addDays, kyivMidnight, kyivTime } from "../../../shared/kyiv-time.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { available, isLow } from "../warehouse/stock-rules.js";
 import type { DmSender } from "../warehouse/InventoryService.js";
@@ -48,6 +48,23 @@ export class DailyReportService {
       p.contentPost.count({ where: { status: "DRAFT" } }),
       p.contentPost.count({ where: { status: "PUBLISHED", publishedAt: { gte: from, lte: now }, checkNote: { not: null, notIn: ["ok"] } } }),
     ]);
+    // Аудит 22.12.2026: вечір учорашнього дня — від моменту вчорашнього звіту (або 21:00, якщо його не було) до півночі.
+    const prevDay = addDays(day, -1);
+    const prevKey = await p.setting.findUnique({ where: { key: dailyReportKey(prevDay) } }).catch(() => null);
+    const prevAtRaw = (prevKey?.value as { at?: unknown } | null)?.at;
+    const prevAt = typeof prevAtRaw === "string" && !Number.isNaN(Date.parse(prevAtRaw)) ? new Date(prevAtRaw) : null;
+    const lateFrom = prevAt && prevAt >= kyivMidnight(prevDay) && prevAt < from ? prevAt : kyivTime(prevDay, DAILY_REPORT_HOUR);
+    const [lCreated, lDelivered, lFailed] = await Promise.all([
+      p.order.aggregate({ where: { createdAt: { gt: lateFrom, lt: from }, status: { notIn: ["CANCELLED"] } }, _count: { _all: true }, _sum: { total: true } }),
+      p.order.aggregate({ where: { closedAt: { gt: lateFrom, lt: from }, status: "DELIVERED" }, _count: { _all: true }, _sum: { total: true } }),
+      p.order.count({ where: { closedAt: { gt: lateFrom, lt: from }, status: { in: ["REFUSED", "RETURNED"] } } }),
+    ]);
+    const lateYesterday = {
+      since: lateFrom.toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" }),
+      created: { n: lCreated._count._all, sum: lCreated._sum.total ?? 0 },
+      delivered: { n: lDelivered._count._all, sum: lDelivered._sum.total ?? 0 },
+      failed: lFailed,
+    };
     const lowStock = tracked
       .filter((x) => isLow(x.stockQty, x.reservedQty, x.lowStockThreshold))
       .map((x) => ({ name: x.name, free: available(x.stockQty, x.reservedQty) ?? 0 }))
@@ -57,6 +74,7 @@ export class DailyReportService {
       created: { n: created._count._all, sum: created._sum.total ?? 0 },
       delivered: { n: delivered._count._all, sum: delivered._sum.total ?? 0 },
       failed,
+      lateYesterday,
       attention: { newOrders, confirmedNoTtn, receipts, unreadDialogs },
       lowStock,
       content: { published: cPublished, failed: cFailed, awaiting: cAwaiting, checkIssues: cIssues },

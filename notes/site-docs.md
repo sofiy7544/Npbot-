@@ -8,3 +8,7 @@ Static, no build: `cd docs && python3 -m http.server 8000`. Published from the l
 - Payment texts: card only via Mono (no FOP transfer); keep in sync with `server/src/domain/shop-rules.ts`.
 - Images in `img/` (AVIF via `scripts/make-avif.mjs`); `img/` is ~10 MB — don't list it whole.
 - Probably unused (needs the owner's yes before deleting): `account-v3-patch.{js,css}`, part of `img/IMG_*.webp`, `img/cases/*`.
+
+**22.12.2026 (audit) — `/go/`:** `landing.js` hides a model when none of its colours has a CRM `sku` (Quencher 30 oz is hidden;
+its entry stays in `go/config.js` — add the SKUs and it is back; `?model=q30` opens the default model). Fallback prices in
+`go/config.js` must equal CRM prices (ProTour 30 oz 2999, 20 oz 1999). The server rule for unknown SKUs is unchanged.

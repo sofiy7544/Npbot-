@@ -12,6 +12,7 @@
  * instead of creating duplicates. Telegram retries / network reconnects are safe.
  */
 import { parseOrder, isDraftReady, type OrderDraft } from "../../infrastructure/parser/parser.js";
+import { codFromOrderText } from "../../domain/text-order-cod.js";
 import type {
   AllowedChatRepository,
   DraftRepository,
@@ -156,7 +157,10 @@ export class IngestMessageUseCase {
   }
 
   private draftToParsed(d: DraftRecord): OrderDraft {
+    const cod = codFromOrderText(d.sourceText, d.cost);
     return {
+      codAmount: cod.amount,
+      codMissing: cod.missing,
       recipientName: d.recipientName ?? undefined,
       recipientPhone: d.recipientPhone ?? undefined,
       cityName: d.cityName ?? undefined,

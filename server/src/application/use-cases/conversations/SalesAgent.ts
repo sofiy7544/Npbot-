@@ -338,7 +338,20 @@ export const TOOLS = TOOL_SPECS.map(toAnthropicTool);
 
 // ─── Агент ───────────────────────────────────────────────────────────────────
 
-type ToolCtx = { conv: Conversation; orderNumbers: string[]; handedOff: boolean; quoted: boolean; requisitesSent: boolean; orderCreatedNow: boolean };
+type ToolCtx = {
+  conv: Conversation;
+  /**
+   * Повідомлення клієнта, на яке відповідає цей запуск (id). Аудит 22.12.2026: ним позначаємо ВСЕ, що запуск
+   * надсилає клієнту (фото, посилання на оплату, список замовлень), а не лише фінальний текст — інакше
+   * повідомлення клієнта, яке прийшло під час запуску, опинялось «перед» цими службовими і лишалось без відповіді.
+   */
+  anchor: string | null;
+  orderNumbers: string[];
+  handedOff: boolean;
+  quoted: boolean;
+  requisitesSent: boolean;
+  orderCreatedNow: boolean;
+};
 
 export class SalesAgent {
   private readonly llm: LlmClient;
@@ -363,7 +376,7 @@ export class SalesAgent {
     // Остання репліка не від клієнта — відповідати нема на що (усе вже відповіли).
     if (messages.at(-1)?.role !== "user") return { kind: "skipped", reason: "nothing_new" };
     const lastIn = [...history].reverse().find((m) => m.direction === "IN");
-    const ctx: ToolCtx = { conv, orderNumbers: [], handedOff: false, quoted: false, requisitesSent: false, orderCreatedNow: false };
+    const ctx: ToolCtx = { conv, anchor: lastIn ? String(lastIn.id) : null, orderNumbers: [], handedOff: false, quoted: false, requisitesSent: false, orderCreatedNow: false };
 
     // Етап 10: явні випадки «до менеджера» (опт, гравіювання, повернення, «платіж не пройшов»…) — без ШІ.
     const fresh = freshCustomerText(history);
@@ -485,7 +498,7 @@ export class SalesAgent {
         const skus = (Array.isArray(input.skus) ? input.skus : []).map(String).slice(0, 6);
         const urls = this.d.photos ? await this.d.photos(skus).catch(() => [] as string[]) : [];
         let n = 0;
-        for (const url of urls.slice(0, 6)) if (await this.d.conversations.sendImage(ctx.conv, "ai", url)) n++;
+        for (const url of urls.slice(0, 6)) if (await this.d.conversations.sendImage(ctx.conv, "ai", url, undefined, { replyTo: ctx.anchor })) n++;
         return n ? `Надіслано фото: ${n}. Тепер коротко текстом — що є в наявності й ціна з каталогу.` : "Фото немає (або канал не підтримує фото). Опиши кольори текстом.";
       }
       case "quote_total": {
@@ -525,7 +538,7 @@ export class SalesAgent {
       }
       case "my_orders": {
         if (!this.d.customerOrders) return "Список замовлень недоступний — передай менеджеру (handoff_to_manager), якщо клієнт хоче щось змінити чи скасувати.";
-        const r = await this.d.customerOrders.showInDialog(ctx.conv);
+        const r = await this.d.customerOrders.showInDialog(ctx.conv, ctx.anchor);
         if (!r.sent) throw new Error("Не вдалося надіслати список замовлень");
         if (!r.lines.length) return "Клієнту надіслано: активних замовлень немає. Запропонуй оформити нове, якщо він хоче.";
         const list = r.lines
@@ -597,7 +610,7 @@ export class SalesAgent {
       return `Посилання на оплату зараз не створилось — менеджеру повідомлено. Скажи клієнту дослівно: «${REQUISITES_BY_MANAGER}» і далі допомагай з іншими питаннями. Реквізити ФОП НЕ пропонуй.`;
     }
     const latest = (await this.d.conversations.getConversation(ctx.conv.id)) ?? ctx.conv;
-    const r = await this.d.conversations.sendToCustomer(latest, "ai", payLinkMessage(sum, payUrl), { requisites: true, payLink: true });
+    const r = await this.d.conversations.sendToCustomer(latest, "ai", payLinkMessage(sum, payUrl), { requisites: true, payLink: true, replyTo: ctx.anchor });
     if (!r.ok) throw new Error(`Не вдалося надіслати посилання на оплату: ${r.error.message}`);
     ctx.requisitesSent = true;
     await this.d.conversations.markRequisitesSent(ctx.conv.id);
@@ -713,15 +726,35 @@ export class SalesAgent {
 }
 
 
-/** Нові повідомлення клієнта після нашої останньої відповіді (разом). */
+/**
+ * Нові повідомлення клієнта після нашої останньої відповіді (разом). Рахуємо в порядку розмови (`inTalkOrder`):
+ * повідомлення, що прийшло, поки ШІ відповідав на попереднє, теж «нове» — і правила «до менеджера» його бачать.
+ */
 function freshCustomerText(history: Message[]): string {
+  const ordered = inTalkOrder(history);
   const out: string[] = [];
-  for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i]!;
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const m = ordered[i]!;
     if (m.direction === "OUT") break;
     out.unshift(m.text);
   }
   return out.join("\n");
+}
+
+/**
+ * Історія в порядку розмови: усе, що ШІ надіслав у відповідь на повідомлення клієнта (meta.replyTo), стоїть
+ * одразу після цього повідомлення — навіть якщо клієнт устиг написати ще раз, поки ШІ працював.
+ */
+export function inTalkOrder(history: Message[]): Message[] {
+  const inById = new Map(history.filter((m) => m.direction === "IN").map((m) => [String(m.id), m]));
+  const keyed = history.map((m, idx) => {
+    const replyTo = m.direction === "OUT" && m.author === "ai" ? (m.meta as { replyTo?: unknown } | null)?.replyTo : undefined;
+    const anchor = typeof replyTo === "string" ? inById.get(replyTo) : undefined;
+    const base = anchor ?? m;
+    return { m, t: base.createdAt.getTime(), id: base.id, sub: anchor ? 1 : 0, idx };
+  });
+  keyed.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || a.sub - b.sub || a.idx - b.idx);
+  return keyed.map((k) => k.m);
 }
 
 /** Контекст розмови — останнім системним повідомленням, щоб не ламати кеш промпту. */
@@ -751,17 +784,8 @@ function contextNote(conv: Conversation, history: Message[], now: Date): string 
  *  - Підряд однакові ролі склеюються; на початку — лише клієнт.
  */
 export function toApiMessages(history: Message[]): { role: "user" | "assistant"; content: string }[] {
-  const inById = new Map(history.filter((m) => m.direction === "IN").map((m) => [String(m.id), m]));
-  const keyed = history.map((m, idx) => {
-    const replyTo = m.direction === "OUT" && m.author === "ai" ? (m.meta as { replyTo?: unknown } | null)?.replyTo : undefined;
-    const anchor = typeof replyTo === "string" ? inById.get(replyTo) : undefined;
-    const base = anchor ?? m;
-    return { m, t: base.createdAt.getTime(), id: base.id, sub: anchor ? 1 : 0, idx };
-  });
-  keyed.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || a.sub - b.sub || a.idx - b.idx);
-
   const out: { role: "user" | "assistant"; parts: string[] }[] = [];
-  for (const { m } of keyed) {
+  for (const m of inTalkOrder(history)) {
     const role = m.direction === "IN" ? "user" : "assistant";
     if (!out.length && role === "assistant") continue;
     // Етап 10: повідомлення з оплатою (надіслав сервер) у промпт ШІ не потрапляє — лише позначка.

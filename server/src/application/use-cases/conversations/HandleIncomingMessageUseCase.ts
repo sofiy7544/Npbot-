@@ -208,6 +208,9 @@ export class HandleIncomingMessageUseCase {
     }
     log.info({ conversationId: conv.id, outcome: outcome.kind }, "agent.done");
     if (outcome.kind === "replied" && !outcome.handedOff) {
+      // Аудит 22.12.2026: поки ШІ відповідав, клієнт написав ще раз — позначку «непрочитане» не знімаємо:
+      // на нове повідомлення відповість повторний запуск (і тоді вже зніме).
+      if (this.running.get(String(conv.id))?.pending) return;
       // ШІ відповів — менеджеру нічого читати.
       await this.d.conversations.markRead(conv.id);
       await this.d.conversations.update(conv.id, { status: "WAITING" });

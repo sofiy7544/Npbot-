@@ -54,3 +54,8 @@ run → `recordedTx` (OrderEvent `payment_recorded` payload.txId, same transacti
 `recordBankPayment` is optimistic (`where prepaidAmount & isPaid unchanged`, one retry). Payer stored as «Прізвище І.» (`shortPayer`).
 Recorded → `recordBankPayment(actor "mono:statement", {txId, payer, iban "…1234", signal})` → «Чеки» via `onPaymentConfirmed`.
 Logs mask payer (`maskName`).
+
+**22.12.2026 (audit) — paid after the TTN exists:** Mono `onPaid` (`main.container.ts`) still records the payment, then looks
+for a live shipment of the order; `domain/incoming-payment.ts codOverchargeAfterPayment(order, paidTotal, ttnCod)` > 0 → the admin
+message gets «ТТН … уже створена з накладеним платежем N грн … на M грн більше» and an `OrderEvent` `warning`
+(`kind: "paid_after_ttn"`). Nothing is changed in NP automatically. Test: `src/domain/incoming-payment.test.ts` (`test:payments`).

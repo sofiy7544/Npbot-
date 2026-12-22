@@ -36,6 +36,17 @@ export function goodsSum(o: Pick<IncomingPaymentView, "total" | "shippingCost">)
 }
 
 /** Передоплата, яку чекаємо для наложки (старі замовлення без prepayRequired — 200 ₴, але не більше суми товарів). */
+/**
+ * Аудит 22.12.2026: оплата прийшла, коли ТТН уже створена. Якщо накладений платіж у ТТН більший, ніж клієнт ще
+ * винен після цієї оплати, на пошті з нього візьмуть зайве. Повертає цю зайву суму (грн) або 0.
+ * paidTotal — скільки сплачено за товари разом із цією оплатою; ttnCod — накладений платіж у живій ТТН.
+ */
+export function codOverchargeAfterPayment(o: Pick<IncomingPaymentView, "total" | "shippingCost">, paidTotal: number, ttnCod: number | null | undefined): number {
+  if (!ttnCod || ttnCod <= 0) return 0;
+  const stillOwed = Math.max(0, goodsSum(o) - Math.max(0, paidTotal));
+  return Math.max(0, ttnCod - stillOwed);
+}
+
 export function codPrepayNeed(o: Pick<IncomingPaymentView, "total" | "shippingCost" | "prepayRequired">): number {
   const goods = goodsSum(o);
   return Math.min(goods, o.prepayRequired > 0 ? o.prepayRequired : Math.min(PREPAY_MIN, goods));

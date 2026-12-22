@@ -2300,7 +2300,7 @@
     var isNew = !p;
     p = p || { sku: "", name: "", model: "", volume: "", color: "", category: "Термокухлі", price: "", oldPrice: "", inStock: true, stockQty: "", isActive: true, imageUrl: "", desc: "" };
     openPanel(head(isNew ? "Новий товар" : p.name) +
-      '<form id="productForm" data-id="' + esc(p.id || "") + '" data-stock="' + esc(p.stockQty == null ? "" : p.stockQty) + '">' +
+      '<form id="productForm" data-id="' + esc(p.id || "") + '" data-stock="' + esc(p.stockQty == null ? "" : p.stockQty) + '" data-instock="' + (p.inStock ? "1" : "0") + '">' +
         (isNew ? "" : '<div class="sheet__hero">' + img(p, "thumb--lg") + '<div><div class="cell__title">' + uah(p.price) + '</div><div class="sub mono">' + esc(p.sku) + "</div></div></div>") +
         group("Склад",
           '<div class="cell cell--static"><span class="cell__body"><span class="cell__title">Залишок, шт</span><span class="cell__sub">Порожньо — облік не ведеться</span></span>' +
@@ -2369,8 +2369,19 @@
     // Етап 9: менеджер змінює лише склад.
     var why = String(f.get("stockReason") || "").trim();
     var reason = why.length >= 3 ? why : "Зміна в картці товару";
-    if (id && !isOwner()) body = { stockQty: body.stockQty, inStock: body.inStock, stockReason: reason };
-    else if (id) body.stockReason = reason;
+    if (id) {
+      // Аудит 22.12.2026: залишок і «В наявності» надсилаємо, лише якщо їх змінили в цій картці. Раніше картка,
+      // відкрита давно, при «Зберегти» повертала старий залишок поверх нового (після ТТН, приходу, інвентаризації).
+      var ds = e.target.dataset;
+      var stockChanged = String(f.get("stockQty") || "").trim() !== (ds.stock || "");
+      var inStockChanged = body.inStock !== (ds.instock === "1");
+      var patch = isOwner() ? body : {};
+      if (stockChanged) { patch.stockQty = body.stockQty; patch.stockQtyWas = ds.stock === "" ? null : Number(ds.stock); patch.stockReason = reason; }
+      else { delete patch.stockQty; }
+      if (inStockChanged) patch.inStock = body.inStock; else delete patch.inStock;
+      body = patch;
+      if (!Object.keys(body).length) { toast("Змін немає"); closeDrawer(); return; }
+    }
     api(id ? "/products/" + id : "/products", { method: id ? "PATCH" : "POST", body: body }).then(function () {
       toast(id ? "Товар збережено" : "Товар додано");
       closeDrawer();
@@ -4634,11 +4645,21 @@
       if (mode === "set") body.set = Math.max(0, Math.round(Number(raw)));
       else body.delta = Math.round(Number(raw));
     }
-    api("/warehouse/products/" + e.target.dataset.id + "/adjust", { method: "POST", body: body }).then(function (d) {
+    // Аудит 22.12.2026: подвійне натискання «Зберегти» додавало +N двічі — кнопку блокуємо до відповіді сервера.
+    var form = e.target;
+    if (form.dataset.busy === "1") return;
+    form.dataset.busy = "1";
+    var btn = form.querySelector('button[type="submit"], button:not([type])');
+    if (btn) btn.disabled = true;
+    api("/warehouse/products/" + form.dataset.id + "/adjust", { method: "POST", body: body }).then(function (d) {
       toast("Залишок збережено: " + d.product.name);
       closeDrawer();
       loadStock();
-    }).catch(function (ex) { toast(ex.message, true); });
+    }).catch(function (ex) {
+      form.dataset.busy = "";
+      if (btn) btn.disabled = false;
+      toast(ex.message, true);
+    });
   });
 
   // Інвентаризація

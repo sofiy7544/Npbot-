@@ -105,6 +105,7 @@ import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.js";
 import { CustomerOrderUpdates } from "./application/use-cases/orders/CustomerOrderUpdates.js";
 import { amountDueNow, miniAppUrl } from "./domain/miniapp.js";
+import { codOverchargeAfterPayment, goodsSum } from "./domain/incoming-payment.js";
 import { THANK_YOU } from "./domain/sales-playbook.js";
 import { esc } from "./shared/html.js";
 
@@ -866,6 +867,22 @@ export async function buildContainer() {
             log.warn({ orderId: String(o.id), err: (e as { code?: string })?.code ?? (e as Error)?.name ?? "error" }, "mono.record_payment_failed");
             return null;
           }) : null;
+      // Аудит 22.12.2026: оплата прийшла після створення ТТН — накладений платіж у ТТН уже не зменшиться сам.
+      // Попереджаємо, щоб клієнт не заплатив двічі (посилання живе 3 дні, а відправити могли й без передоплати).
+      let lateWarn = "";
+      if (o && rec?.recorded) {
+        const live = await prisma.shipment
+          .findFirst({ where: { orderId: o.id, deletedAt: null, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, select: { ttn: true, codAmount: true } })
+          .catch(() => null);
+        const paidTotal = rec.isPaid ? goodsSum(o) : (rec.prepaidAmount ?? 0);
+        const extra = codOverchargeAfterPayment(o, paidTotal, live?.codAmount);
+        if (live && extra > 0) {
+          lateWarn = `\n⚠️ <b>ТТН ${esc(live.ttn)} уже створена з накладеним платежем ${live.codAmount} грн.</b> Після цієї оплати на пошті з клієнта візьмуть на ${extra} грн більше, ніж треба: зменште накладений платіж у кабінеті Нової пошти або поверніть клієнту ${extra} грн.`;
+          await prisma.orderEvent
+            .create({ data: { orderId: o.id, type: "warning", actor: "mono:acquiring", payload: { kind: "paid_after_ttn", ttn: live.ttn, cod: live.codAmount, extra, invoiceId: p.invoiceId.slice(0, 80) } } })
+            .catch(() => undefined);
+        }
+      }
       const next = cancelled
         ? "⚠️ <b>Але замовлення СКАСОВАНЕ</b> — не відправляйте, поверніть клієнту гроші в кабінеті Mono."
         : rec?.recorded
@@ -874,7 +891,7 @@ export async function buildContainer() {
           : `Оплату записано в замовлення (${rec.isPaid ? "оплачено" : `передоплата ${rec.prepaidAmount ?? 0} грн`}).`
         : "Перевірте й підтвердьте відправку.";
       await adminNotifier
-        .send(`${short ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${esc(o.number)}` : ""}${who ? ` · ${esc(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}`)
+        .send(`${short || lateWarn ? "⚠️" : "✅"} <b>Оплата Mono отримана</b> · ${p.amountUah} грн${o ? ` · замовлення ${esc(o.number)}` : ""}${who ? ` · ${esc(who)}` : ""}\nБанк підтвердив платіж. ${next}${warn}${lateWarn}`)
         .catch(() => undefined);
       // Оплату вже записано (сайт) — у «Чеки» пішло «Оплату отримано»; «чек на перевірку» не дублюємо.
       if (!rec?.recorded && !cancelled) await receiptGroup({ orderId: p.orderId, title: who || null, channel: "mono", source: null }).catch(() => undefined);

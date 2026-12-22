@@ -21,3 +21,9 @@ stock becomes > 0 (migration `10_stock_flag` did it once for existing rows). NP 
 (`rankWarehouses`: exact number, then prefix, then address; restricted «тільки для мешканців» last; `/api/np/warehouses`
 returns `restricted`). `withPayment` adds `terms` (orderTerms) for the CRM card. Customer-facing bot texts are Ukrainian
 (`langOf` → "uk"; menu descriptions still per language_code); Mini App is Ukrainian-only.
+
+**22.12.2026 (audit):** `StockService.setQty` (and `adjust`, inventory) turns `inStock` on only for a real restock — free
+stock was ≤ 0 (or untracked) and became > 0; a manually stopped product with stock left stays stopped on 10 → 9 or +N.
+`receiveInTx` (purchase arrival) is unchanged and still turns it on. CRM product card (`public/crm/app.js`) sends `stockQty` /
+`inStock` only when changed in the form, plus `stockQtyWas` (value the card showed); `PATCH /products/:id` answers 409 when the
+DB value differs (`crm-product-routes.ts`). `whAdjForm` ignores a second submit while the request runs. Tests: `test:stage9`, `test:stage13`.

@@ -43,6 +43,7 @@ export class Phone {
     const operatorCode = normalized.slice(4, 6);
     const validOperators = new Set([
       "39", "50", "63", "66", "67", "68", "73",          // Kyivstar / Vodafone
+      "75", "77",                                        // Vodafone 075, Київстар 077 (нові коди; аудит 22.12.2026)
       "91", "92", "93", "94", "95", "96", "97", "98", "99",
     ]);
     if (!validOperators.has(operatorCode)) {

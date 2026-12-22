@@ -373,6 +373,15 @@ async function main() {
   const viaProducts = await call("PATCH", `/api/crm/products/${pA.id}`, MM, { stockQty: 14, stockReason: "Перерахунок полиці" });
   const pm = await prisma.stockMovement.findFirst({ where: { productId: pA.id }, orderBy: { id: "desc" } });
   assert(viaProducts.status === 200 && pm?.qty === -1 && pm.reason === "Перерахунок полиці", "зміна залишку в «Товарах» теж іде в журнал з причиною", pm);
+  // Аудит 22.12.2026: картка товару відкрита давно (бачила 15), а залишок уже 14 — старе число не записується.
+  const stale = await call("PATCH", `/api/crm/products/${pA.id}`, MM, { stockQty: 20, stockQtyWas: 15, stockReason: "Стара картка" });
+  const afterStale = await prisma.product.findUniqueOrThrow({ where: { id: pA.id }, select: { stockQty: true } });
+  assert(stale.status === 409 && /14/.test(String(stale.json.error)) && afterStale.stockQty === 14, "застаріла картка: 409 з поточним залишком, у базі без змін", { status: stale.status, json: stale.json, afterStale });
+  const fresh = await call("PATCH", `/api/crm/products/${pA.id}`, MM, { stockQty: 14, stockQtyWas: 14, stockReason: "Свіжа картка" });
+  assert(fresh.status === 200, "картка з актуальним залишком зберігається", fresh.json);
+  const noStock = await call("PATCH", `/api/crm/products/${pA.id}`, MM, { inStock: true });
+  assert(noStock.status === 200 && (await prisma.product.findUniqueOrThrow({ where: { id: pA.id } })).stockQty === 14, "збереження без поля залишку його не чіпає");
+
   const wh = await call("GET", "/api/crm/warehouse", MM);
   const whA = wh.json.items.find((x: { sku: string }) => x.sku === SKU_A);
   assert(wh.status === 200 && whA.available === 14 && whA.sold30 >= 2 && typeof whA.suggest === "number" && typeof wh.json.totals.units === "number", "«Склад»: вільно, продажі за 30 днів, рекомендація дозамовити", whA);

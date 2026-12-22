@@ -27,6 +27,7 @@ export class PrismaShipmentRepo implements ShipmentRepository {
           warehouseRef: input.warehouseRef,
           courierAddress: input.courierAddress,
           cost: input.cost,
+          codAmount: input.codAmount ?? null,
           weightKg: input.weightKg,
           description: input.description,
           paymentMethod: input.paymentMethod,

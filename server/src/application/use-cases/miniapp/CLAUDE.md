@@ -14,3 +14,7 @@ wrapper in `main.container.ts`) DMs confirmed / shipped+TTN / delivered once eac
 no TTN in NP mock mode). Grouping/texts: `domain/miniapp.ts`. Bot: menu button synced in `shop-commands.ts`
 (`tg.menu_button_synced`), short `/start` with one web_app button, first AI reply gets `shopButton`. No migration.
 Test: `npm run test:stage12`.
+
+**22.12.2026 (audit):** `public/tg/app.js` keeps one order id per unsent cart (`stansmay_pending_order_v1_<user>`: phone + lines,
+24 h) and clears it on success — a repeat submit after a lost response hits the server's idempotency instead of creating a
+second order. Not browser-tested (needs Telegram `initData`).

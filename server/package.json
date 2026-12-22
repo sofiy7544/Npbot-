@@ -48,7 +48,7 @@
     "test:stage10": "tsx scripts/stage10.test.ts",
     "test:stage11": "tsx scripts/stage11.test.ts",
     "test:stage12": "tsx scripts/stage12.test.ts",
-    "test:stage13": "tsx scripts/stage13.test.ts",
+    "test:stage13": "tsx scripts/stage13.test.ts && LOG_LEVEL=fatal tsx scripts/text-ttn-cod.test.ts",
     "test:seasons": "tsx scripts/seasons.test.ts",
     "lint:strict": "eslint . --max-warnings=0",
     "test:bot-roles": "tsx scripts/bot-roles.test.ts",
@@ -60,8 +60,8 @@
     "test:purchase-api": "tsx scripts/purchase-api.ts",
     "test:finance-api": "tsx scripts/finance-api.ts",
     "test:guards": "LOG_LEVEL=fatal tsx src/presentation/http/crm-guard.test.ts && LOG_LEVEL=fatal tsx src/infrastructure/telegram/TelegramBot.updates.test.ts && tsx scripts/_guard-test-db.test.ts && LOG_LEVEL=fatal tsx src/presentation/bot/non-text.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/threads/threads-safety.test.ts",
-    "test:payments": "LOG_LEVEL=fatal tsx src/application/use-cases/payments/MonoAcquiringService.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-reconcile.test.ts && LOG_LEVEL=fatal tsx src/presentation/http/mono-routes.test.ts && tsx src/domain/bank-statement.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-statement.test.ts",
-    "test:parser": "tsx src/infrastructure/parser/payment-classifier.test.ts && tsx src/infrastructure/parser/order-segmenter.test.ts"
+    "test:payments": "LOG_LEVEL=fatal tsx src/application/use-cases/payments/MonoAcquiringService.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-reconcile.test.ts && LOG_LEVEL=fatal tsx src/presentation/http/mono-routes.test.ts && tsx src/domain/bank-statement.test.ts && tsx src/domain/incoming-payment.test.ts && LOG_LEVEL=fatal tsx src/application/use-cases/payments/mono-statement.test.ts",
+    "test:parser": "tsx src/infrastructure/parser/payment-classifier.test.ts && tsx src/infrastructure/parser/order-segmenter.test.ts && tsx src/domain/text-order-cod.test.ts && tsx src/infrastructure/parser/parser.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

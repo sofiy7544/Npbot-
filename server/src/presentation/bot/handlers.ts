@@ -9,6 +9,7 @@ import type { Bot, Context } from "grammy";
 import { InlineKeyboard } from "grammy";
 import type { IngestMessageUseCase } from "../../application/use-cases/IngestMessageUseCase.js";
 import { DRAFT_TOO_OLD_TEXT, draftTooOld, type CreateTtnUseCase } from "../../application/use-cases/CreateTtnUseCase.js";
+import { codFromOrderText } from "../../domain/text-order-cod.js";
 import type { CreateTtnForOrderUseCase } from "../../application/use-cases/orders/CreateTtnForOrderUseCase.js";
 import type { DraftRepository } from "../../application/ports/repositories.js";
 import type { NovaPoshtaClient } from "../../application/ports/nova-poshta.js";
@@ -733,6 +734,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     }
 
     // action === "create"
+    const draftCod = codFromOrderText(draft.sourceText, draft.cost);
     await ctx.answerCallbackQuery({ text: "Створюю ТТН…" });
     await ctx.editMessageText(renderPreview({
       recipientName: draft.recipientName ?? undefined,
@@ -742,6 +744,8 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
       warehouseNumber: draft.warehouseNumber ?? undefined,
       courierAddress: draft.courierAddress ?? undefined,
       cost: draft.cost ?? undefined,
+      codAmount: draftCod.amount,
+      codMissing: draftCod.missing,
       paymentMethod: draft.paymentMethod === "NON_CASH" ? "NonCash" : "Cash",
       payerType: draft.payerType === "SENDER" ? "Sender" : "Recipient",
       fieldStatus: (draft.fieldStatus as Record<string, "ok" | "missing" | "guessed">) ?? {},
@@ -759,6 +763,7 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     const successHtml = renderSuccess({
       ttn: s.ttn,
       cost: s.costOnSite ?? s.cost,
+      codAmount: s.codAmount ?? null,
       estimatedDelivery: s.estimatedDelivery ?? null,
       recipientName: s.recipientName,
       city: s.cityName,

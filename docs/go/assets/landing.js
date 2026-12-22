@@ -15,7 +15,12 @@
 
   var cfg = window.LANDING_CONFIG;
   var PRODUCTS = cfg && Array.isArray(cfg.products)
-    ? cfg.products.filter(function (p) { return p && p.id && p.price > 0 && p.colors && p.colors.length; })
+    ? cfg.products.filter(function (p) {
+        if (!(p && p.id && p.price > 0 && p.colors && p.colors.length)) return false;
+        // Аудит 22.12.2026: модель без жодного артикула CRM не показуємо — її ціну й наявність сервер не перевіряє
+        // (продавався Quencher 30 oz, якого немає в CRM). Впишіть sku у config.js — модель повернеться сама.
+        return p.colors.some(function (c) { return c && c.sku; });
+      })
     : [];
   if (!PRODUCTS.length) {
     document.body.insertAdjacentHTML("afterbegin",

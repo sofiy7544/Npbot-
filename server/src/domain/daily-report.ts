@@ -22,6 +22,11 @@ export type DailyReportData = {
   failed: number;
   attention: { newOrders: number; confirmedNoTtn: number; receipts: number; unreadDialogs: number };
   lowStock: Array<{ name: string; free: number }>;
+  /**
+   * Аудит 22.12.2026: що сталося вчора ПІСЛЯ вчорашнього звіту (він іде о 21:00 і рахує з півночі до відправки) —
+   * ці замовлення раніше не потрапляли в жоден звіт. since — «ГГ:ХХ» за Києвом, з якого рахуємо.
+   */
+  lateYesterday?: { since: string; created: { n: number; sum: number }; delivered: { n: number; sum: number }; failed: number };
   /** Публікації автопілота за день (немає — рядка в звіті немає). */
   content?: { published: number; failed: number; awaiting: number; checkIssues: number };
 };
@@ -37,6 +42,13 @@ export function dailyReportText(d: DailyReportData, crmUrl?: string | null): str
     `✅ Отримано клієнтами: <b>${d.delivered.n}</b> на ${money(d.delivered.sum)}`,
   ];
   if (d.failed) lines.push(`↩️ Відмов / повернень: <b>${d.failed}</b>`);
+  const late = d.lateYesterday;
+  if (late && (late.created.n || late.delivered.n || late.failed)) {
+    const parts = [`нових <b>${late.created.n}</b> на ${money(late.created.sum)}`];
+    if (late.delivered.n) parts.push(`отримано <b>${late.delivered.n}</b> на ${money(late.delivered.sum)}`);
+    if (late.failed) parts.push(`відмов <b>${late.failed}</b>`);
+    lines.push(`🌙 Учора після звіту (з ${esc(late.since)}): ${parts.join(" · ")}`);
+  }
   const a = d.attention;
   const todo = [
     a.newOrders ? `• нових, не підтверджених: ${a.newOrders}` : "",

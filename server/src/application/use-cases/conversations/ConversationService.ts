@@ -356,7 +356,7 @@ export class ConversationService {
   }
 
   /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». */
-  async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string): Promise<boolean> {
+  async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string, meta: Record<string, unknown> = {}): Promise<boolean> {
     if (!this.sender.sendImage || conv.channel === "THREADS" || isManualThread(conv.externalThreadId)) return false;
     if (isCommentThread(conv.externalThreadId) || outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
     const r = await this.sender.sendImage({ channel: conv.channel, externalThreadId: conv.externalThreadId }, imageUrl, caption);
@@ -364,7 +364,7 @@ export class ConversationService {
       log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.image_failed");
       return false;
     }
-    await this.recordOutgoing(conv.id, author, `[фото] ${imageUrl}${caption ? `\n${caption}` : ""}`, r.value.externalId, { image: imageUrl, live: this.sender.isLive(conv.channel) });
+    await this.recordOutgoing(conv.id, author, `[фото] ${imageUrl}${caption ? `\n${caption}` : ""}`, r.value.externalId, { ...meta, image: imageUrl, live: this.sender.isLive(conv.channel) });
     return true;
   }
 

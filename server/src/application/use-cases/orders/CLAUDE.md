@@ -47,3 +47,13 @@ conversation of that user. Cancellable only NEW/CONFIRMED, not paid, prepaidAmou
 Cancel goes through `OrderService.update` (stock released, event actor `customer:telegram:<id>`), confirmation is recorded in the
 dialog (author `system`), admins get a DM. `ChannelTarget.buttons` / `sendToCustomer(..., { buttons })` add inline buttons
 (Telegram only). Tests: `test:stage10` (7.1c), `scripts/bot-roles.test.ts`.
+
+**22.12.2026 (audit) — text-draft TTN** (`IngestMessageUseCase` → `parser.ts` → `ShipmentDraft` → «✅ Створити ТТН» →
+`CreateTtnUseCase`; no `Order`, no Posta approval): COD comes from the text via `domain/text-order-cod.ts`
+(`codFromOrderText(sourceText, cost)`) — sent to NP (`codAmount`) and stored in `Shipment.codAmount`; a COD word without any
+sum → `codMissing`, draft not ready, TTN refused. A number BEFORE the COD word counts only with «грн/₴» or at the start of a
+line/after a comma («Київ 70 наложка» → 70 is the branch). Preview (`views.ts renderPreview`) prints declared cost, COD and
+who pays delivery separately. Parser: city = whole word only; a region name never beats the settlement; sums ignore phone
+digits and «передоплата N». Tests: `src/domain/text-order-cod.test.ts`, `src/infrastructure/parser/parser.test.ts` (both in
+`test:parser`), `scripts/text-ttn-cod.test.ts` (in `test:stage13`; fresh draft + fake NP — `smoke:e2e` only replays an old
+shipment because its message id is fixed). Phones: operator codes 075 / 077 added (`Phone.ts`, site `docs/app.js`).

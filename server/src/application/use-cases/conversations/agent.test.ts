@@ -263,18 +263,71 @@ async function lock() {
   const threadId = thread();
   const a = await uc.execute({ channel: "TELEGRAM", externalThreadId: threadId, externalId: "1", text: "Привіт" });
   await new Promise((r) => setTimeout(r, 40)); // агент уже «думає» над першим
-  const b = await uc.execute({ channel: "TELEGRAM", externalThreadId: threadId, externalId: "2", text: "А ще питання: є гравіювання?" });
+  const b = await uc.execute({ channel: "TELEGRAM", externalThreadId: threadId, externalId: "2", text: "А ще питання: яка там кришка?" });
   if (a.status === "ai") await a.done;
   if (b.status === "ai") await b.done;
   ok(calls.length === 2, "two messages → exactly two sequential runs, no parallel double reply", calls.length);
   const second = calls[1]?.messages.filter((m) => m.role !== "system").map((m) => [m.role, String(m.content)]);
   ok(
-    JSON.stringify(second) === JSON.stringify([["user", "Привіт"], ["assistant", "Відповідь 1"], ["user", "А ще питання: є гравіювання?"]]),
+    JSON.stringify(second) === JSON.stringify([["user", "Привіт"], ["assistant", "Відповідь 1"], ["user", "А ще питання: яка там кришка?"]]),
     "rerun sees: msg1 → reply1 → msg2 (reply anchored to the message it answered)",
     second,
   );
   const out = await prisma.message.findMany({ where: { conversation: { externalThreadId: threadId } , direction: "OUT" }, orderBy: { id: "asc" } });
   ok(out.map((m) => m.text).join("|") === "Відповідь 1|Відповідь 2", "both replies stored in order");
+
+  // Аудит 22.12.2026: правило «до менеджера» (гравіювання) бачить і повідомлення, що прийшло під час відповіді ШІ.
+  const h = scripted([() => msg([text("Вітаю!")], "end_turn")], 150);
+  const uc2 = build(h.llm);
+  const thread2 = thread();
+  const a2 = await uc2.execute({ channel: "TELEGRAM", externalThreadId: thread2, externalId: "1", text: "Привіт" });
+  await new Promise((r) => setTimeout(r, 40));
+  const b2 = await uc2.execute({ channel: "TELEGRAM", externalThreadId: thread2, externalId: "2", text: "А ще питання: є гравіювання?" });
+  if (a2.status === "ai") await a2.done;
+  if (b2.status === "ai") await b2.done;
+  const c2 = await conv(cid(a2));
+  ok(h.calls.length === 1 && c2.status === "OPEN" && c2.unreadCount > 0, "mid-run «гравіювання» → manager by rule, no second LLM call, dialog stays unread", { calls: h.calls.length, status: c2.status, unread: c2.unreadCount });
+}
+
+// ── 5б. Аудит 22.12.2026: клієнт написав, поки ШІ оформлював замовлення й надсилав посилання на оплату ──
+// Раніше посилання (без meta.replyTo) ставало «останнім словом» після нового повідомлення клієнта —
+// повторний запуск вирішував «нічого нового», і питання лишалось без відповіді.
+async function lockWithPayLink() {
+  const PAY = "https://pay.mbnk.biz/test-midrun";
+  const { llm, calls } = scripted(
+    [
+      () => msg([toolUse("create_order", {
+        first_name: "Ірина", last_name: "Тестова", phone: "+380670000002", city_name: "Київ", city_ref: "CITY-KYIV", delivery_type: "NP_BRANCH",
+        warehouse_ref: "WH-5", warehouse_number: "5", warehouse_text: "Відділення №5: вул. Федорова, 32", courier_address: null, payment_type: "COD",
+        items: [{ sku: "Q40-ROSE", qty: 1 }], comment: null,
+      })], "tool_use"),
+      () => msg([toolUse("send_requisites", { amount: 200 })], "tool_use"),
+      () => msg([text("Замовлення оформлено, посилання на оплату надіслала.")], "end_turn"),
+      () => msg([text("Так, трубочка в комплекті.")], "end_turn"),
+    ],
+    120,
+  );
+  const uc = new HandleIncomingMessageUseCase({
+    conversations,
+    notifier,
+    agent: new SalesAgent({ llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier, requisites: async () => "x", paymentLink: async () => PAY }),
+  });
+  const threadId = thread();
+  const a = await uc.execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Оформлюю рожевий, відділення 5, наложка." });
+  await new Promise((r) => setTimeout(r, 60)); // ШІ ще оформлює замовлення
+  const b = await uc.execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "А трубочка йде в комплекті?" });
+  if (a.status === "ai") await a.done;
+  if (b.status === "ai") await b.done;
+  const c = await conv(cid(a));
+  const out = await prisma.message.findMany({ where: { conversationId: c.id, direction: "OUT" }, orderBy: { id: "asc" } });
+  ok(out.some((m) => m.text.includes(PAY)), "mid-run: pay link was sent in the first run", out.map((m) => m.text.slice(0, 40)));
+  ok(calls.length === 4, "mid-run: the message that arrived during the run gets its own run (was skipped as «nothing new»)", calls.length);
+  const last = calls[3]?.messages.filter((m) => m.role !== "system").at(-1);
+  ok(last?.role === "user" && String(last.content).includes("трубочка"), "mid-run: rerun ends with the customer's new question", last);
+  ok(out.at(-1)?.text === "Так, трубочка в комплекті.", "mid-run: the second question is answered", out.at(-1)?.text);
+  const link = out.find((m) => m.text.includes(PAY));
+  ok(typeof (link?.meta as { replyTo?: unknown } | null)?.replyTo === "string", "mid-run: pay link is anchored to the message it answers (meta.replyTo)", link?.meta);
+  ok((await conv(c.id)).unreadCount === 0, "mid-run: both answered → nothing unread", (await conv(c.id)).unreadCount);
 }
 
 // ── 6. Відмова моделі → менеджер ─────────────────────────────
@@ -380,6 +433,7 @@ try {
   await handoff();
   await noKey();
   await lock();
+  await lockWithPayLink();
   await refusal();
   await apiError();
   await duplicateAndRequisitesGuards();
