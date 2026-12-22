@@ -32,7 +32,14 @@ const STUCK_MS = 15 * 60_000;
 const THREADS_REPEAT_DAYS = 30;
 /** Товар, фото якого не завантажилось, автопілот обходить стільки часу; сповіщення — не частіше. */
 const NO_PHOTO_MS = 24 * 3_600_000;
-const NO_LIVE_PHOTO = "Немає живого фото товару для автопілота — додайте фото в медіатеку з позначкою «для автопілота» і підписом моделі та кольору";
+/** Як підписати фото, щоб автопілот його взяв (одне формулювання для всіх підказок). */
+const PHOTO_TAG_HINT = "у тегах фото — артикул товару (напр. «q40-cream») або модель, об'єм і колір (напр. «quencher, 40oz, cream»)";
+const NO_LIVE_PHOTO = `Немає живого фото товару для автопілота — додайте фото в медіатеку з позначкою «для автопілота»: ${PHOTO_TAG_HINT}`;
+/** Товар, чиє чергове фото виходило протягом цього часу, автопілот бере останнім — щоб фото не повторювались. */
+const PHOTO_REST_MS = 7 * 86_400_000;
+/** Слот посту Threads без фото (коли для Instagram / Facebook немає живого фото): окремий ключ, основний слот вільний. */
+export const threadsSlotKey = (slotKey: string) => `${slotKey}#threads`;
+const DRAWN_CARD_DROPPED = "Намальована картка товару — автопілот публікує лише живі фото; пропущено";
 
 export type ApprovalRef = { chatId: number; messageId: number };
 
@@ -179,6 +186,8 @@ export type ContentLibraryPort = {
   markUsed(id: bigint): Promise<void>;
   /** Артикули, для яких у медіатеці є підписане живе фото «для автопілота». */
   skusWithPhoto?(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Set<string>>;
+  /** Те саме + коли востаннє виходило фото, яке автопілот візьме для товару наступним (null — ще ні разу). */
+  photoFreshness?(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Map<string, Date | null>>;
 };
 
 export class ContentError extends Error {
@@ -236,14 +245,17 @@ export class ContentService {
   }
 
   /** Текст Threads від ШІ у потрібному форматі (корисний / продаючий). */
-  private async makeThreadsText(product: Product, notes: string): Promise<{ text: string; format: ThreadsFormat }> {
+  private async makeThreadsText(product: Product, notes: string): Promise<{ text: string; format: ThreadsFormat; by: "ai" | "template" }> {
     const [history, recent] = await Promise.all([this.threadsHistory(), this.recentThreads()]);
     const t = await this.d.generator.threadsCaption({ product: lite(product), notes, format: nextThreadsFormat(history), recent });
-    return { text: t.text, format: t.format };
+    return { text: t.text, format: t.format, by: t.by };
   }
 
   /** Проблеми якості публікації (порожньо — можна публікувати). */
-  private async qualityProblems(post: Pick<ContentPost, "id" | "kind" | "channels" | "caption" | "headline" | "subline" | "threadsCaption" | "threadsFormat" | "mediaId" | "createdBy">, product: Product | null): Promise<string[]> {
+  private async qualityProblems(
+    post: Pick<ContentPost, "id" | "kind" | "channels" | "caption" | "headline" | "subline" | "threadsCaption" | "threadsFormat" | "mediaId" | "createdBy"> & { imageFile?: string | null },
+    product: Product | null,
+  ): Promise<string[]> {
     const generated = isGenerated(post.createdBy);
     const threads = post.kind === "POST" && post.channels.includes("THREADS");
     return contentProblems({
@@ -252,7 +264,8 @@ export class ContentService {
       caption: post.caption,
       headline: generated && !post.mediaId ? post.headline : undefined,
       // Картка товару (не фото з медіатеки): заголовок і підзаголовок намальовані поруч із ціною.
-      card: product && usesProductCard(post) ? { headline: post.headline, subline: post.subline } : null,
+      // imageFile === null — пост Threads лише з текстом: картки немає, звіряти нічого.
+      card: product && post.imageFile !== null && usesProductCard(post) ? { headline: post.headline, subline: post.subline } : null,
       threadsCaption: threads ? (post.threadsCaption ?? post.caption) : null,
       product: product ? { price: product.price, oldPrice: shownOldPrice(product) } : null,
       generated,
@@ -279,8 +292,14 @@ export class ContentService {
     // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ШІ кожні 5 хв).
     let candidates = sellable.filter((p) => !this.photoFailedRecently(p.sku));
     if (!candidates.length) throw new ContentError("Немає товарів у наявності з фото для публікації — додайте фото в «Товари» або в медіатеку", 422);
+    /** Товари, чиє чергове живе фото виходило нещодавно, — останніми (фото не повторюємо, поки є інші). */
+    const photoRested = new Set<string>();
     if (opts.livePhoto) {
-      const withPhoto = this.d.library?.skusWithPhoto ? await this.d.library.skusWithPhoto(candidates) : new Set<string>();
+      const lib = this.d.library;
+      const fresh = lib?.photoFreshness ? await lib.photoFreshness(candidates) : null;
+      const withPhoto = fresh ? new Set(fresh.keys()) : lib?.skusWithPhoto ? await lib.skusWithPhoto(candidates) : new Set<string>();
+      const restFrom = this.now().getTime() - PHOTO_REST_MS;
+      for (const [sku, at] of fresh ?? []) if (at && at.getTime() > restFrom) photoRested.add(sku);
       candidates = candidates.filter((p) => withPhoto.has(p.sku));
       if (!candidates.length) {
         await this.remindLivePhotos();
@@ -306,7 +325,8 @@ export class ContentService {
           (shownOldPrice(p) ? 3 : 0) +
           Math.min(5, soldBy.get(p.sku) ?? 0) -
           4 * (recentCount.get(p.sku) ?? 0) -
-          (avoid.has(p.sku) ? 10 : 0) +
+          (avoid.has(p.sku) ? 10 : 0) -
+          (photoRested.has(p.sku) ? 12 : 0) +
           Math.random() * 2,
       }))
       .sort((a, b) => b.score - a.score);
@@ -334,7 +354,11 @@ export class ContentService {
     if (!channels.length) throw new ContentError("Оберіть хоча б один канал (Threads — лише для постів)");
     // Товар: обраний, або (без власного тексту) — автоматично. Власний текст без товару — пост без товару.
     const meta0 = channels.filter((c) => c !== "THREADS");
-    const liveOnly = !!this.d.livePhotoOnly && input.by === "autopilot" && !ownText && !input.mediaId && meta0.length > 0;
+    const autoLive = !!this.d.livePhotoOnly && input.by === "autopilot" && !ownText && !input.mediaId;
+    const liveOnly = autoLive && meta0.length > 0;
+    // 22.12.2026: пост автопілота лише для Threads — тільки текст (без намальованої картки й без фото):
+    // так Threads не чекає на живі фото для Instagram / Facebook.
+    const textOnly = autoLive && meta0.length === 0;
     const product = input.sku || !ownText ? await this.pickProduct({ sku: input.sku, livePhoto: liveOnly && !input.sku }) : null;
     // Фото: обране з медіатеки → інакше «для автопілота» з медіатеки (лише коли текст пише ШІ) → картка товару.
     let photo: { id: bigint; data: Buffer } | null = null;
@@ -342,7 +366,7 @@ export class ContentService {
       const data = this.d.library ? await this.d.library.bytes(input.mediaId) : null;
       if (!data) throw new ContentError("Фото з медіатеки не знайдено", 404);
       photo = { id: input.mediaId, data };
-    } else if (!ownText && this.d.library) {
+    } else if (!ownText && !textOnly && this.d.library) {
       photo = await this.d.library.pickForAutopilot(product).catch((e) => (log.warn({ err: String(e) }, "content.library_pick_failed"), null));
     }
     const meta = meta0;
@@ -352,7 +376,7 @@ export class ContentService {
     }
     if (!photo && !product && meta.length) throw new ContentError("Для Instagram і Facebook потрібне фото — оберіть фото з медіатеки або товар", 422);
     // Картка товару: фото товару завантажуємо ДО виклику ШІ — без фото не витрачаємо платні запити.
-    const cardPhoto = !photo && product ? await this.productPhoto(product) : null;
+    const cardPhoto = !photo && product && !textOnly ? await this.productPhoto(product) : null;
 
     let text: { headline: string; subline: string; caption: string };
     let by: string = input.by;
@@ -366,6 +390,10 @@ export class ContentService {
         if (threadsLength(ownText) > THREADS_LIMIT) throw new ContentError(`Текст задовгий для Threads: ${threadsLength(ownText)} з ${THREADS_LIMIT} символів — скоротіть або приберіть Threads`, 422);
         threadsCaption = ownText;
       }
+    } else if (textOnly) {
+      const th = await this.makeThreadsText(product!, s["autopilot.notes"]);
+      ({ text: threadsCaption, format: threadsFormat, by } = th);
+      text = { headline: clipLine(th.text.split("\n")[0] ?? "", 40), subline: "", caption: th.text };
     } else {
       const avoid = await this.recentHeadlines();
       const g = await this.d.generator.generate({ kind: input.kind, product: lite(product!), notes: s["autopilot.notes"], avoid });
@@ -375,12 +403,12 @@ export class ContentService {
     }
     const imageFile = photo
       ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await photoCard(input.kind, photo.data))
-      : product
+      : product && !textOnly
         ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels, cardPhoto)
         : null; // Threads без фото — лише текст
     // Перевірка якості: автопілот у режимі «повністю сам» з проблемою — не в чергу, а на ✅ людині.
     const createdBy = ownText ? input.by : by;
-    const problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption, threadsFormat, mediaId: photo?.id ?? null, createdBy }, product);
+    const problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption, threadsFormat, mediaId: photo?.id ?? null, createdBy, imageFile }, product);
     let status = input.status ?? "DRAFT";
     if (problems.length && status === "SCHEDULED" && input.by === "autopilot") status = "DRAFT";
     const post = await this.d.prisma.contentPost.create({
@@ -456,7 +484,7 @@ export class ContentService {
     log.warn("content.no_live_photo");
     await this.alert(
       "🖼 Автопілот пропускає публікацію: немає живого фото товару.\n\nНамальовані картки (фото з сайту + ціна) більше не публікуємо. " +
-        "Додайте фото: CRM → Медіатека → фото → позначка «для автопілота» і підпис моделі та кольору (напр. «quencher 40oz cream»). " +
+        `Додайте фото: CRM → Медіатека → фото → позначка «для автопілота», ${PHOTO_TAG_HINT}. ` +
         "Автопілот бере лише товари, для яких таке фото є.",
     );
   }
@@ -597,6 +625,32 @@ export class ContentService {
     if (!p.productSku) throw new ContentError("Це пост з вашим текстом — змініть текст вручну", 409);
     await this.resolveApproval(p, `🔄 Замінено іншим варіантом (${who(actor)})`);
     const s = await this.d.settings.all();
+    // Пост Threads лише з текстом (автопілот без живого фото): новий текст, картинку не додаємо.
+    if (!p.imageFile && !p.mediaId && p.channels.every((c) => c === "THREADS")) {
+      const product = await this.pickProduct({ avoid: [p.productSku] });
+      const th = await this.makeThreadsText(product, s["autopilot.notes"]);
+      const headline = clipLine(th.text.split("\n")[0] ?? "", 40);
+      const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: th.text, headline, subline: "", threadsCaption: th.text, threadsFormat: th.format, mediaId: null, createdBy: th.by, imageFile: null }, product);
+      let post = await this.d.prisma.contentPost.update({
+        where: { id },
+        data: {
+          productSku: product.sku,
+          headline,
+          subline: "",
+          caption: th.text,
+          threadsCaption: th.text,
+          threadsFormat: th.format,
+          status: "DRAFT",
+          error: problems.length ? QUALITY_MARK + problems.join("; ") : null,
+          attempts: 0,
+          nextAttemptAt: null,
+          createdBy: th.by,
+          tgMessages: [],
+        },
+      });
+      if (actor.startsWith("telegram:")) post = await this.askApproval(post);
+      return post;
+    }
     const liveOnly = !!this.d.livePhotoOnly && !!p.slotKey && p.channels.some((c) => c !== "THREADS");
     const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [], livePhoto: liveOnly });
     // Фото — ДО виклику ШІ: немає ні фото з медіатеки, ні фото товару → не витрачаємо запити.
@@ -627,7 +681,9 @@ export class ContentService {
         error: problems.length ? QUALITY_MARK + problems.join("; ") : null,
         attempts: 0,
         nextAttemptAt: null,
-        createdBy: by,
+        // Пост менеджера лишається постом менеджера (як у create): інакше після «Інший варіант» його
+        // блокувало б правило автопілота «лише живі фото».
+        createdBy: p.createdBy.startsWith("manager:") ? p.createdBy : by,
         tgMessages: [],
       },
     });
@@ -722,30 +778,42 @@ export class ContentService {
     if (!s["autopilot.enabled"]) return 0;
     const slots = planSlots(s, this.now());
     if (!slots.length) return 0;
+    const keys = slots.map((x) => x.key);
     const taken = new Set(
-      (await this.d.prisma.contentPost.findMany({ where: { slotKey: { in: slots.map((x) => x.key) } }, select: { slotKey: true } })).map((r) => r.slotKey),
+      (await this.d.prisma.contentPost.findMany({ where: { slotKey: { in: [...keys, ...keys.map(threadsSlotKey)] } }, select: { slotKey: true } })).map((r) => r.slotKey),
     );
+    const auto = s["autopilot.mode"] === "auto";
     let created = 0;
+    /** Нова публікація автопілота: чернетка — на ✅ у Telegram; «повністю сам», а перевірка знайшла проблеми — повідомлення. */
+    const queued = async (made: ContentPost): Promise<void> => {
+      let post = made;
+      if (post.status === "DRAFT") post = await this.askApproval(post);
+      if (auto && post.status === "DRAFT") {
+        await this.alert(`✋ Автопілот не поставив ${KIND_UK[post.kind]} #${post.id} у чергу сам — перевірка якості знайшла проблеми:\n${esc(post.error?.replace(QUALITY_MARK, "") ?? "")}\n\nВін чекає вашого ✅ (CRM → Маркетинг → Автопілот).`);
+      }
+      created++;
+    };
     for (const slot of slots) {
       if (taken.has(slot.key) || created >= MAX_NEW_PER_TICK) continue;
+      // Threads цього слоту вже є окремим постом без фото — в основний пост його не додаємо (не дублюємо).
+      const threadsDone = taken.has(threadsSlotKey(slot.key));
+      const base = { by: "autopilot", status: auto ? ("SCHEDULED" as const) : ("DRAFT" as const), scheduledAt: slot.at };
       try {
-        const auto = s["autopilot.mode"] === "auto";
-        let post = await this.create({
-          kind: slot.kind,
-          by: "autopilot",
-          status: auto ? "SCHEDULED" : "DRAFT",
-          scheduledAt: slot.at,
-          slotKey: slot.key,
-        });
-        if (post.status === "DRAFT") post = await this.askApproval(post);
-        if (auto && post.status === "DRAFT") {
-          await this.alert(`✋ Автопілот не поставив ${KIND_UK[post.kind]} #${post.id} у чергу сам — перевірка якості знайшла проблеми:\n${esc(post.error?.replace(QUALITY_MARK, "") ?? "")}\n\nВін чекає вашого ✅ (CRM → Маркетинг → Автопілот).`);
-        }
-        created++;
+        await queued(await this.create({ ...base, kind: slot.kind, slotKey: slot.key, ...(threadsDone ? { channels: [...s["autopilot.channels"]] } : {}) }));
       } catch (e) {
-        // P2002 — слот уже зайняв паралельний процес; інше — логуємо й пробуємо наступного разу.
-        if ((e as { code?: string }).code !== "P2002") log.warn({ slot: slot.key, err: String(e) }, "content.plan_failed");
-        if (e instanceof ContentError) break;
+        // P2002 — слот уже зайняв паралельний процес; немає живого фото — нагадування вже пішло (раз на добу);
+        // інше — логуємо й пробуємо наступного разу.
+        const noPhoto = e instanceof ContentError && e.message === NO_LIVE_PHOTO;
+        if ((e as { code?: string }).code !== "P2002" && !noPhoto) log.warn({ slot: slot.key, err: String(e) }, "content.plan_failed");
+        if (!(e instanceof ContentError)) continue;
+        if (!noPhoto) break;
+        // Немає живого фото для Instagram / Facebook: пост Threads (текст без картинки) не чекає — виходить сам.
+        if (slot.kind !== "POST" || !s["autopilot.threads"] || threadsDone) continue;
+        try {
+          await queued(await this.create({ ...base, kind: "POST", slotKey: threadsSlotKey(slot.key), channels: ["THREADS"] }));
+        } catch (e2) {
+          if ((e2 as { code?: string }).code !== "P2002") log.warn({ slot: threadsSlotKey(slot.key), err: String(e2) }, "content.plan_failed");
+        }
       }
     }
     if (created) log.info({ created }, "content.planned");
@@ -774,6 +842,28 @@ export class ContentService {
       await this.resolveApproval(p, "⌛ Не підтверджено вчасно — пропущено");
     }
     return stale.length;
+  }
+
+  /**
+   * 22.12.2026: пости автопілота з намальованою карткою товару (створені до правила «лише живі фото») вийти не
+   * можуть — publishOne їх блокує. Щоб вони не висіли на ✅ і в черзі, пропускаємо їх і прибираємо кнопки в
+   * Telegram. Нічого не видаляємо: пост лишається в історії як пропущений.
+   */
+  async dropDrawnCards(): Promise<number> {
+    if (!this.d.livePhotoOnly) return 0;
+    const rows = await this.d.prisma.contentPost.findMany({ where: { status: { in: ["DRAFT", "SCHEDULED", "FAILED"] }, slotKey: { not: null } } });
+    let n = 0;
+    for (const p of rows) {
+      if (!isGenerated(p.createdBy) || p.mediaId || !p.imageFile || !p.channels.some((c) => c !== "THREADS")) continue;
+      // Частково вже вийшов (один канал опубліковано до помилки) — лишаємо як є, власниця бачить це в CRM.
+      if (Object.keys((p.externalIds ?? {}) as Record<string, unknown>).length) continue;
+      const r = await this.d.prisma.contentPost.updateMany({ where: { id: p.id, status: p.status }, data: { status: "REJECTED", nextAttemptAt: null, error: DRAWN_CARD_DROPPED } });
+      if (!r.count) continue;
+      n++;
+      await this.resolveApproval(p, "🖼 Пропущено: автопілот публікує лише живі фото з медіатеки");
+    }
+    if (n) log.warn({ count: n }, "content.drawn_cards_dropped");
+    return n;
   }
 
   /**
@@ -860,6 +950,7 @@ export class ContentService {
       .catch((e) => log.warn({ err: String(e) }, "content.autopilot_sync_failed"));
     await this.recoverStuck().catch((e) => log.warn({ err: String(e) }, "content.recover_failed"));
     await this.expireDrafts().catch((e) => log.warn({ err: String(e) }, "content.expire_failed"));
+    await this.dropDrawnCards().catch((e) => log.warn({ err: String(e) }, "content.drop_cards_failed"));
     await this.plan().catch((e) => log.warn({ err: String(e) }, "content.plan_tick_failed"));
     await this.publishDue().catch((e) => log.warn({ err: String(e) }, "content.publish_tick_failed"));
   }
@@ -985,7 +1076,7 @@ export class ContentService {
     if (blocked) {
       // Текст на картинці в CRM не редагується — лише «Інший варіант» (нова картка з поточною ціною).
       const fix = blocked.includes("живого фото")
-        ? "Додайте фото в CRM → Медіатека (позначка «для автопілота», підпис моделі та кольору) — автопілот зробить новий пост сам."
+        ? `Додайте фото в CRM → Медіатека (позначка «для автопілота»; ${PHOTO_TAG_HINT}) — автопілот зробить новий пост сам.`
         : blocked.includes("Картинка:")
         ? "Натисніть «Інший варіант» у CRM → Маркетинг → Автопілот (нова картинка з поточною ціною) або пропустіть."
         : "Виправте текст у CRM → Маркетинг → Автопілот і натисніть «Опублікувати», або пропустіть.";

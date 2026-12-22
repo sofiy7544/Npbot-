@@ -6,6 +6,9 @@
  *      перед виходом малюємо знову з поточною ціною.
  *   C) товар без фото: ШІ не викликається, товар на добу випадає з автопілота, сповіщення — раз на добу.
  *   D) «Опублікувати» / ✅ після помилки: спершу шукаємо, чи пост уже вийшов, і не задвоюємо.
+ *   E) 20.12: автопілот — лише живі фото з медіатеки.
+ *   F) 22.12: підпис фото однією фразою; фото не повторюємо, поки є інші; пости Threads без фото не чекають
+ *      на живі фото; старі намальовані картки автопілота прибираємо з черги.
  * Run: npx tsx src/application/use-cases/marketing/content-autopilot.test.ts
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,6 +20,7 @@ import { autopilotHold, ContentService, dueFilter, republishFields } from "./Con
 import { MediaStore } from "../../../infrastructure/media/ContentRenderer.js";
 import { contentProblems, currentDiscount, mentionedDiscounts, saleProblem } from "../../../domain/content-quality.js";
 import { SETTINGS_DEFAULTS, type Settings } from "../admin/SettingsService.js";
+import { nextPhoto, normTags, photoMatchesProduct } from "../media/MediaLibrary.js";
 
 let passed = 0;
 let failed = 0;
@@ -374,6 +378,116 @@ async function main() {
       const mgr = await svc.create({ kind: "STORY", sku: "NO-LIVE", by: "manager:test", channels: ["INSTAGRAM"] }).catch((e) => String(e));
       check("менеджер у CRM генерує пост сам (бачить і підтверджує) — як раніше", typeof mgr === "object" && (mgr as Row).createdBy === "manager:test", mgr);
       check("ручний пост менеджера з власним текстом — як раніше (картка дозволена)", typeof manual === "object" && (manual as Row).productSku === "NO-LIVE", manual);
+      const again = await svc.regenerate((mgr as Row).id, "crm:owner");
+      check("«Інший варіант» для поста менеджера — лишається постом менеджера (правило живих фото його не блокує)", again.createdBy === "manager:test", again.createdBy);
+    }
+
+    // ── F (22.12.2026): підпис фото фразою, фото не повторюємо, Threads без фото, старі картки ──
+    {
+      const q40cream = { sku: "q40-cream", model: "Quencher H2.0 FlowState", volume: "40oz", color: "Cream", name: "Stanley Quencher H2.0 FlowState 40oz" };
+      check("підпис однією фразою «quencher 40oz cream» — підходить", photoMatchesProduct(normTags("quencher 40oz cream"), q40cream));
+      check("… українською «quencher 40oz кремовий» — підходить", photoMatchesProduct(normTags("quencher 40oz кремовий"), q40cream));
+      check("… через кому — як і раніше", photoMatchesProduct(normTags("quencher, 40oz, cream"), q40cream));
+      check("… артикул — як і раніше", photoMatchesProduct(normTags("q40-cream"), q40cream) && !photoMatchesProduct(normTags("q40-rose, рожевий"), q40cream));
+      check("фраза з іншим об'ємом — не підходить", !photoMatchesProduct(normTags("quencher 30oz cream"), q40cream));
+      check("фраза з іншим кольором — не підходить", !photoMatchesProduct(normTags("quencher 40oz black"), q40cream));
+      check("фраза без кольору — не підходить", !photoMatchesProduct(normTags("quencher 40oz"), q40cream));
+      check("архівні теги «archive, 202512» — не підходять", !photoMatchesProduct(normTags("archive, 202512"), q40cream));
+
+      const day = 86_400_000;
+      const rows = [
+        { id: 1n, usedCount: 1, lastUsedAt: new Date(now.getTime() - day) },
+        { id: 2n, usedCount: 3, lastUsedAt: new Date(now.getTime() - 20 * day) },
+        { id: 3n, usedCount: 0, lastUsedAt: null },
+      ];
+      check("фото: спершу те, що ще не виходило", nextPhoto(rows)?.id === 3n);
+      check("… далі те, що виходило найдавніше (а не вчорашнє)", nextPhoto(rows.slice(0, 2))?.id === 2n);
+      check("… немає підходящих — null", nextPhoto([]) === null);
+    }
+    {
+      const alerts: string[] = [];
+      const calls = { llm: 0, threads: 0 };
+      const posts: Row[] = [];
+      const db = fakeDb([product({ sku: "LIVE-A", imageUrl: "ok.jpg" }), product({ sku: "LIVE-B", imageUrl: "ok.jpg", color: "Rose" })], posts);
+      const livePhoto = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c99" } }).jpeg().toBuffer();
+      /** Артикул → коли востаннє виходило його чергове фото (null — ще ні). Порожньо — живих фото немає. */
+      const photos = new Map<string, Date | null>();
+      const asked: Row[] = [];
+      const resolved: string[] = [];
+      const svc = new ContentService({
+        prisma: db as never,
+        // 1 сторіс на день о 15:00 і пост щодня о 15:25 (Київ); зараз 14:00 → у 48 год: 2 сторіс і 2 пости.
+        settings: settingsOf({ "autopilot.enabled": true, "autopilot.threads": true, "autopilot.storiesPerDay": 1, "autopilot.postsPerWeek": 7 }) as never,
+        generator: {
+          generate: async () => (calls.llm++, { text: { headline: "Тримає холод", subline: "", caption: "Stanley Quencher — 1199 ₴. Пишіть в Direct" }, by: "ai" as const }),
+          threadsCaption: async (v: { format?: string }) => (calls.threads++, { text: `Скільки води ви реально випиваєте за день? Варіант ${calls.threads}`, by: "ai" as const, format: v.format ?? "tip" }),
+        } as never,
+        publisher: { isMock: true } as never,
+        media,
+        loadPhoto: async () => Buffer.from([1, 2, 3]),
+        publicUrl: () => "https://hub.example.com",
+        notifier: { requestApproval: async (p, image) => (asked.push({ id: p.id, image }), [{ chatId: 1, messageId: Number(p.id) }]), resolve: async (_p, _refs, note) => void resolved.push(note) },
+        alert: async (h) => void alerts.push(h),
+        livePhotoOnly: true,
+        library: {
+          pickForAutopilot: async (p) => (p && photos.has(p.sku ?? "") ? { id: 7n, data: livePhoto } : null),
+          bytes: async () => null,
+          markUsed: async () => undefined,
+          photoFreshness: async (ps) => new Map(ps.filter((p) => photos.has(p.sku)).map((p) => [p.sku, photos.get(p.sku) ?? null])),
+        },
+        now: () => now,
+      });
+
+      // Живих фото немає: Instagram / Facebook мовчать, а пости Threads виходять — лише текст, без картинки.
+      const first = await svc.plan();
+      check("немає живих фото → створено лише 2 пости Threads (сторіс і пости Instagram — ні)", first === 2 && posts.length === 2, [first, posts.map((p) => p.slotKey)]);
+      check(
+        "… вони лише для Threads, без картинки, на окремому слоті «#threads»",
+        posts.every((p) => p.channels.join() === "THREADS" && p.imageFile === null && p.mediaId === null && p.kind === "POST" && String(p.slotKey).endsWith("#threads")),
+        posts.map((p) => [p.channels, p.imageFile, p.slotKey]),
+      );
+      check("… текст для Instagram ШІ не писав (не витрачаємо запити)", calls.llm === 0 && calls.threads === 2, calls);
+      check("… картка на ✅ у Telegram — без фото", asked.length === 2 && asked.every((a) => a.image === null), asked);
+      check("… підказка про фото: артикул або модель, об'єм і колір через кому", alerts.length === 1 && /q40-cream/.test(alerts[0]!) && /quencher, 40oz, cream/.test(alerts[0]!), alerts);
+      check("… перевірка якості: без «Картинка: …» (картки немає)", posts.every((p) => p.error === null), posts.map((p) => p.error));
+      const second = await svc.plan();
+      check("наступний прохід — нічого нового, без дублів і без нових нагадувань", second === 0 && posts.length === 2 && alerts.length === 1, [second, posts.length, alerts.length]);
+
+      // «Інший варіант» для такого поста — знову лише текст.
+      const re = await svc.regenerate(posts[0]!.id, "crm:owner");
+      check("«Інший варіант» для поста Threads без фото — новий текст, картинки немає", re.imageFile === null && re.mediaId === null && re.channels.join() === "THREADS" && /Варіант 3/.test(re.caption), [re.imageFile, re.caption]);
+
+      // Фото підписали: Instagram / Facebook виходять на ті самі слоти, Threads удруге не дублюється.
+      photos.set("LIVE-A", new Date(now.getTime() - 86_400_000));
+      photos.set("LIVE-B", null);
+      const third = await svc.plan();
+      const main = posts.slice(2);
+      check("фото з'явилось → на ті самі слоти створено сторіс і пост з живим фото", third === 3 && main.every((p) => p.mediaId === 7n && !String(p.slotKey).includes("#")), main.map((p) => [p.kind, p.slotKey, p.mediaId]));
+      check("… у пості вже немає Threads (він вийшов окремо)", main.filter((p) => p.kind === "POST").every((p) => p.channels.join() === "INSTAGRAM,FACEBOOK"), main.map((p) => p.channels));
+      check("… беремо товар, чиє фото ще не виходило (а не вчорашнє)", main.every((p) => p.productSku === "LIVE-B"), main.map((p) => p.productSku));
+      for (let i = 0; i < 8; i++) {
+        const p = await svc.pickProduct({ livePhoto: true });
+        if (p.sku !== "LIVE-B") check("pickProduct: фото товару виходило вчора → товар останній у черзі", false, p.sku);
+      }
+      photos.set("LIVE-B", now);
+      photos.set("LIVE-A", new Date(now.getTime() - 9 * 86_400_000));
+      check("… а коли фото «відпочило» понад тиждень — товар знову в черзі", (await svc.pickProduct({ livePhoto: true })).sku === "LIVE-A");
+
+      // Старі намальовані картки автопілота прибираємо з черги й з ✅.
+      const old: Row[] = [
+        post({ id: 201n, status: "DRAFT", createdBy: "ai", imageFile: "c-story-ffffffffffff.jpg", slotKey: "STORY:2026-12-19T15:00x", tgMessages: [{ chatId: 1, messageId: 201 }] as never }),
+        post({ id: 202n, status: "FAILED", createdBy: "ai", channels: ["INSTAGRAM", "FACEBOOK", "THREADS"], kind: "POST", imageFile: "c-post-ffffffffffff.jpg", slotKey: "POST:2026-12-18T15:25" }),
+        post({ id: 203n, status: "DRAFT", createdBy: "ai", imageFile: "c-story-gggggggggggg.jpg", mediaId: 7n, slotKey: "STORY:2026-12-18T15:00" }),
+        post({ id: 204n, status: "DRAFT", createdBy: "manager:test", imageFile: "c-story-hhhhhhhhhhhh.jpg", slotKey: null }),
+      ];
+      posts.push(...old);
+      resolved.length = 0;
+      const dropped = await svc.dropDrawnCards();
+      check("намальовані картки автопілота (чернетка й помилка) → пропущено", dropped === 2 && old[0]!.status === "REJECTED" && old[1]!.status === "REJECTED" && /живі фото/.test(old[0]!.error), old.map((p) => p.status));
+      check("… кнопки ✅ у Telegram прибрано", resolved.length === 1 && /живі фото/.test(resolved[0]!), resolved);
+      check("… пост із живим фото і пост менеджера не чіпаємо", old[2]!.status === "DRAFT" && old[3]!.status === "DRAFT");
+      check("… пости Threads без фото не чіпаємо", posts.slice(0, 2).every((p) => p.status === "DRAFT"));
+      check("… вдруге — нічого", (await svc.dropDrawnCards()) === 0);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -85,6 +85,8 @@ assert(!photoMatchesProduct(["quencher", "40oz"], q40cream), "кольорови
 assert(!photoMatchesProduct(["protour", "cream"], q40cream), "інша модель — не підходить");
 assert(!photoMatchesProduct(["stanley", "cream"], q40cream), "лише «stanley» — не підходить");
 assert(!photoMatchesProduct([], q40cream), "фото без тегів — не підходить");
+assert(photoMatchesProduct(["quencher 40oz cream"], q40cream), "підпис однією фразою без ком — підходить");
+assert(!photoMatchesProduct(["quencher 30oz cream"], q40cream), "фраза з іншим об'ємом — не підходить");
 
 console.log("\n— Підтвердження в Telegram показує текст Threads");
 const draft = {

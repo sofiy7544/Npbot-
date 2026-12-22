@@ -238,26 +238,36 @@ export class MediaLibrary {
   }
 
   /**
-   * Фото для автопілота: лише те, що точно про цей товар (див. photoMatchesProduct) — серед них рідше
-   * використане. Немає такого — null: малюємо картку з фото товару з сайту. Випадкове фото іншого товару
+   * Фото для автопілота: лише те, що точно про цей товар (див. photoMatchesProduct) — серед них те, що ще
+   * не виходило або виходило найдавніше (nextPhoto). Немає такого — null. Випадкове фото іншого товару
    * під текстом про цей не беремо ніколи.
    */
   async pickForAutopilot(p: { sku?: string | null; model?: string | null; volume?: string | null; color?: string | null; name?: string | null } | null, random = Math.random): Promise<{ id: bigint; data: Buffer } | null> {
     if (!p) return null;
-    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { id: true, tags: true, usedCount: true }, take: 1000 });
-    const fit = rows.filter((r) => photoMatchesProduct(r.tags, p));
-    if (!fit.length) return null;
-    const scored = fit.map((r) => ({ r, s: -Math.min(r.usedCount, 9) + random() }));
-    scored.sort((a, b) => b.s - a.s);
-    const best = scored[0]!.r;
+    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { id: true, tags: true, usedCount: true, lastUsedAt: true }, take: 1000 });
+    const best = nextPhoto(rows.filter((r) => photoMatchesProduct(r.tags, p)), random);
+    if (!best) return null;
     const data = await this.bytes(best.id);
     return data ? { id: best.id, data } : null;
   }
 
   /** Артикули товарів, для яких є хоч одне фото «для автопілота», що точно про цей товар. */
   async skusWithPhoto(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Set<string>> {
-    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { tags: true }, take: 1000 });
-    return new Set(products.filter((p) => rows.some((r) => photoMatchesProduct(r.tags, p))).map((p) => p.sku));
+    return new Set((await this.photoFreshness(products)).keys());
+  }
+
+  /**
+   * Для кожного товару, що має фото «для автопілота»: коли востаннє брали те фото, яке автопілот візьме
+   * наступним (null — ще жодного разу). ContentService за цим обходить товари, чиє фото щойно виходило.
+   */
+  async photoFreshness(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Map<string, Date | null>> {
+    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { id: true, tags: true, usedCount: true, lastUsedAt: true }, take: 1000 });
+    const out = new Map<string, Date | null>();
+    for (const p of products) {
+      const next = nextPhoto(rows.filter((r) => photoMatchesProduct(r.tags, p)), () => 0);
+      if (next) out.set(p.sku, next.lastUsedAt);
+    }
+    return out;
   }
 
   async markUsed(id: bigint): Promise<void> {
@@ -290,6 +300,22 @@ export function productTags(p: { sku?: string | null; model?: string | null; vol
 /** Слова назви, які є в усіх товарів — за ними товар не впізнати. */
 const GENERIC = new Set(["stanley", "стенлі", "original", "оригінал", "оригінальний", "термокухоль", "термос", "кухоль", "tumbler", "cup", "with", "handle"]);
 const VOLUME = /^\d+(?:[.,]\d+)?\s*(?:oz|мл|ml|л|l)$/i;
+/** Об'єм усередині фрази: «quencher 40oz cream», «протур 0.9 л». Артикул «q40-cream» — не об'єм. */
+const VOLUME_IN_PHRASE = /(?<![\p{L}\p{N}.,-])\d+(?:[.,]\d+)?\s*(?:oz|мл|ml|л|l)(?![\p{L}\p{N}-])/giu;
+
+type PhotoRow = { id: bigint; usedCount: number; lastUsedAt: Date | null };
+
+/**
+ * Яке з підходящих фото брати наступним: спершу те, що ще не виходило, далі — те, що виходило найдавніше
+ * (щоб одне фото не повторювалось, поки є інші). За рівних умов — рідше використане, потім випадково.
+ */
+export function nextPhoto<T extends PhotoRow>(fit: readonly T[], random: () => number = Math.random): T | null {
+  if (!fit.length) return null;
+  const at = (r: PhotoRow) => r.lastUsedAt?.getTime() ?? 0;
+  const keyed = fit.map((r) => ({ r, tie: random() }));
+  keyed.sort((a, b) => at(a.r) - at(b.r) || a.r.usedCount - b.r.usedCount || a.tie - b.tie);
+  return keyed[0]!.r;
+}
 
 /**
  * Фото точно про цей товар? Так, якщо в тегах є артикул; інакше — збігається модель (слово з назви
@@ -297,8 +323,10 @@ const VOLUME = /^\d+(?:[.,]\d+)?\s*(?:oz|мл|ml|л|l)$/i;
  * кольору для кольорового товару — не підходить.
  */
 export function photoMatchesProduct(tags: readonly string[], p: { sku?: string | null; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }): boolean {
-  const t = tags.map((x) => x.trim().toLowerCase()).filter(Boolean);
-  if (!t.length) return false;
+  const whole = tags.map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!whole.length) return false;
+  // 22.12.2026: підпис однією фразою без ком («quencher 40oz cream») — це один тег; розбираємо його й на слова.
+  const t = [...new Set([...whole, ...whole.flatMap((x) => x.split(/\s+/))])];
   if (p.sku && t.includes(p.sku.trim().toLowerCase())) return true;
   const hit = (w: string) => t.some((x) => x === w || (w.length >= 4 && x.startsWith(w)));
   const words = `${p.model || p.name || ""}`
@@ -307,7 +335,10 @@ export function photoMatchesProduct(tags: readonly string[], p: { sku?: string |
     .filter((w) => w.length >= 4 && !GENERIC.has(w));
   if (!words.length || !words.some(hit)) return false;
   const vol = (p.volume ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  const photoVols = t.map((x) => x.replace(/\s+/g, "")).filter((x) => VOLUME.test(x));
+  const photoVols = [
+    ...whole.map((x) => x.replace(/\s+/g, "")).filter((x) => VOLUME.test(x)),
+    ...whole.flatMap((x) => [...x.matchAll(VOLUME_IN_PHRASE)].map((m) => m[0].replace(/\s+/g, ""))),
+  ];
   if (vol && photoVols.length && !photoVols.includes(vol)) return false;
   const color = (p.color ?? "").trim().toLowerCase();
   if (color) {
