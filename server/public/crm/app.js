@@ -985,6 +985,9 @@
     if (ship && ship.status === "CREATED" && !closed) actions.push('<button class="btn btn--sm btn--danger" data-act="ttn-delete">🗑 Видалити ТТН</button>');
     var spw = closed || ship ? null : sitePayWait(o);
     if (o.status === "CONFIRMED" && !ship && !needAddress && !spw) actions.push('<button class="btn btn--sm" data-act="shipped">Позначити відправленим</button>');
+    // 24.12.2026 (SB-1028): відправлене без живої ТТН (ТТН видалили або відправляли не через CRM) Нова Пошта сама не закриє —
+    // менеджер закриває вручну. З живою ТТН статус «Отримане» приходить від НП, кнопки немає.
+    if (o.status === "SHIPPED" && !ship) actions.push('<button class="btn btn--sm" data-act="delivered">Позначити отриманим</button>');
     var cp = codPay(o);
     if (cp.isCod && !o.isPaid) {
       if ((o.prepaidAmount || 0) < cp.needPre) actions.push('<button class="btn btn--sm" data-act="prepay-ok">💰 Передоплату отримано</button>');
@@ -1139,6 +1142,10 @@
     if (act === "close") return closeDrawer();
     if (act === "confirm") return patch({ status: "CONFIRMED" }, "Підтверджено");
     if (act === "shipped") return patch({ status: "SHIPPED" }, "Позначено відправленим");
+    if (act === "delivered") {
+      if (!window.confirm("Клієнт уже отримав замовлення " + o.number + "?\nЗамовлення закриється, а клієнт у Telegram отримає повідомлення «отримано» від бота.")) return;
+      return patch({ status: "DELIVERED" }, "Позначено отриманим");
+    }
     if (act === "cancel") { askCancel(o).then(function (reason) { if (reason) patch({ status: "CANCELLED", cancelReason: reason }, "Скасовано"); }); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");

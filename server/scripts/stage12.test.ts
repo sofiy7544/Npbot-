@@ -314,6 +314,20 @@ async function main() {
   calls.length = 0;
   await mockTtn.onStatus(o1!.id, "SHIPPED");
   assert(calls.length === 1 && !/2045/.test(String(calls[0]!.payload.text)), "Нова Пошта в тестовому режимі — номер ТТН клієнту не надсилаємо", calls[0]?.payload.text);
+  // 24.12.2026 (SB-1028): «🗑 Видалити ТТН» ставить лише status = CANCELLED (deletedAt = null). Статус «Відправлено»
+  // вручну після цього — клієнт НЕ отримує номер видаленої ТТН.
+  await prisma.shipment.updateMany({ where: { orderId: o1!.id, ttn: "20450000067890" }, data: { status: "CANCELLED" } });
+  await prisma.orderEvent.deleteMany({ where: { orderId: o1!.id, type: { startsWith: "customer_dm:shipped" } } });
+  calls.length = 0;
+  const afterDelete = await updates.onStatus(o1!.id, "SHIPPED");
+  assert(afterDelete === "sent" && calls.length === 1 && !/2045/.test(String(calls[0]!.payload.text)), "ТТН видалено (CANCELLED) → «відправлено» без номера видаленої ТТН", calls[0]?.payload.text);
+  assert((await prisma.orderEvent.count({ where: { orderId: o1!.id, type: "customer_dm:shipped" } })) === 1 && (await prisma.orderEvent.count({ where: { orderId: o1!.id, type: { startsWith: "customer_dm:shipped:" } } })) === 0, "подія «відправлено» без номера видаленої ТТН");
+  const listed = (await c.orderService.list({ q: o1!.number })).items.find((x) => x.id === o1!.id);
+  assert(!!listed && listed.shipments.length === 0, "список CRM / CSV: видалена ТТН не показується як ТТН замовлення", listed?.shipments);
+  const full = await c.orderService.get(o1!.id);
+  assert(!!full && full.shipments.some((x) => x.status === "CANCELLED"), "картка замовлення: видалена ТТН лишається в історії");
+  const refreshed = await c.syncOrderStatuses.refreshOrder(o1!.id, "test");
+  assert(refreshed.status === null && refreshed.changed === false, "«Оновити статус»: видалену ТТН не перевіряємо в НП і не вважаємо посилкою", refreshed);
   await prisma.conversation.update({ where: { id: o2!.conversationId! }, data: { optOut: true } });
   assert((await updates.onStatus(o2!.id, "CONFIRMED")) === "skipped", "клієнт написав «стоп» — не пишемо");
   const site = await prisma.order.create({ data: { number: "S12-SITE", source: "SITE", firstName: "А", lastName: "Б", phone: PH(9), cityName: "Київ", subtotal: 1, total: 1 } });

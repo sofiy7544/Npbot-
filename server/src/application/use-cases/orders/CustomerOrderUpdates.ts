@@ -36,7 +36,9 @@ export class CustomerOrderUpdates {
         include: {
           conversation: true,
           customer: { select: { tgUserId: true, optOut: true } },
-          shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { ttn: true } },
+          // 24.12.2026 (SB-1028): видалення ТТН ставить лише status = CANCELLED (deletedAt лишається null) —
+          // без цієї умови клієнт отримував номер уже видаленої ТТН, коли статус «Відправлено» ставили вручну.
+          shipments: { where: { deletedAt: null, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 1, select: { ttn: true } },
         },
       });
       if (!order) return "skipped";

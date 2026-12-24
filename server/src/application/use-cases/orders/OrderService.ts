@@ -363,7 +363,8 @@ export class OrderService {
         take: pageSize,
         include: {
           items: true,
-          shipments: { where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
+          // Список і CSV показують чинну ТТН; видалені (CANCELLED) видно в картці замовлення (get).
+          shipments: { where: { deletedAt: null, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 1 },
           assignee: { select: { id: true, name: true } },
         },
       }),

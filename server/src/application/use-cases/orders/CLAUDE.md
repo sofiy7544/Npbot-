@@ -57,3 +57,13 @@ who pays delivery separately. Parser: city = whole word only; a region name neve
 digits and «передоплата N». Tests: `src/domain/text-order-cod.test.ts`, `src/infrastructure/parser/parser.test.ts` (both in
 `test:parser`), `scripts/text-ttn-cod.test.ts` (in `test:stage13`; fresh draft + fake NP — `smoke:e2e` only replays an old
 shipment because its message id is fixed). Phones: operator codes 075 / 077 added (`Phone.ts`, site `docs/app.js`).
+
+**24.12.2026 (prod check, SB-1028):** «🗑 Видалити ТТН» only sets `Shipment.status = CANCELLED` (`deletedAt` stays null), so a
+"live TTN" filter is always `{ deletedAt: null, status: { not: "CANCELLED" } }`. Fixed three places that used `deletedAt: null`
+alone: the customer «відправлено» DM (`CustomerOrderUpdates` — it sent the number of a deleted TTN when SHIPPED was set by hand),
+the CRM order list / CSV (`OrderService.list`), and «Оновити статус» (`SyncOrderStatusesUseCase.refreshOrder`). The order card
+(`OrderService.get`) still returns cancelled TTNs as history. Test: `npm run test:stage12`.
+
+**24.12.2026 (owner):** CRM order card shows «Позначити отриманим» (`data-act="delivered"`, with a confirm) only for SHIPPED
+orders without a live TTN — NP sync can never close those. It is a plain `PATCH { status: "DELIVERED" }`, so the customer gets
+the bot's «отримано» DM. With a live TTN the button is hidden: DELIVERED comes from Nova Poshta.

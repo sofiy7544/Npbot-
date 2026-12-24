@@ -64,12 +64,14 @@ export class SyncOrderStatusesUseCase {
 
   /** Оновити посилки одного замовлення (кнопка в CRM). */
   async refreshOrder(orderId: bigint, actor: string): Promise<{ changed: boolean; status: string | null }> {
-    const shipments = await this.prisma.shipment.findMany({ where: { orderId, deletedAt: null }, orderBy: { createdAt: "desc" } });
+    // Видалені ТТН (CANCELLED) не перевіряємо в НП і не вважаємо посилкою замовлення.
+    const live = { orderId, deletedAt: null, status: { not: "CANCELLED" as const } };
+    const shipments = await this.prisma.shipment.findMany({ where: live, orderBy: { createdAt: "desc" } });
     let changed = false;
     for (const s of shipments) {
       if ((await this.syncShipment(s, actor)) === "changed") changed = true;
     }
-    const latest = await this.prisma.shipment.findFirst({ where: { orderId, deletedAt: null }, orderBy: { createdAt: "desc" } });
+    const latest = await this.prisma.shipment.findFirst({ where: live, orderBy: { createdAt: "desc" } });
     return { changed, status: latest?.status ?? null };
   }
 
