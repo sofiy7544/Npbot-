@@ -2,7 +2,7 @@
  * Автопілот → Telegram: картинка сторіс/поста з підписом і кнопками
  * ✅ Опублікувати · 🔄 Інший варіант · ❌ Пропустити (обробка — presentation/bot/handlers.ts).
  */
-import { type Api, InlineKeyboard, InputFile } from "grammy";
+import { type Api, GrammyError, InlineKeyboard, InputFile } from "grammy";
 import type { ContentPost } from "@prisma/client";
 import type { ApprovalRef, ContentApprovalNotifier } from "../../application/use-cases/marketing/ContentService.js";
 import { fmtWhen } from "../../application/use-cases/marketing/ContentService.js";
@@ -70,6 +70,23 @@ export class TelegramContentNotifier implements ContentApprovalNotifier {
       }
     }
     return refs;
+  }
+
+  async remove(refs: ApprovalRef[]): Promise<ApprovalRef[]> {
+    const api = this.api();
+    if (!api) return refs;
+    const failed: ApprovalRef[] = [];
+    for (const r of refs) {
+      try {
+        await api.deleteMessage(r.chatId, r.messageId);
+      } catch (e) {
+        // 400/403 — вже видалено, застаре або бота прибрали з чату: повтор не допоможе. Інше — збій, спробуємо ще.
+        const final = e instanceof GrammyError && (e.error_code === 400 || e.error_code === 403);
+        if (!final) failed.push(r);
+        log.warn({ chatId: r.chatId, final, err: String(e) }, "tg.content_delete_failed");
+      }
+    }
+    return failed;
   }
 
   async resolve(post: ContentPost, refs: ApprovalRef[], note: string): Promise<void> {

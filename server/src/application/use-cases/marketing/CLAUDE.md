@@ -42,3 +42,7 @@ authorship (before, «Інший варіант» turned a manager post into an 
 a flagged text is regenerated (`AUTO_TEXT_TRIES` = 3), then stays a DRAFT in CRM only. An autopilot photo is not repeated within
 `PHOTO_REST_DAYS` = 14 (hard rule, replaces the 7-day «last in the queue»); no fresh photo → slot skipped + «Закінчились фото…» to
 admins once a day (`remindLivePhotos`). Failed-publish DMs stay.
+
+**26.12.2026 (owner: «видаляй після закінчення дня все»):** every ✅-request message is remembered in Setting `content.tg_cleanup`
+and deleted from Telegram on the first tick after its Kyiv day ends (`cleanupApprovals`), answered or not. Posts stay in CRM; other bot
+messages are never touched. Telegram lets a bot delete only messages younger than 48 h.

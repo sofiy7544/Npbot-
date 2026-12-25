@@ -54,7 +54,15 @@ export interface ContentApprovalNotifier {
   requestApproval(post: ContentPost, imagePath: string | null): Promise<ApprovalRef[]>;
   /** Прибрати кнопки й дописати результат («✅ Підтвердила Олена»). */
   resolve(post: ContentPost, refs: ApprovalRef[], note: string): Promise<void>;
+  /** Видалити повідомлення з чату. Повертає ті, що не вдалося через збій зв'язку (спробуємо ще раз). */
+  remove(refs: ApprovalRef[]): Promise<ApprovalRef[]>;
 }
+
+/** Повідомлення «на ✅», яке приберемо з Telegram, коли скінчиться день (Київ), коли його надіслали. */
+type SentApproval = ApprovalRef & { at: number };
+const TG_CLEANUP_KEY = "content.tg_cleanup";
+/** Старші за 48 год Telegram видаляти боту не дає — далі не пробуємо. */
+const TG_DELETE_MS = 48 * 3_600_000;
 
 export type Slot = { kind: ContentKind; at: Date; key: string };
 
@@ -768,11 +776,49 @@ export class ContentService {
     try {
       const refs = await this.d.notifier.requestApproval(post, post.imageFile ? this.d.media.path(post.imageFile) : null);
       if (!refs.length) return post;
+      const at = this.now().getTime();
+      await this.updateCleanup((list) => [...list, ...refs.map((r) => ({ ...r, at }))]);
       return await this.d.prisma.contentPost.update({ where: { id: post.id }, data: { tgMessages: refs as unknown as Prisma.InputJsonValue } });
     } catch (e) {
       log.warn({ id: String(post.id), err: String(e) }, "content.approval_send_failed");
       return post;
     }
+  }
+
+  private cleanupQueue: Promise<unknown> = Promise.resolve();
+
+  /** Змінити збережений список повідомлень — по черзі, щоб одночасні зміни не загубили записів. */
+  private updateCleanup(change: (list: SentApproval[]) => SentApproval[]): Promise<void> {
+    const job = this.cleanupQueue.then(async () => {
+      const list = await this.sentApprovals();
+      const value = change(list) as unknown as Prisma.InputJsonValue;
+      await this.d.prisma.setting.upsert({ where: { key: TG_CLEANUP_KEY }, create: { key: TG_CLEANUP_KEY, value, updatedBy: "content" }, update: { value, updatedBy: "content" } });
+    });
+    this.cleanupQueue = job.catch((e) => log.warn({ err: String(e) }, "content.cleanup_save_failed"));
+    return this.cleanupQueue as Promise<void>;
+  }
+
+  private async sentApprovals(): Promise<SentApproval[]> {
+    const row = await this.d.prisma.setting.findUnique({ where: { key: TG_CLEANUP_KEY } });
+    return Array.isArray(row?.value) ? (row.value as unknown as SentApproval[]) : [];
+  }
+
+  /**
+   * 26.12.2026 (власниця): коли день скінчився, усі повідомлення про підтвердження публікацій зникають із Telegram —
+   * і з відповіддю, і без. Самі пости лишаються в CRM. Інших повідомлень бота не чіпаємо.
+   */
+  async cleanupApprovals(): Promise<number> {
+    if (!this.d.notifier) return 0;
+    const now = this.now();
+    const today = kyivDate(now);
+    const old = (await this.sentApprovals()).filter((r) => kyivDate(new Date(r.at)) !== today);
+    if (!old.length) return 0;
+    const failed = await this.d.notifier.remove(old.map(({ chatId, messageId }) => ({ chatId, messageId })));
+    const id = (r: ApprovalRef) => `${r.chatId}:${r.messageId}`;
+    const retry = new Set(failed.map(id));
+    const drop = new Set(old.filter((r) => !retry.has(id(r)) || now.getTime() - r.at > TG_DELETE_MS).map(id));
+    if (drop.size) await this.updateCleanup((list) => list.filter((r) => !drop.has(id(r))));
+    return old.length - failed.length;
   }
 
   private async resolveApproval(post: ContentPost, note: string): Promise<void> {
@@ -958,6 +1004,7 @@ export class ContentService {
       .catch((e) => log.warn({ err: String(e) }, "content.autopilot_sync_failed"));
     await this.recoverStuck().catch((e) => log.warn({ err: String(e) }, "content.recover_failed"));
     await this.expireDrafts().catch((e) => log.warn({ err: String(e) }, "content.expire_failed"));
+    await this.cleanupApprovals().catch((e) => log.warn({ err: String(e) }, "content.cleanup_failed"));
     await this.dropDrawnCards().catch((e) => log.warn({ err: String(e) }, "content.drop_cards_failed"));
     await this.plan().catch((e) => log.warn({ err: String(e) }, "content.plan_tick_failed"));
     await this.publishDue().catch((e) => log.warn({ err: String(e) }, "content.publish_tick_failed"));

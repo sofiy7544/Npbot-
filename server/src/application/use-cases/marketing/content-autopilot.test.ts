@@ -188,7 +188,7 @@ async function main() {
         media,
         loadPhoto: async () => null,
         publicUrl: () => "https://hub.example.com",
-        notifier: { requestApproval: async (p) => (asked.push(p.id), []), resolve: async () => undefined },
+        notifier: { requestApproval: async (p) => (asked.push(p.id), []), resolve: async () => undefined, remove: async () => [] },
         now: () => now,
       });
       await media.saveAs("c-story-aaaaaaaaaaaa.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
@@ -426,7 +426,7 @@ async function main() {
         media,
         loadPhoto: async () => Buffer.from([1, 2, 3]),
         publicUrl: () => "https://hub.example.com",
-        notifier: { requestApproval: async (p, image) => (asked.push({ id: p.id, image }), [{ chatId: 1, messageId: Number(p.id) }]), resolve: async (_p, _refs, note) => void resolved.push(note) },
+        notifier: { requestApproval: async (p, image) => (asked.push({ id: p.id, image }), [{ chatId: 1, messageId: Number(p.id) }]), resolve: async (_p, _refs, note) => void resolved.push(note), remove: async () => [] },
         alert: async (h) => void alerts.push(h),
         livePhotoOnly: true,
         library: {
@@ -489,6 +489,42 @@ async function main() {
       check("… пости Threads без фото не чіпаємо", posts.slice(0, 2).every((p) => p.status === "DRAFT"));
       check("… вдруге — нічого", (await svc.dropDrawnCards()) === 0);
     }
+    // 26.12.2026 (власниця): повідомлення «на ✅» зникають із Telegram, коли скінчився день.
+    {
+      let clock = new Date("2026-12-26T20:30:00Z"); // 22:30 Київ
+      const removed: number[] = [];
+      let offline = true;
+      let msg = 0;
+      const posts: Row[] = [post({ id: 301n, status: "SCHEDULED", slotKey: "STORY:x" }), post({ id: 302n, status: "SCHEDULED", slotKey: "STORY:y" })];
+      const svc = new ContentService({
+        prisma: fakeDb([product()], posts) as never,
+        settings: settingsOf({ "autopilot.enabled": true }) as never,
+        generator: {} as never,
+        publisher: { isMock: true } as never,
+        media,
+        publicUrl: () => "https://hub.example.com",
+        notifier: {
+          requestApproval: async () => [{ chatId: 1, messageId: ++msg }],
+          resolve: async () => undefined,
+          remove: async (refs) => (offline ? refs : (removed.push(...refs.map((x) => x.messageId)), [])),
+        },
+        loadPhoto: async () => Buffer.from([1, 2, 3]),
+        alert: async () => undefined,
+        now: () => clock,
+      });
+      await svc.autopilotChanged({ enabled: true, mode: "auto" }, { enabled: true, mode: "approve" }); // обидва — на ✅
+      check("надіслано два запити на ✅", msg === 2, msg);
+      await svc.reject(301n, "telegram:1");
+      offline = false;
+      check("того ж дня нічого не видаляємо", (await svc.cleanupApprovals()) === 0 && removed.length === 0, removed);
+      clock = new Date("2026-12-26T22:05:00Z"); // 00:05 Київ, наступний день
+      offline = true;
+      check("немає зв'язку → повідомлення лишаються в списку", (await svc.cleanupApprovals()) === 0);
+      offline = false;
+      check("день скінчився → видалено всі: і з відповіддю, і без", (await svc.cleanupApprovals()) === 2 && removed.join() === "1,2", removed);
+      check("… самі пости в CRM лишились", posts.length === 2 && posts[1]!.status === "DRAFT");
+      check("… вдруге — нічого", (await svc.cleanupApprovals()) === 0 && removed.length === 2);
+    }
     // 26.12.2026 (власниця): «повністю сам» — жодних ✅ у Telegram; пише лише, що закінчились фото.
     {
       const alerts: string[] = [];
@@ -507,7 +543,7 @@ async function main() {
         media,
         loadPhoto: async () => Buffer.from([1, 2, 3]),
         publicUrl: () => "https://hub.example.com",
-        notifier: { requestApproval: async (p) => (asked.push(p.id), []), resolve: async () => undefined },
+        notifier: { requestApproval: async (p) => (asked.push(p.id), []), resolve: async () => undefined, remove: async () => [] },
         alert: async (h) => void alerts.push(h),
         livePhotoOnly: true,
         library: {

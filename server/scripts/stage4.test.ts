@@ -263,6 +263,7 @@ async function main() {
   const sent: { post: ContentPost; path: string | null }[] = [];
   const resolved: { id: bigint; note: string }[] = [];
   const notifier: ContentApprovalNotifier = {
+    remove: async () => [],
     async requestApproval(p, path) {
       sent.push({ post: p, path });
       return [{ chatId: -1009990001, messageId: 100 + sent.length } satisfies ApprovalRef];
