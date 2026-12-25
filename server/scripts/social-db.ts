@@ -89,7 +89,7 @@ async function db() {
     check("менеджер: відповідь лише записана як «надіслано вручну», в канал нічого не пішло", man.ok && sent.length === 0 && (out?.meta as Record<string, unknown>)?.sentManually === true, out?.meta);
     const view = await conversations.get(conv.id) as unknown as { manual: boolean; windowOpen: boolean; live: boolean } | null;
     check("картка діалогу: manual, поле відповіді відкрите, live=false", !!view && view.manual && view.windowOpen && !view.live, view);
-    check("фото в ручний діалог не надсилається", (await conversations.sendImage(conv, "manager:test", "https://x.test/a.jpg")) === false && sent.length === 0);
+    check("фото в ручний діалог не надсилається", (await conversations.sendImage(conv, "manager:test", "https://x.test/a.jpg")) === null && sent.length === 0);
 
     // capabilities за доказами
     const caps1 = await social.capabilities();

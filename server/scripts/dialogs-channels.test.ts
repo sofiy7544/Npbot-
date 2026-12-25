@@ -143,6 +143,24 @@ async function main() {
     ok(r2.status === "ai" && agentCalls.length === 1, "ШІ відповідає в Telegram", r2.status);
     ok(sender.sent.some((s) => s.target.channel === "TELEGRAM" && s.target.externalThreadId === `${run}-tg`), "відповідь пішла в Telegram");
 
+    console.log("\n— Фото від менеджера в діалозі (Telegram)");
+    const imgUrl = "https://hub.example.com/media/lib/1.jpg?k=testsig";
+    const imgN = sender.images.length;
+    const sendImg = await conversations.managerImage(tg.id, imgUrl, "manager:owner", "Дивіться колір");
+    ok(sendImg.ok, "фото надіслано менеджером", sendImg.ok ? "" : sendImg.error);
+    ok(
+      sender.images.length === imgN + 1 &&
+        sender.images.some((i) => i.target.channel === "TELEGRAM" && i.target.externalThreadId === `${run}-tg` && i.url === imgUrl),
+      "фото пішло в Telegram з тим самим URL",
+      sender.images,
+    );
+    const savedImg = sendImg.ok ? await prisma.message.findUnique({ where: { id: sendImg.value.id } }) : null;
+    ok(
+      !!savedImg && savedImg.direction === "OUT" && !!(savedImg.meta as { image?: string } | null)?.image,
+      "фото збережено як вихідне повідомлення з meta.image",
+      savedImg?.meta,
+    );
+
     // Нагадування: окремий Telegram-діалог, ми писали останніми 25 год тому, 12:00 за Києвом.
     const now = new Date("2026-12-18T10:00:00Z");
     const fu = await prisma.conversation.create({

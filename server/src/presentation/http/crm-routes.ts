@@ -359,6 +359,33 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return { ok: true, messages: r.value };
     });
 
+    // Фото клієнту з CRM: завантаження картинки (base64) → сховище → надсилання в канал клієнта.
+    crm.post("/conversations/:id/image", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const id = idOf(req);
+      if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });
+      const media = deps.stage10?.media;
+      if (!media) return reply.code(503).send({ ok: false, error: "Сховище фото недоступне" });
+      const base = (cfg.PUBLIC_URL || "").replace(/\/$/, "");
+      if (!/^https:\/\//.test(base)) return reply.code(409).send({ ok: false, error: "Задайте PUBLIC_URL (https-адреса сервера) — месенджер забирає фото за посиланням" });
+      const body = z.object({ data: z.string().min(10), caption: z.string().trim().max(1000).optional() }).strict().safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ ok: false, error: "Надішліть фото" });
+      const raw = body.data.data.replace(/^data:[^;,]+;base64,/, "");
+      if (raw.length > 12_000_000) return reply.code(413).send({ ok: false, error: "Фото більше 8 МБ — зменшіть і спробуйте ще раз" });
+      let url: string;
+      try {
+        const up = await media.upload({ data: Buffer.from(raw, "base64"), by: actor(req) });
+        url = base + up.item.url;
+      } catch (e) {
+        return reply.code((e as { status?: number }).status ?? 400).send({ ok: false, error: (e as Error).message });
+      }
+      const r = await conversations.managerImage(id, url, `manager:${req.principal!.login}`, body.data.caption);
+      if (!r.ok) {
+        const code = r.error.code === "db.not_found" ? 404 : r.error.code === "channel.window_closed" || r.error.code === "channel.approval_required" || r.error.code === "channel.disabled" || r.error.code === "channel.send_failed" ? 409 : 502;
+        return reply.code(code).send({ ok: false, error: r.error.message });
+      }
+      return { ok: true, message: r.value };
+    });
+
     crm.patch("/conversations/:id", async (req, reply) => {
       const id = idOf(req);
       if (!id) return reply.code(404).send({ ok: false, error: "Діалог не знайдено" });

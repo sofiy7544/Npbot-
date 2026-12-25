@@ -355,17 +355,16 @@ export class ConversationService {
     if (c?.customerId) await this.prisma.customer.update({ where: { id: c.customerId }, data: { optOut } }).catch(() => {});
   }
 
-  /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». */
-  async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string, meta: Record<string, unknown> = {}): Promise<boolean> {
-    if (!this.sender.sendImage || conv.channel === "THREADS" || isManualThread(conv.externalThreadId)) return false;
-    if (isCommentThread(conv.externalThreadId) || outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return false;
+  /** Фото клієнту (якщо канал уміє). Зберігається як вихідне повідомлення «[фото] …». Повертає збережене повідомлення або null (не надіслано). */
+  async sendImage(conv: Conversation, author: string, imageUrl: string, caption?: string, meta: Record<string, unknown> = {}): Promise<Message | null> {
+    if (!this.sender.sendImage || conv.channel === "THREADS" || isManualThread(conv.externalThreadId)) return null;
+    if (isCommentThread(conv.externalThreadId) || outsideWindow(conv.channel, await this.lastIncomingAt(conv.id))) return null;
     const r = await this.sender.sendImage({ channel: conv.channel, externalThreadId: conv.externalThreadId }, imageUrl, caption);
     if (!r.ok) {
       log.warn({ conversationId: conv.id, err: r.error.message }, "conversation.image_failed");
-      return false;
+      return null;
     }
-    await this.recordOutgoing(conv.id, author, `[фото] ${imageUrl}${caption ? `\n${caption}` : ""}`, r.value.externalId, { ...meta, image: imageUrl, live: this.sender.isLive(conv.channel) });
-    return true;
+    return this.recordOutgoing(conv.id, author, `[фото] ${imageUrl}${caption ? `\n${caption}` : ""}`, r.value.externalId, { ...meta, image: imageUrl, live: this.sender.isLive(conv.channel) });
   }
 
   async linkCustomer(id: bigint, customerId: bigint): Promise<void> {
@@ -488,6 +487,20 @@ export class ConversationService {
     if (r.ok) await this.prisma.conversation.update({ where: { id }, data: { unreadCount: 0, status: "WAITING", aiEnabled: false } });
     if (r.ok) await this.resolveFlags(id, manager, { handoff: true });
     return r;
+  }
+
+  /**
+   * Фото клієнту з CRM: як managerReply, але картинка. Менеджер перехоплює розмову — ШІ тут вимикається.
+   * imageUrl — абсолютне https-посилання (месенджер забирає фото сам).
+   */
+  async managerImage(id: bigint, imageUrl: string, manager = "manager", caption?: string): Promise<Result<Message>> {
+    const conv = await this.getConversation(id);
+    if (!conv) return err(new AppError("db.not_found", "Діалог не знайдено"));
+    const msg = await this.sendImage(conv, manager, imageUrl, caption);
+    if (!msg) return err(new AppError("channel.send_failed", "Не вдалося надіслати фото в цей канал (можливо, канал не підтримує фото або минув час відповіді)"));
+    await this.prisma.conversation.update({ where: { id }, data: { unreadCount: 0, status: "WAITING", aiEnabled: false } });
+    await this.resolveFlags(id, manager, { handoff: true });
+    return ok(msg);
   }
 
   async list(opts: { status?: ConversationStatus; channel?: Channel; q?: string; page?: number; pageSize?: number }) {

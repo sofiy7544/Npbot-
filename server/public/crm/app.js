@@ -1598,9 +1598,14 @@
       var key = m.direction + "|" + (m.author || "");
       var cont = key === prevKey;
       prevKey = key;
+      var img = m.meta && m.meta.image;
+      var cap = img ? String(m.text || "").replace(/^\[фото\]\s*\S*\s*/, "").trim() : "";
+      var bodyHtml = img
+        ? '<a class="msg__imgwrap" href="' + esc(img) + '" target="_blank" rel="noopener"><img class="msg__img" src="' + esc(img) + '" alt="фото" loading="lazy"></a>' + (cap ? '<div class="msg__text">' + esc(cap) + "</div>" : "")
+        : '<div class="msg__text">' + esc(m.text) + "</div>";
       return '<div class="' + cls + (cont ? " msg--cont" : "") + '"><div class="msg__meta">' + author(m, c) + " · " + esc(dt(m.createdAt)) +
         (undelivered ? ' · <span title="Канал не налаштований — повідомлення збережене лише в CRM">не відправлено</span>' : "") +
-        '</div><div class="msg__text">' + esc(m.text) + "</div></div>";
+        '</div>' + bodyHtml + "</div>";
     }).join("");
   }
 
@@ -1657,6 +1662,9 @@
       warn +
       '<form class="dv__compose" id="dvCompose">' +
       '<textarea id="dvText" rows="1" maxlength="4000" aria-label="Відповідь клієнту" placeholder="' + (c.manual ? "Що Ви відповіли на платформі" : isComment ? "Відповідь під коментарем" : "Повідомлення") + '" title="Ctrl+Enter — надіслати"' + (c.windowOpen ? "" : " disabled") + "></textarea>" +
+      (c.windowOpen && !isThreads && !isComment && !c.manual
+        ? '<input type="file" id="dvPhoto" accept="image/*" hidden><button class="btn btn--ghost send" type="button" id="dvPhotoBtn" data-write aria-label="Додати фото" title="Надіслати фото з комп\'ютера">' + icon("media") + "</button>"
+        : "") +
       '<button class="btn btn--primary send" type="submit" aria-label="Надіслати" title="Надіслати"' + (c.windowOpen ? "" : " disabled") + ">" + icon("send") + "</button>" +
       "</form>" +
       (isComment ? '<label class="switch dv__private"><input type="checkbox" id="dvPrivate"> Відповісти в особисті (Direct / Messenger), а не під постом</label>' : "") +
@@ -1737,8 +1745,27 @@
       return openDialog(id).then(loadDialogs).then(function () { return true; });
     }).catch(function (ex) { toast(ex.message, true); return false; }).then(function (ok) { if (btn) btn.disabled = false; return ok; });
   }
+  // Фото клієнту: читаємо файл як data-URL і шлемо на сервер (той завантажує в сховище й надсилає в канал).
+  function sendPhoto(file) {
+    if (!dlg.current || !file) return;
+    if (file.size > 8 * 1024 * 1024) { toast("Фото більше 8 МБ — зменшіть і спробуйте ще раз", true); return; }
+    var id = dlg.current.id;
+    var btn = $("#dvPhotoBtn");
+    if (btn) btn.disabled = true;
+    var reader = new FileReader();
+    reader.onload = function () {
+      api("/conversations/" + id + "/image", { method: "POST", body: { data: String(reader.result) } })
+        .then(function () { return openDialog(id).then(loadDialogs); })
+        .then(function () { toast("Фото надіслано"); })
+        .catch(function (ex) { toast(ex.message, true); })
+        .then(function () { var b = $("#dvPhotoBtn"); if (b) b.disabled = false; });
+    };
+    reader.onerror = function () { toast("Не вдалося прочитати файл", true); if (btn) btn.disabled = false; };
+    reader.readAsDataURL(file);
+  }
 
   $("#dialogView").addEventListener("click", function (e) {
+    if (e.target.closest("#dvPhotoBtn")) { var fp = $("#dvPhoto"); if (fp) fp.click(); return; }
     var a = e.target.closest("[data-order]");
     if (a) { e.preventDefault(); openOrder(a.dataset.order); return; }
     var od = e.target.closest("[data-open-dialog]");
@@ -1780,6 +1807,12 @@
     }
   });
   $("#dialogView").addEventListener("change", function (e) {
+    if (e.target.id === "dvPhoto") {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) sendPhoto(f);
+      return;
+    }
     if (e.target.dataset.act !== "ai" || !dlg.current) return;
     var on = e.target.checked;
     patchDialog(dlg.current.id, { aiEnabled: on }, on ? "ШІ знову відповідає в цьому діалозі" : "ШІ вимкнено — відповідаєте Ви");
