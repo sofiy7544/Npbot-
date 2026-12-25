@@ -361,7 +361,7 @@ async function main() {
       let err = "";
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM", "FACEBOOK"] }).catch((e) => (err = String(e)));
       check("немає жодного живого фото → поста немає, ШІ не викликали", /живого фото/.test(err) && llmCalls === 0 && posts.length === 1, { err, llmCalls });
-      check("… адмінам одне нагадування про медіатеку", alerts.length === 1 && /Медіатека/.test(alerts[0]!), alerts);
+      check("… адмінам одне нагадування про медіатеку", alerts.length === 1 && /Медіа/.test(alerts[0]!), alerts);
       await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] }).catch(() => undefined);
       check("… повторно в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);
       // 20.12.2026: після перезапуску сервера (пам'ять порожня) — теж без нового нагадування в ту ж добу.
@@ -370,7 +370,7 @@ async function main() {
       check("… і після перезапуску в ту ж добу — без нового нагадування", alerts.length === 1, alerts.length);
       await svc.publishOne(30n);
       check("вже заплановану картку автопілота (без живого фото) не публікуємо", posts[0]!.status === "FAILED" && publishedCount === 0 && /живого фото/.test(posts[0]!.error), posts[0]!.error);
-      check("… порада — додати фото в медіатеку", /Медіатека/.test(alerts.at(-1) ?? ""), alerts.at(-1));
+      check("… порада — додати фото в медіатеку", /Медіа/.test(alerts.at(-1) ?? ""), alerts.at(-1));
       withPhoto.add("LIVE");
       const created = await svc.create({ kind: "STORY", by: "autopilot", channels: ["INSTAGRAM"] });
       check("є живе фото одного товару → автопілот бере саме його і фото з медіатеки", created.productSku === "LIVE" && created.mediaId === 7n, [created.productSku, created.mediaId]);
@@ -467,11 +467,11 @@ async function main() {
       check("… беремо товар, чиє фото ще не виходило (а не вчорашнє)", main.every((p) => p.productSku === "LIVE-B"), main.map((p) => p.productSku));
       for (let i = 0; i < 8; i++) {
         const p = await svc.pickProduct({ livePhoto: true });
-        if (p.sku !== "LIVE-B") check("pickProduct: фото товару виходило вчора → товар останній у черзі", false, p.sku);
+        if (p.sku !== "LIVE-B") check("pickProduct: фото товару виходило вчора → товар не беремо", false, p.sku);
       }
       photos.set("LIVE-B", now);
-      photos.set("LIVE-A", new Date(now.getTime() - 9 * 86_400_000));
-      check("… а коли фото «відпочило» понад тиждень — товар знову в черзі", (await svc.pickProduct({ livePhoto: true })).sku === "LIVE-A");
+      photos.set("LIVE-A", new Date(now.getTime() - 15 * 86_400_000));
+      check("… а коли фото «відпочило» понад 14 днів — товар знову в черзі", (await svc.pickProduct({ livePhoto: true })).sku === "LIVE-A");
 
       // Старі намальовані картки автопілота прибираємо з черги й з ✅.
       const old: Row[] = [
@@ -488,6 +488,47 @@ async function main() {
       check("… пост із живим фото і пост менеджера не чіпаємо", old[2]!.status === "DRAFT" && old[3]!.status === "DRAFT");
       check("… пости Threads без фото не чіпаємо", posts.slice(0, 2).every((p) => p.status === "DRAFT"));
       check("… вдруге — нічого", (await svc.dropDrawnCards()) === 0);
+    }
+    // 26.12.2026 (власниця): «повністю сам» — жодних ✅ у Telegram; пише лише, що закінчились фото.
+    {
+      const alerts: string[] = [];
+      const asked: bigint[] = [];
+      const posts: Row[] = [];
+      const db = fakeDb([product({ sku: "LIVE-A", imageUrl: "ok.jpg" })], posts);
+      const livePhoto = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c99" } }).jpeg().toBuffer();
+      let used: Date | null = null;
+      let llm = 0;
+      let bad = 0; // скільки перших текстів — з неправильною ціною
+      const svc = new ContentService({
+        prisma: db as never,
+        settings: settingsOf({ "autopilot.enabled": true, "autopilot.mode": "auto", "autopilot.threads": false, "autopilot.storiesPerDay": 1, "autopilot.postsPerWeek": 0 }) as never,
+        generator: { generate: async () => ({ text: { headline: "Тримає холод", subline: "", caption: `Stanley Quencher — ${++llm <= bad ? 999 : 1199} ₴. Пишіть в Direct` }, by: "ai" as const }) } as never,
+        publisher: { isMock: true } as never,
+        media,
+        loadPhoto: async () => Buffer.from([1, 2, 3]),
+        publicUrl: () => "https://hub.example.com",
+        notifier: { requestApproval: async (p) => (asked.push(p.id), []), resolve: async () => undefined },
+        alert: async (h) => void alerts.push(h),
+        livePhotoOnly: true,
+        library: {
+          pickForAutopilot: async () => ({ id: 7n, data: livePhoto }),
+          bytes: async () => null,
+          markUsed: async () => void (used = now),
+          photoFreshness: async (ps) => new Map(ps.map((p) => [p.sku, used])),
+        },
+        now: () => now,
+      });
+      bad = 1;
+      check("«повністю сам»: одне фото → одна сторіс, друга не повторює його", (await svc.plan()) === 1 && posts.length === 1, posts.length);
+      check("… текст із чужою ціною переписано, пост одразу в черзі", llm === 2 && posts[0]!.status === "SCHEDULED" && posts[0]!.error === null, [llm, posts[0]?.status, posts[0]?.error]);
+      check("… у Telegram — лише «закінчились фото», без запиту на підтвердження", asked.length === 0 && alerts.length === 1 && /Закінчились фото/.test(alerts[0]!), [asked, alerts]);
+      await svc.plan();
+      check("… повідомлення не частіше ніж раз на добу", alerts.length === 1 && posts.length === 1);
+      used = null;
+      llm = 0;
+      bad = 99;
+      await svc.plan();
+      check("… усі спроби з помилкою → чернетка в CRM, не публікуємо й не питаємо", llm === 3 && posts[1]!.status === "DRAFT" && asked.length === 0 && alerts.length === 1, [llm, posts[1]?.status, alerts.length]);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

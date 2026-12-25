@@ -37,3 +37,8 @@ Facebook only. An autopilot Threads-only post is always text-only (`textOnly` in
 authorship (before, «Інший варіант» turned a manager post into an "ai" one and the live-photo rule blocked it).
 
 **Live photos only** (20.12.2026, owner: autopilot posts looked like «site screenshots»): `livePhotoOnly` (on in `main.container.ts`). Autopilot (`by "autopilot"`, slot posts in `regenerate`) picks only products that have an autopilot photo in the media library matching the product (`MediaLibrary.skusWithPhoto` / `photoMatchesProduct`); no photo → no post + one admin reminder a day (no LLM call). `publishOne` blocks generated (ai/template) IG/FB posts without `mediaId` (old drawn cards). Manager posts in CRM are unchanged. Photos need model/colour tags, e.g. «quencher 40oz cream».
+
+**26.12.2026 (owner: «не питати дозвіл, лише писати, що закінчились фото»):** «auto» mode never sends ✅ cards or quality DMs —
+a flagged text is regenerated (`AUTO_TEXT_TRIES` = 3), then stays a DRAFT in CRM only. An autopilot photo is not repeated within
+`PHOTO_REST_DAYS` = 14 (hard rule, replaces the 7-day «last in the queue»); no fresh photo → slot skipped + «Закінчились фото…» to
+admins once a day (`remindLivePhotos`). Failed-publish DMs stay.
