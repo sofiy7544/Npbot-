@@ -88,7 +88,7 @@ export function incomingPaymentPlan(o: IncomingPaymentView, amountUah: number): 
   const paid = paid0 + amount;
   if (paid < stepTarget) return { ok: false, reason: "short", need: stepTarget - paid0 };
   if (paid >= goods) {
-    return { ok: true, patch: cod ? { isPaid: true, prepaidAmount: goods } : { isPaid: true }, paidTotal: paid, overpaid: paid - goods };
+    return { ok: true, patch: cod || paid0 > 0 ? { isPaid: true, prepaidAmount: goods } : { isPaid: true }, paidTotal: paid, overpaid: paid - goods };
   }
   return { ok: true, patch: { prepaidAmount: paid }, paidTotal: paid, overpaid: 0 };
 }

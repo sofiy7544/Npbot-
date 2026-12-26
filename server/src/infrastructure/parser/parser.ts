@@ -25,7 +25,7 @@
  * Then aggregated into a draft.
  */
 
-import { codFromOrderText, stripPhones } from "../../domain/text-order-cod.js";
+import { codFromOrderText, normalizeSums, stripPhones, stripPrepay } from "../../domain/text-order-cod.js";
 
 export type ParseFieldStatus = "ok" | "missing" | "guessed";
 
@@ -201,7 +201,8 @@ export function parseOrder(rawText: string): OrderDraft {
     warnings: [],
   };
 
-  const text = rawText.trim();
+  // 26.12.2026: «2 200 ₴», «2.200» → 2200 (раніше сумою ставало 200).
+  const text = normalizeSums(rawText).text.trim();
   if (!text) {
     draft.warnings.push("Порожнє повідомлення");
     return draft;
@@ -310,7 +311,7 @@ export function parseOrder(rawText: string): OrderDraft {
 
     // Payment + sum — extract but don't skip city/warehouse on same line
     if (!draft.cost) {
-      const m = stripPhones(line).match(PAYMENT_SUM_RE);
+      const m = stripPrepay(stripPhones(line)).match(PAYMENT_SUM_RE);
       if (m) {
         draft.cost = parseInt(m[1], 10);
         draft.fieldStatus.cost = "ok";
@@ -407,7 +408,7 @@ export function parseOrder(rawText: string): OrderDraft {
   // 4. Fallback sum extraction from entire text — tight then loose
   if (!draft.cost) {
     // Аудит 22.12.2026: без номерів телефонів — інакше «оплата карткою / 0670000001» давало суму 67000.
-    const noPhones = stripPhones(text);
+    const noPhones = stripPrepay(stripPhones(text)); // і без суми передоплати
     const m =
       noPhones.match(PAYMENT_SUM_RE) ??
       noPhones.match(SUM_RE) ??
@@ -441,7 +442,7 @@ export function parseOrder(rawText: string): OrderDraft {
   if (PAYER_SENDER_RE.test(text)) draft.payerType = "Sender";
 
   // 5b. Накладений платіж — рівно те, що піде в ТТН (аудит 22.12.2026).
-  const cod = codFromOrderText(text, draft.cost ?? null);
+  const cod = codFromOrderText(rawText, draft.cost ?? null);
   draft.codAmount = cod.amount;
   draft.codMissing = cod.missing;
   if (cod.note) draft.warnings.push(cod.note);

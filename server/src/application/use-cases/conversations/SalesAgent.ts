@@ -15,8 +15,10 @@ import type { ConversationService } from "./ConversationService.js";
 import type { CustomerOrders } from "../bot/CustomerOrders.js";
 import type { Catalog, CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { codFee, orderTerms, shippingCost, shopRulesText } from "../../../domain/shop-rules.js";
-import { customerOrderNo } from "../../../domain/miniapp.js";
+import { amountDueNow, customerOrderNo } from "../../../domain/miniapp.js";
+import { OPEN_FOR_CUSTOMER, STATUS_UK } from "../../../domain/customer-cancel.js";
 import {
+  isReceiptAttachment,
   ACCESSORY_UPSELL,
   BRAND_EMOJI,
   HANDOFF_LABEL,
@@ -126,6 +128,8 @@ ${ORDER_FORM}
 - Клієнт питає про свої замовлення («які в мене замовлення», «що з моїм замовленням») або хоче скасувати / «почистити» / прибрати зайві → виклич my_orders: сервер сам надішле список його замовлень, а в Telegram під неоплаченими — кнопки «❌ Скасувати». Клієнт скасовує сам кнопкою (з підтвердженням); ти НЕ скасовуєш і НЕ кажеш «скасовано».
 - Скасування неоплаченого замовлення менеджеру НЕ передавай — достатньо my_orders. Після нього коротко поясни: «Натисніть «Скасувати» під потрібним замовленням».
 - Оплачене, з передоплатою, з чеком або вже відправлене замовлення скасовує лише менеджер → handoff_to_manager (reason return).
+- Клієнт виправляє вже оформлене (місто, відділення, ПІБ, телефон, оплату) → create_order з intent "change" і ВСІМА даними. Хоче ще одне замовлення для іншої людини → intent "new" з даними цієї людини. Незрозуміло — спитай.
+- Фото від клієнта ти не бачиш. Якщо відповідь залежить від фото — попроси назвати модель, об'єм і колір словами; не може — handoff_to_manager. Не вгадуй, що на фото.
 - Не кажи «не бачу ваших замовлень» — спершу виклич my_orders.
 - Замовлення з САЙТУ до чату не прив'язане: my_orders його не покаже. Клієнт пише, що вже замовив, а в списку порожньо → НЕ кажи, що замовлення немає чи не оформилось, і не пропонуй оформити ще раз. Попроси номер замовлення й телефон із нього та виклич find_site_order. Номера не знає → handoff_to_manager.
 
@@ -273,8 +277,15 @@ export const TOOL_SPECS: ToolSpec[] = [
         },
         items: itemsSchema,
         comment: { ...nstr, description: "Побажання клієнта до замовлення" },
+        intent: {
+          type: "string",
+          enum: ["new", "change"],
+          description:
+            "new — нове замовлення (зокрема ще одне: на іншу людину чи номер, напр. «ще такий самий подрузі»); change — клієнт виправляє вже оформлене в цій розмові (місто, відділення, ПІБ, телефон, оплату)",
+        },
       },
       required: [
+        "intent",
         "first_name",
         "last_name",
         "phone",
@@ -356,6 +367,8 @@ export const TOOLS = TOOL_SPECS.map(toAnthropicTool);
 // ─── Агент ───────────────────────────────────────────────────────────────────
 
 type ToolCtx = {
+  /** Замовлення, про яке йдеться в цій відповіді (у діалозі їх може бути кілька), — на нього й посилання на оплату. */
+  payOrderId?: bigint;
   conv: Conversation;
   /**
    * Повідомлення клієнта, на яке відповідає цей запуск (id). Аудит 22.12.2026: ним позначаємо ВСЕ, що запуск
@@ -372,8 +385,13 @@ type ToolCtx = {
   managerCalled: boolean;
 };
 
+const DM_PAUSE_MS = 10 * 60_000;
+
 export class SalesAgent {
   private readonly llm: LlmClient;
+  /** Коли востаннє писали адмінам про збій у діалозі. */
+  private readonly lastDm = new Map<string, number>();
+
   constructor(private readonly d: AgentDeps) {
     this.llm = typeof d.llm === "function" ? new AnthropicClient(d.llm) : d.llm;
   }
@@ -401,10 +419,10 @@ export class SalesAgent {
     const fresh = freshCustomerText(history);
     const rule = detectHandoff(fresh);
     if (rule) {
-      await this.handoff(ctx, rule.reason, `Клієнт: «${fresh.slice(0, 300)}»`, rule.draft || null);
+      await this.handoff(ctx, rule.reason, `Клієнт: «${fresh.slice(0, 300)}»`, rule.draft || null, { keepAi: rule.keepAi });
       const sent = await this.d.conversations.sendToCustomer(conv, "ai", rule.reply, { replyTo: lastIn ? String(lastIn.id) : null, handoff: rule.reason });
       if (!sent.ok) return { kind: "handoff", reason: rule.reason };
-      return { kind: "replied", text: rule.reply, orderNumbers: [], handedOff: true };
+      return { kind: "replied", text: rule.reply, orderNumbers: [], handedOff: true }; // і з keepAi: непрочитане лишається для менеджера
     }
 
     await this.d.catalog.ensureFresh();
@@ -480,7 +498,7 @@ export class SalesAgent {
         return { kind: "failed", error: sent.error.message };
       }
       // 26.12.2026: пообіцяв менеджера, але не покликав — кличе сервер. ШІ лишається в діалозі, менеджеру йдуть нагадування.
-      if (!ctx.managerCalled && !latest.handoffReason && promisesManager(text)) {
+      if (!ctx.managerCalled && (!latest.handoffReason || latest.handoffReason === WAITING_REASON) && promisesManager(text)) {
         await this.handoff(ctx, "other", `ШІ пообіцяв клієнту відповідь менеджера.\nКлієнт: «${fresh.slice(0, 300)}»`, null, { keepAi: true });
       }
       const stage = stageFromReply(text) ?? (ctx.quoted ? "total" : null);
@@ -563,6 +581,8 @@ export class SalesAgent {
         if (!this.d.customerOrders) return "Список замовлень недоступний — передай менеджеру (handoff_to_manager), якщо клієнт хоче щось змінити чи скасувати.";
         const r = await this.d.customerOrders.showInDialog(ctx.conv, ctx.anchor);
         if (!r.sent) throw new Error("Не вдалося надіслати список замовлень");
+        if (!r.lines.length && r.closed)
+          return `Активних замовлень немає, останнє — ${customerOrderNo(r.closed.number)} (${STATUS_UK[r.closed.status] ?? r.closed.status}). Клієнту це вже надіслано — НЕ повторюй. Якщо каже, що оформив ще одне на сайті, — попроси номер і телефон та виклич find_site_order.`;
         if (!r.lines.length)
           return "До цього чату замовлень не прив'язано. Клієнту вже надіслано прохання: якщо оформлював на сайті — написати номер замовлення й телефон із нього (не повторюй). НЕ кажи, що замовлення немає чи не оформилось. Відповідай на інші його питання; коли надішле дані — виклич find_site_order.";
         const list = r.lines
@@ -583,6 +603,10 @@ export class SalesAgent {
         if (r.kind === "need_number") return "Лише за телефоном шукати не можна. Попроси номер замовлення (він був на сторінці після оформлення). Клієнт його не знає — handoff_to_manager.";
         if (r.kind === "manager") return "Це замовлення самостійно показати не можна — виклич handoff_to_manager (reason other) і вкажи номер замовлення.";
         if (r.kind !== "linked") return "За цими номером і телефоном замовлення не знайдено. Попроси клієнта перевірити дані один раз; якщо знову не знайдеться — handoff_to_manager. НЕ кажи, що замовлення не існує.";
+        // Уже отримане / скасоване в списку активних не показується — просто кажемо статус, даних удруге не просимо.
+        if (!(OPEN_FOR_CUSTOMER as readonly string[]).includes(r.line.status)) {
+          return `Знайдено й прив'язано до чату: ${customerOrderNo(r.line.number)} | ${r.line.items.join(", ")} | ${r.line.total} грн | статус: ${STATUS_UK[r.line.status] ?? r.line.status}. Це замовлення вже закрите. Коротко скажи клієнту цей статус, номер і телефон більше НЕ проси. Питання щодо нього (обмін, брак) — handoff_to_manager.`;
+        }
         const shown = await this.d.customerOrders.showInDialog((await this.d.conversations.getConversation(ctx.conv.id)) ?? ctx.conv, ctx.anchor);
         const status = `${customerOrderNo(r.line.number)} | ${r.line.items.join(", ")} | ${r.line.total} грн | ${r.line.status}${r.line.paid ? " | є оплата" : " | оплати ще немає"}${r.line.ttn ? ` | ТТН ${r.line.ttn}` : ""}`;
         return [
@@ -630,7 +654,7 @@ export class SalesAgent {
     }
     // Аудит 18.12.2026: суму рахує СЕРВЕР за відкритим замовленням діалогу (передоплата / повна сума).
     // Число від ШІ (amount) лише для журналу: клієнт міг попросити «посилання на 1 грн» — і ШІ підставляв це.
-    const open = await this.d.conversations.openOrderDue(ctx.conv.id).catch(() => null);
+    const open = await this.d.conversations.openOrderDue(ctx.conv.id, ctx.payOrderId).catch(() => null);
     const sum = open && open.due > 0 ? Math.round(open.due) : null;
     if (amount != null && sum != null && Math.round(amount) !== sum) {
       log.warn({ convId: String(ctx.conv.id), aiAmount: amount, serverAmount: sum }, "agent.requisites_amount_overridden");
@@ -669,9 +693,16 @@ export class SalesAgent {
     }
 
     const goods = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const same = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
     const phone = String(input.phone ?? "");
     const fingerprint = createHash("sha1")
-      .update(JSON.stringify([items.map((i) => [i.sku, i.qty]), phone.replace(/\D/g, ""), nz(input.warehouse_number), nz(input.courier_address)]))
+      .update(
+        // 26.12.2026: і місто, ПІБ, спосіб доставки й оплати, побажання — інакше така зміна вважалась «вже існує» й губилась.
+        JSON.stringify([
+          items.map((i) => [i.sku, i.qty]), phone.replace(/\D/g, ""), nz(input.warehouse_number), nz(input.courier_address),
+          same(input.city_name), same(`${String(input.last_name ?? "")} ${String(input.first_name ?? "")}`), delivery, payment, same(input.comment),
+        ]),
+      )
       .digest("hex")
       .slice(0, 16);
     const externalId = `conv-${ctx.conv.id}-${fingerprint}`;
@@ -699,23 +730,55 @@ export class SalesAgent {
     };
     const actorTag = `ai:${ctx.conv.channel.toLowerCase()}`;
 
-    // У діалозі вже є активне (неоплачене) замовлення, а це — інше (клієнт змінив деталі).
-    // Той самий товар → оновлюємо на місці (відділення / доставка / оплата / контакти); інакше — до менеджера.
-    const existingOpen = await this.d.conversations.openOrderInfo(ctx.conv.id).catch(() => null);
-    if (existingOpen && existingOpen.externalId !== externalId) {
+    // У діалозі вже є замовлення в роботі, а це — інше: зміна старого чи ще одне (напр. подрузі)?
+    // Той самий товар → оновлюємо на місці (місто / відділення / оплата / контакти); інша людина — лише за явним intent.
+    const openOrders = await this.d.conversations.openOrders(ctx.conv.id);
+    const known = openOrders.some((o) => o.externalId === externalId); // повтор того самого — create поверне вже створене
+    const intent = input.intent === "new" || input.intent === "change" ? input.intent : null;
+    const tail = (p: string) => p.replace(/\D/g, "").slice(-9);
+    const words = (n: string) => same(n).split(" ").sort().join(" ");
+    const who = words(`${orderInput.lastName} ${orderInput.firstName}`);
+    const unpaid = openOrders.filter((o) => !o.isPaid);
+    const existingOpen = known ? null : (unpaid.find((o) => tail(o.phone) === tail(phone)) ?? unpaid.find((o) => words(o.name) === who) ?? unpaid[0] ?? null);
+    if (!known && !existingOpen && intent === "change" && openOrders[0]) {
+      return `Замовлення ${customerOrderNo(openOrders[0].number)} уже оплачене — автоматично не змінюється, нове НЕ створюй. Виклич handoff_to_manager з коротким описом змін.`;
+    }
+    const otherPhone = existingOpen ? tail(existingOpen.phone) !== tail(phone) : false;
+    const otherName = existingOpen ? words(existingOpen.name) !== who : false;
+    const separate = intent === "new" && (otherPhone || otherName);
+    if (existingOpen && !separate) {
+      const no = customerOrderNo(existingOpen.number);
+      if (intent === "new") {
+        return [
+          `У цьому діалозі вже є активне замовлення ${no} на суму ${existingOpen.total} грн на цю саму людину — друге НЕ створюй.`,
+          `Клієнт виправляє його → виклич create_order з intent "change". Справді хоче ще одне собі → handoff_to_manager з коротким описом.`,
+        ].join("\n");
+      }
+      if (otherPhone && otherName) {
+        // Інші і ПІБ, і телефон — схоже на друге замовлення. Мовчки переписувати перше не можна.
+        if (!intent) return `Уже є замовлення ${no} на іншу людину. Запитай клієнта: це ще одне замовлення чи змінити отримувача в ${no}? Потім виклич create_order з intent "new" або "change".`;
+        if (existingOpen.prepaidAmount > 0) return `За замовленням ${no} вже є оплата — отримувача змінює лише менеджер. Виклич handoff_to_manager з новими даними.`;
+      }
       const rev = await this.d.orders.revise(existingOpen.id, orderInput, actorTag).catch(() => null);
       if (rev?.ok && rev.value.revised) {
         const order = rev.value.order;
         ctx.orderNumbers.push(order.number);
-        if (order.total !== existingOpen.total) ctx.orderCreatedNow = true; // сума змінилась — дозволяємо один раз надіслати оплату
+        // «Сплатити зараз» змінилось (інша сума або 200 ₴ ↔ уся сума) — дозволяємо один раз надіслати нове посилання.
+        const due = amountDueNow(order);
+        const newLink = due > 0 && due !== existingOpen.due;
+        if (newLink) ctx.orderCreatedNow = true;
+        ctx.payOrderId = order.id;
         await this.d.conversations.setFunnel(ctx.conv.id, "ordered", this.now());
         const t = orderTerms({ ...order, prepayRequired: (order as { prepayRequired?: number }).prepayRequired ?? 0 });
         return [
           `Замовлення ${customerOrderNo(order.number)} оновлено (нове НЕ створюй).`,
           `До сплати: ${Number(order.total)} гривень (доставка — за тарифами НП, оплачує покупець).`,
           payment === "COD"
-            ? `Накладений платіж: передоплата ${t.prepay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.prepay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`
-            : `Повна оплата карткою: ${t.toPay} грн. Якщо сума змінилась — виклич send_requisites з amount ${t.toPay}; якщо ні — коротко підтверди зміну (реквізити вже надіслані).`,
+            ? `Накладений платіж: передоплата ${t.prepay} грн, на пошті — ${t.cod} грн + комісія НП.`
+            : `Повна оплата карткою: ${t.toPay} грн.`,
+          newLink
+            ? `Сума «сплатити зараз» змінилась — виклич send_requisites з amount ${due} і скажи платити саме за новим посиланням.`
+            : "Сума до оплати зараз та сама — коротко підтверди зміну (посилання вже надіслано або оплату отримано).",
         ].join("\n");
       }
       return [
@@ -730,6 +793,7 @@ export class SalesAgent {
     const { order, created } = r.value;
     ctx.orderNumbers.push(order.number);
     if (created) ctx.orderCreatedNow = true;
+    ctx.payOrderId = order.id;
     if (order.customerId && !ctx.conv.customerId) await this.d.conversations.linkCustomer(ctx.conv.id, order.customerId);
     await this.d.conversations.setFunnel(ctx.conv.id, "ordered", this.now());
     const t = orderTerms({ ...order, prepayRequired: (order as { prepayRequired?: number }).prepayRequired ?? 0 });
@@ -760,6 +824,10 @@ export class SalesAgent {
   private async unanswered(conv: Conversation, text: string): Promise<void> {
     await this.alert(conv, text);
     await this.d.conversations.markWaiting(conv.id, WAITING_REASON);
+    // Збій триває, а клієнт пише далі — в особисті не частіше ніж раз на 10 хв на діалог (далі нагадує ManagerReminderService).
+    const key = String(conv.id);
+    if (Date.now() - (this.lastDm.get(key) ?? 0) < DM_PAUSE_MS) return;
+    this.lastDm.set(key, Date.now());
     await this.d.admins
       ?.send(`${esc(text)}\n${conv.title ? esc(conv.title) : `діалог #${conv.id}`}`)
       .catch((e) => log.warn({ err: errText(e) }, "ai.admin_dm_failed"));
@@ -843,7 +911,9 @@ export function toApiMessages(history: Message[]): { role: "user" | "assistant";
       ? "[Посилання на оплату карткою надіслано клієнту окремим повідомленням]"
       : m.direction === "OUT" && m.author !== "ai"
         ? `[відповідь менеджера] ${m.text}`
-        : m.text;
+        : m.direction === "IN" && isReceiptAttachment(m.meta as Record<string, unknown> | null) && !m.text.startsWith("[")
+          ? `[клієнт надіслав фото або файл — ти його НЕ бачиш] ${m.text}`
+          : m.text;
     const last = out.at(-1);
     if (last && last.role === role) last.parts.push(text);
     else out.push({ role, parts: [text] });

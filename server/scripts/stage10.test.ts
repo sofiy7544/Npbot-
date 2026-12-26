@@ -25,6 +25,7 @@ import { resolve } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import sharp from "sharp";
 import type { Conversation } from "@prisma/client";
+import { renderNewOrder } from "../src/infrastructure/telegram/TelegramOrderNotifier.js";
 import { buildContainer } from "../src/main.container.js";
 import { buildHttpServer } from "../src/presentation/http/server.js";
 import { closePrisma } from "../src/infrastructure/persistence/prisma.js";
@@ -820,6 +821,30 @@ async function main() {
       const pl = await call("POST", `/api/crm/orders/${o1.id}/pay-link`, M);
       assert(pl.status === 503 && /Mono не підключено/.test(String(pl.json?.error)), "CRM «Посилання на оплату»: без токена Mono — зрозуміла відмова", pl.json);
       assert((await call("POST", `/api/crm/orders/${o1.id}/pay-link`, null)).status === 401, "«Посилання на оплату» — лише після входу в CRM");
+    }
+    // 26.12.2026: артикул іншим регістром / з пробілом — ціна все одно з CRM; невідомий — з попередженням.
+    const odd = withItems(site.checkoutOrder() as never, PH(17));
+    (odd as { order: { items: unknown[] } }).order.items = [{ ...item, id: ` ${String(item.id).toUpperCase()} `, price: 1, qty: 1 }];
+    delete (odd as Record<string, unknown>).np;
+    const r7 = await call("POST", "/api/orders", null, odd);
+    const o7 = r7.json?.number ? await prisma.order.findFirst({ where: { number: r7.json.number }, include: { items: true } }) : null;
+    assert(!!o7 && o7.items[0]!.sku === item.id && o7.items[0]!.unitPrice > 1000, "артикул «ІНШИМ регістром» не дає замовити за 1 грн", { status: r7.status, items: o7?.items });
+    assert(renderNewOrder({ ...o7!, items: o7!.items } as never, ["x<1>"]).includes("Перевірте ціну</b>: немає в «Товарах» — x&lt;1&gt;"), "невідомий товар — попередження в картці для групи");
+    if (o7) {
+      const P = (b: unknown) => call("PATCH", `/api/crm/orders/${o7.id}`, M, b);
+      const T = o7.total;
+      const over = await P({ prepaidAmount: T * 10 });
+      assert(over.status === 400 && /більша за суму/.test(String(over.json?.error)), "передоплата більша за суму — відмова", over.json);
+      const toFull = await P({ paymentType: "PREPAID" });
+      assert(toFull.status === 200 && toFull.json.order.paymentType === "PREPAID" && toFull.json.order.prepayRequired === 0, "спосіб оплати змінюється в картці, передоплата перерахована", toFull.json);
+      await P({ prepaidAmount: 200 });
+      const part = await P({ isPaid: true });
+      assert(part.status === 400 && /сплачено лише 200/.test(String(part.json?.error)), "повна оплата, записано 200 — «оплачено» без усієї суми не ставиться", part.json);
+      const bank = await orders.recordBankPayment(o7.id, T - 200, "mono:acquiring");
+      assert(bank.recorded && bank.isPaid === true, "банк доплатив решту — «оплачено»", bank);
+      await P({ isPaid: false, prepaidAmount: 0 });
+      const all = await P({ prepaidAmount: T });
+      assert(all.status === 200 && all.json.order.isPaid === true, "внесли всю суму → «оплачено» само", all.json);
     }
 
     // Стара ціна — лише підтверджена

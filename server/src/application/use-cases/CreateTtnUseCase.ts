@@ -157,7 +157,7 @@ export class CreateTtnUseCase {
     // Аудит 22.12.2026: накладений платіж із тексту («наложка 2800») іде в ТТН — раніше ТТН створювалась без нього.
     const cod = codFromOrderText(draft.sourceText, draft.cost);
     if (cod.missing) {
-      return err(new AppError("validation.invalid_input", "У тексті накладений платіж, але суми немає — надішліть замовлення ще раз із сумою, напр. «наложка 2800».", { draftId: draft.id }));
+      return err(new AppError("validation.invalid_input", `${cod.note ?? "Не вистачає суми"}. Надішліть замовлення ще раз із сумою.`, { draftId: draft.id }));
     }
     const cost = Math.max(draft.cost ?? 1, cod.amount ?? 0);
     const weight = draft.weightKg ?? cfg.NP_DEFAULT_WEIGHT_KG;

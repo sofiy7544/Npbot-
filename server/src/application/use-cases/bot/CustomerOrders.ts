@@ -107,13 +107,15 @@ export class CustomerOrders {
    * Інструмент ШІ «my_orders»: надсилає клієнту список (у Telegram — з кнопками «Скасувати» під неоплаченими)
    * і повертає його для ШІ. sent=false — надіслати не вдалося.
    */
-  async showInDialog(conv: Conversation, replyTo: string | null = null): Promise<{ lines: CustomerOrderLine[]; sent: boolean; buttons: boolean }> {
+  async showInDialog(conv: Conversation, replyTo: string | null = null): Promise<{ lines: CustomerOrderLine[]; sent: boolean; buttons: boolean; closed: CustomerOrderLine | null }> {
     const tg = conv.channel === "TELEGRAM" && /^\d{1,18}$/.test(conv.externalThreadId);
     const where = tg ? await this.ownerWhere(Number(conv.externalThreadId)) : { conversationId: conv.id };
     const lines = where ? await this.query(where, true) : [];
+    // Усі замовлення вже закриті — кажемо про останнє, а не «не бачу замовлень».
+    const closed = where && !lines.length ? ((await this.query(where, false))[0] ?? null) : null;
     const buttons = tg ? lines.filter((l) => l.cancellable).map((l) => [cancelButton(l.id, l.number)]) : [];
-    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
-    return { lines, sent: r.ok, buttons: buttons.length > 0 };
+    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines, closed), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
+    return { lines, sent: r.ok, buttons: buttons.length > 0, closed };
   }
 
   /**
@@ -133,7 +135,8 @@ export class CustomerOrders {
     const phone = Phone.tryParse(phoneRaw)?.value;
     if (!phone) return { kind: "bad_phone" };
     // Без номера навіть не шукаємо: сам факт «замовлення з таким телефоном є» — теж чужі дані.
-    const want = /(\d+)\s*$/.exec(number ?? "")?.[1];
+    // «1050», «№1050.», «SB-1050», «1050 (сайт)».
+    const want = (/(?:№|#|sb-?)\s*(\d+)/i.exec(number ?? "") ?? /(\d+)/.exec(number ?? ""))?.[1];
     if (!want) return { kind: "need_number" };
     const rows = await this.d.prisma.order.findMany({
       where: { phone, externalId: { startsWith: "site:" }, createdAt: { gte: new Date(now - ATTACH_MAX_AGE_MS) } },

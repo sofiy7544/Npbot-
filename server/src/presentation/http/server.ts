@@ -243,19 +243,32 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     if (isSiteCheckout(input.externalId) && sitePhoneLooksFake(input.phone)) return { code: 400, body: { ok: false, error: SITE_FAKE_PHONE_MESSAGE } };
     // Етап 10 (рішення власника): ціни — ЛИШЕ з каталогу CRM («Товари»). Ціна з тіла сайту — лише для
     // артикулів, яких у CRM немає (позначка unknown_product); розбіжність із «Разом» сайту → total_mismatch.
+    // 26.12.2026: артикул звіряємо без зайвих пробілів і регістру; не прочитали ціни — замовлення не приймаємо
+    // (раніше мовчки бралась ціна з запиту).
     const crm = await deps.prisma.product
       // Аудит 18.12.2026: і прихований (неактивний) товар — за ціною CRM, а не за ціною з запиту.
-      .findMany({ where: { sku: { in: [...new Set(input.items.map((i) => i.sku))] } }, select: { sku: true, price: true } })
-      .catch(() => [] as Array<{ sku: string; price: number }>);
-    const priceOf = new Map(crm.filter((p) => p.price > 0).map((p) => [p.sku, p.price]));
-    input.items = input.items.map((i) => (priceOf.has(i.sku) ? { ...i, unitPrice: priceOf.get(i.sku)! } : i));
+      .findMany({ where: { sku: { in: [...new Set(input.items.map((i) => i.sku.trim()))], mode: "insensitive" } }, select: { sku: true, price: true } })
+      .catch((e) => {
+        log.error({ err: String(e) }, "order.prices_failed");
+        return null;
+      });
+    if (!crm) return { code: 503, body: { ok: false, error: "Не вдалося перевірити ціни — спробуйте, будь ласка, ще раз за хвилину." } };
+    const exact = new Map(crm.map((p) => [p.sku, p]));
+    const loose = new Map(crm.map((p) => [p.sku.toLowerCase(), p]));
+    let unknownPrice = false;
+    input.items = input.items.map((i) => {
+      const p = exact.get(i.sku) ?? loose.get(i.sku.trim().toLowerCase());
+      if (!p || p.price <= 0) unknownPrice = true;
+      return p ? { ...i, sku: p.sku, ...(p.price > 0 ? { unitPrice: p.price } : {}) } : i;
+    });
     // Аудит 18.12.2026: велике замовлення без входу не резервує склад до підтвердження менеджером.
     input.deferStock = deferPublicReserve(input.items);
     const r = await deps.orders.create(input, actor);
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
     // Еквайринг Mono: для нового замовлення (не «Передзвонити») — посилання на оплату з сумою до сплати.
     let payUrl: string | null = null;
-    if (deps.payLink && r.value.created && !isCallback) {
+    // Ціна товару не з CRM — посилання на оплату не даємо: суму спершу перевіряє менеджер.
+    if (deps.payLink && r.value.created && !isCallback && !unknownPrice) {
       const o = r.value.order;
       const due = amountDueNow(o);
       if (due > 0) {

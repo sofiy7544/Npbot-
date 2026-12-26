@@ -28,6 +28,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { BULK_MAX, bulkSummary } from "../../domain/bulk-rules.js";
+import { WAITING_REASON } from "../../domain/manager-wait.js";
 import type { RequisitesService } from "../../application/use-cases/admin/RequisitesService.js";
 import type { MonoAcquiringService } from "../../application/use-cases/payments/MonoAcquiringService.js";
 import type { MonoStatementService } from "../../application/use-cases/payments/MonoStatementService.js";
@@ -315,8 +316,10 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
     const b = z.object({ handoff: z.boolean(), receipt: z.boolean() }).partial().strict().safeParse(req.body ?? {});
     if (!id || !b.success) return reply.code(400).send({ ok: false, error: "Невірні дані" });
     const opts = b.data.handoff === undefined && b.data.receipt === undefined ? { handoff: true, receipt: true } : b.data;
+    // «Вирішено» — далі знову відповідає ШІ (лише якщо він сам передав діалог менеджеру).
+    const aiResumed = opts.handoff ? await d.conversations.resumeAi(id, WAITING_REASON) : false;
     await d.conversations.resolveFlags(id, actor(req), opts);
-    return { ok: true };
+    return { ok: true, aiResumed };
   });
 }
 

@@ -61,7 +61,7 @@ export type CustomerOrderLine = {
   paid: boolean;
 };
 
-const STATUS_UK: Record<string, string> = {
+export const STATUS_UK: Record<string, string> = {
   NEW: "нове",
   CONFIRMED: "підтверджене",
   SHIPPED: "відправлене",
@@ -77,8 +77,11 @@ export const NO_LINKED_ORDERS =
   "Поки не бачу замовлень, прив'язаних до цього чату 🤍 Якщо Ви оформили замовлення на сайті, напишіть, будь ласка, його номер і телефон, вказаний у замовленні, — знайду.";
 
 /** Список для клієнта (звичайний текст, без HTML — іде і в CRM «Діалоги»). */
-export function customerOrdersText(orders: CustomerOrderLine[]): string {
+export function customerOrdersText(orders: CustomerOrderLine[], lastClosed: CustomerOrderLine | null = null): string {
   // 26.12.2026: замовлення з сайту до чату не прив'язане — не кажемо, що його немає, а просимо дані для пошуку.
+  if (!orders.length && lastClosed) {
+    return `Активних замовлень зараз немає 🤍 Останнє — ${customerOrderNo(lastClosed.number)}: ${STATUS_UK[lastClosed.status] ?? lastClosed.status}.\nЯкщо Ви оформили ще одне на сайті, напишіть, будь ласка, його номер і телефон — знайду.`;
+  }
   if (!orders.length) return NO_LINKED_ORDERS;
   const lines = orders.map((o) => {
     const what = o.items.length ? o.items.join(", ") : "товари";

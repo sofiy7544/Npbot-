@@ -16,7 +16,7 @@ import { ConversationService } from "./ConversationService.js";
 import { HandleIncomingMessageUseCase } from "./HandleIncomingMessageUseCase.js";
 import { ManagerReminderService, WAIT_KEY } from "./ManagerReminderService.js";
 import { SalesAgent } from "./SalesAgent.js";
-import { isClosingMessage, promisesManager, reminderDue, stepsPassed, waitingText } from "../../../domain/manager-wait.js";
+import { WAITING_REASON, isClosingMessage, promisesManager, reminderDue, stepsPassed, waitingText } from "../../../domain/manager-wait.js";
 
 let passed = 0;
 let failed = 0;
@@ -160,12 +160,66 @@ try {
   n = dms.length;
   await say(handler([new Error("overloaded")]).h, th4, "Є чорний?");
   ok(dms.length === n + 1 && (await conv(th4)).handoffReason !== null, "ШІ не відповів → адмінам і нагадування", dms.slice(n));
+  const down = handler([new Error("overloaded"), new Error("overloaded"), turn({ text: "Так, є чорний 🤍" })]);
+  await say(down.h, th4, "Ау");
+  await say(down.h, th4, "Ви тут?");
+  ok(dms.length === n + 2, "збій триває — адмінам не частіше ніж раз на 10 хв", dms.slice(n));
+  await say(down.h, th4, "То є?");
+  ok((await conv(th4)).handoffReason === null, "ШІ відповів після збою → позначку «чекає» знято");
+
+  // «+» на запитання менеджера — чекає відповіді; без запитання — ні.
+  const th5 = newThread();
+  await conversations.recordIncoming({ channel: "TELEGRAM", externalThreadId: th5, externalId: randomUUID(), text: "x" });
+  const c5 = await conv(th5);
+  await prisma.conversation.update({ where: { id: c5.id }, data: { aiEnabled: false } });
+  await conversations.sendToCustomer(c5, "manager:owner", "Відправляємо на 5 відділення?");
+  await say(m.h, th5, "+");
+  ok((await conv(th5)).handoffReason !== null, "«+» на запитання менеджера → клієнт чекає");
+
+  // «Вирішено»: ШІ повертається, якщо діалог передав він; якщо веде менеджер — ні.
+  await prisma.conversation.update({ where: { id: c5.id }, data: { handoffReason: "обмін або брак", aiEnabled: false } });
+  ok((await conversations.resumeAi(c5.id, WAITING_REASON)) && (await conv(th5)).aiEnabled, "«Вирішено» → знову відповідає ШІ");
+  await prisma.conversation.update({ where: { id: c5.id }, data: { handoffReason: WAITING_REASON, aiEnabled: false } });
+  ok(!(await conversations.resumeAi(c5.id, WAITING_REASON)), "діалог веде менеджер → ШІ не вмикаємо");
+
+  // Закрите замовлення з сайту: статус, а не «напишіть номер ще раз».
+  const th6 = newThread();
+  await prisma.order.create({
+    data: { number: `W${tag}-990077`, externalId: `site:${tag}-2`, source: "SITE", status: "DELIVERED", firstName: "Тест", lastName: "Тестовий", phone: PHONE, cityName: "Львів", paymentType: "COD", subtotal: 2200, total: 2200, items: { create: [{ sku: "X", name: "Quencher", qty: 1, unitPrice: 2200 }] } },
+  });
+  const d6 = handler([tool("find_site_order", { order_number: "990077 (сайт).", phone: PHONE }), turn({ text: "Замовлення вже отримане 🤍" }), tool("my_orders", {}), turn({ text: "Що підказати?" })]);
+  await say(d6.h, th6, "990077 (сайт). 0670000931");
+  ok(d6.seen[1]!.includes("отримане") && !sentTo(th6).some((t) => t.includes("номер і телефон")), "закрите замовлення → статус, даних удруге не просимо", sentTo(th6));
+  await say(d6.h, th6, "А мої замовлення?");
+  ok(sentTo(th6).some((t) => t.includes("Активних замовлень зараз немає") && t.includes("отримане")), "лише закриті → кажемо про останнє");
+
+  // Фото: з питанням → відповідає ШІ; без підпису й з неоплаченим замовленням → чек.
+  const photo = async (h: HandleIncomingMessageUseCase, thr: string, text: string) => {
+    const r = await h.execute({ channel: "TELEGRAM", externalThreadId: thr, externalId: randomUUID(), text, meta: { attachments: ["image"], hasAttachments: true } });
+    if (r.status === "ai") await r.done;
+    return r.status;
+  };
+  await prisma.conversation.update({ where: { id: c.id }, data: { aiEnabled: true, handoffReason: null } });
+  const ph = handler([turn({ text: "Підкажіть, будь ласка, модель 🤍" })]);
+  ok((await photo(ph.h, th, "Є такий колір?")) === "ai" && sentTo(th).at(-1)!.includes("модель") && ph.seen.length === 1, "фото з питанням → не чек, відповідає ШІ");
+  ok((await photo(ph.h, th, "[фото]")) === "manager" && (await conv(th)).receiptAt !== null && ph.seen.length === 1, "фото без підпису + неоплачене замовлення → чек");
+
+  // Перезапуск посеред відповіді: останнє слово за клієнтом → відповідаємо після старту, рівно раз.
+  const th7 = newThread();
+  await conversations.recordIncoming({ channel: "TELEGRAM", externalThreadId: th7, externalId: randomUUID(), text: "Є рожевий?", at: new Date(Date.now() - 5 * 60_000) });
+  await prisma.conversation.updateMany({ where: { externalThreadId: { in: threads.filter((x) => x !== th7) } }, data: { aiEnabled: false } });
+  // Запас кроків: у спільній тестовій базі можуть лежати й чужі діалоги без відповіді.
+  const after = handler(Array.from({ length: 60 }, () => turn({ text: "Так, є 🤍" })));
+  await after.h.resumePending();
+  ok(sentTo(th7).join() === "Так, є 🤍", "після перезапуску клієнт отримує відповідь", sentTo(th7));
+  await after.h.resumePending();
+  ok(sentTo(th7).length === 1, "удруге не відповідаємо");
 } catch (e) {
   failed++;
   console.log("❌ crashed:", e instanceof Error ? e.stack : e);
 } finally {
   const ids = (await prisma.conversation.findMany({ where: { externalThreadId: { in: threads } }, select: { id: true } })).map((x) => x.id);
-  const os = (await prisma.order.findMany({ where: { externalId: `site:${tag}` }, select: { id: true } })).map((x) => x.id);
+  const os = (await prisma.order.findMany({ where: { externalId: { startsWith: `site:${tag}` } }, select: { id: true } })).map((x) => x.id);
   await prisma.orderItem.deleteMany({ where: { orderId: { in: os } } });
   await prisma.orderEvent.deleteMany({ where: { orderId: { in: os } } });
   await prisma.order.deleteMany({ where: { id: { in: os } } });

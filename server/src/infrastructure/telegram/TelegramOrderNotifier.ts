@@ -44,7 +44,7 @@ const CHANNEL_ICON: Record<string, string> = {
   SITE: "🌐",
 };
 
-export function renderNewOrder(o: OrderWithItems): string {
+export function renderNewOrder(o: OrderWithItems, unknownSkus: readonly string[] = []): string {
   const lines: string[] = [];
   lines.push(`🛒 <b>Нове замовлення ${esc(o.number)}</b> · ${esc(SOURCE_LABEL[o.source] ?? o.source)}`);
   const callback = (o as { callback?: boolean }).callback === true;
@@ -64,6 +64,8 @@ export function renderNewOrder(o: OrderWithItems): string {
   if (o.codFee) lines.push(`Комісія наложки: ${uah(o.codFee)}`);
   if (callback && !o.items.length) lines.push("Товар — уточнити в розмові");
   else lines.push(`<b>Разом: ${uah(o.total)}</b>`);
+  // 26.12.2026: ціну такого товару прислав сайт — CRM її не підтверджує.
+  if (unknownSkus.length) lines.push(`⚠️ <b>Перевірте ціну</b>: немає в «Товарах» — ${esc(unknownSkus.join(", "))}`);
   lines.push(`💳 ${esc(PAYMENT_LABEL[o.paymentType] ?? o.paymentType)}${o.paymentMethod ? ` (${esc(o.paymentMethod)})` : ""}`);
   // Етап 10: умови як в Instagram — передоплата 200 грн для наложки, доставка за тарифами НП.
   const prepay = (o as { prepayRequired?: number }).prepayRequired ?? 0;
@@ -114,11 +116,11 @@ export class TelegramOrderNotifier implements OrderNotifier {
     }
   }
 
-  async orderCreated(order: OrderWithItems): Promise<void> {
+  async orderCreated(order: OrderWithItems, opts: { unknownSkus?: string[] } = {}): Promise<void> {
     // «Передзвонити»: доставка ще невідома — ТТН створюють після дзвінка (в CRM).
     const kb = (order as { callback?: boolean }).callback ? new InlineKeyboard() : new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
     if (/^https:\/\//.test(this.crmBase())) kb.url("Відкрити в CRM", `${this.crmBase()}/crm#order-${order.id}`);
-    await this.broadcast(await this.targets.orders(), renderNewOrder(order), kb);
+    await this.broadcast(await this.targets.orders(), renderNewOrder(order, opts.unknownSkus), kb);
   }
 
   async orderUpdate(order: Order, text: string): Promise<void> {

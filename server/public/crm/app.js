@@ -1097,6 +1097,9 @@
       '<label class="field">Місто<input name="cityName" value="' + esc(o.cityName) + '"></label>' +
       '<label class="field">№ відділення / поштомату<input name="warehouseNumber" value="' + esc(o.warehouseNumber || "") + '"></label>' +
       '<label class="field full">Адреса для кур\'єра<input name="courierAddress" value="' + esc(o.courierAddress || "") + '"></label>' +
+      (o.isPaid ? "" : '<label class="field full">Оплата<select name="paymentType">' +
+        '<option value="COD"' + (o.paymentType === "COD" ? " selected" : "") + ">200 ₴ зараз, решта на пошті</option>" +
+        '<option value="' + (o.paymentType === "ONLINE" ? "ONLINE" : "PREPAID") + '"' + (o.paymentType !== "COD" ? " selected" : "") + ">Уся сума одразу</option></select></label>") +
       '<div class="full"><button class="btn btn--primary btn--sm" type="submit">Зберегти зміни</button></div>' +
       "</form>";
   }
@@ -1148,6 +1151,12 @@
     }
     if (act === "cancel") { askCancel(o).then(function (reason) { if (reason) patch({ status: "CANCELLED", cancelReason: reason }, "Скасовано"); }); return; }
     if (act === "reopen") return patch({ status: "NEW" }, "Замовлення відновлено");
+    // 26.12.2026: записано лише частину — «оплачено» ставимо тільки за всю суму й лише після підтвердження.
+    if (act === "paid" && !o.isPaid) {
+      var all = codPay(o).due;
+      if (!window.confirm(t("Клієнт сплатив усю суму") + " " + uah(all) + "?" + (o.prepaidAmount > 0 && o.prepaidAmount < all ? "\n" + t("Зараз записано лише") + " " + uah(o.prepaidAmount) + "." : ""))) return;
+      return patch(o.prepaidAmount > 0 ? { isPaid: true, prepaidAmount: all } : { isPaid: true }, "Позначено оплаченим");
+    }
     if (act === "paid") return patch({ isPaid: !o.isPaid }, o.isPaid ? "Оплату знято" : "Позначено оплаченим");
     if (act === "prepay-ok") return patch({ prepaidAmount: codPay(o).needPre }, "Передоплату збережено");
     if (act === "paid-full") {
@@ -1200,6 +1209,8 @@
     body.warehouseNumber = String(f.get("warehouseNumber") || "").trim() || null;
     body.courierAddress = String(f.get("courierAddress") || "").trim() || null;
     var o = state.current;
+    var pt = f.get("paymentType");
+    if (pt && pt !== o.paymentType) body.paymentType = String(pt);
     // Змінили місто/відділення вручну — старі Ref із довідника більше не дійсні.
     if (body.cityName !== o.cityName) body.cityRef = null;
     if (body.cityName !== o.cityName || body.warehouseNumber !== o.warehouseNumber || body.deliveryType !== o.deliveryType) {
@@ -1780,7 +1791,7 @@
       body[fl.dataset.flag] = true;
       fl.disabled = true;
       api("/conversations/" + fid + "/resolve", { method: "POST", body: body })
-        .then(function () { toast(fl.dataset.flag === "receipt" ? "Позначку чека знято — не забудьте позначити оплату в замовленні" : "Позначку знято"); return openDialog(fid).then(loadDialogs); })
+        .then(function (r) { toast(fl.dataset.flag === "receipt" ? "Позначку чека знято — не забудьте позначити оплату в замовленні" : r && r.aiResumed ? "Позначку знято — далі знову відповідає ШІ" : "Позначку знято"); return openDialog(fid).then(loadDialogs); })
         .catch(function (ex) { fl.disabled = false; toast(ex.message, true); });
       return;
     }
@@ -2493,7 +2504,7 @@
       "</div></section>" +
       // 3. Оплата
       '<section class="wz__p" data-step="2" hidden><div class="box grid2"><h3 class="full">Оплата</h3>' +
-        '<label class="field">Спосіб<select class="inp" name="paymentType" id="noPay"><option value="COD">Накладений платіж</option><option value="PREPAID">Передоплата</option></select></label>' +
+        '<label class="field">Спосіб<select class="inp" name="paymentType" id="noPay"><option value="COD">200 ₴ зараз, решта на пошті</option><option value="PREPAID">Уся сума одразу</option></select></label>' +
         '<label class="field">Вже сплачено (передоплата), ₴<input class="inp" name="prepaidAmount" id="noPrepaid" type="number" min="0" value="0"></label>' +
         '<label class="field">Знижка, ₴<input class="inp" name="discount" id="noDiscount" type="number" min="0" value="0"></label>' +
         '<div class="full"><div class="totals" id="noTotals"></div></div>' +

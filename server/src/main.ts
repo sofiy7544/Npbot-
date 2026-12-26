@@ -314,6 +314,8 @@ async function main() {
     const waiting = () => void withLock("manager-wait", 120, () => container.managerReminder.run());
     stage10Timers.push(setInterval(waiting, 5 * 60_000));
     setTimeout(waiting, 60_000).unref();
+    // 26.12.2026: повідомлення, на які ШІ не встиг відповісти через перезапуск. Старий екземпляр за цей час уже зупинився.
+    setTimeout(() => void withLock("resume-dialogs", 600, () => container.handleIncoming.resumePending()), 75_000).unref();
     const daily = () =>
       void withLock("daily-report", 120, async () => {
         await container.dailyReport.runIfDue();

@@ -9,7 +9,7 @@ export type OrderWithItems = Order & { items: OrderItem[] };
 
 export interface OrderNotifier {
   /** Нове замовлення — повна картка + кнопка «Створити ТТН». */
-  orderCreated(order: OrderWithItems): Promise<void>;
+  orderCreated(order: OrderWithItems, opts?: { unknownSkus?: string[] }): Promise<void>;
   /** Коротке повідомлення про подію замовлення (ТТН, отримано, відмова…). */
   orderUpdate(order: Order, text: string): Promise<void>;
   /** Діалог потребує людини: нове повідомлення без ШІ, передача менеджеру тощо. */

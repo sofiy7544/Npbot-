@@ -62,6 +62,13 @@ export interface ThreadsAutoGate {
 /** Автор, якому дозволено писати в Threads без людини — лише через ThreadsAutoGate. */
 export const THREADS_AUTO_AUTHOR = "ai:auto";
 
+export type OpenOrderInfo = {
+  id: bigint; number: string; total: number; externalId: string | null; isPaid: boolean; prepaidAmount: number;
+  phone: string; name: string;
+  /** Скільки клієнт має сплатити зараз, грн. */
+  due: number;
+};
+
 export class ConversationService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -299,6 +306,42 @@ export class ConversationService {
       .catch((e) => log.warn({ conversationId: id, err: String(e) }, "conversation.mark_waiting_failed"));
   }
 
+  /** Текст нашого останнього повідомлення (null — ще не писали). */
+  async lastOutText(id: bigint): Promise<string | null> {
+    const m = await this.prisma.message.findFirst({ where: { conversationId: id, direction: "OUT" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { text: true } });
+    return m?.text ?? null;
+  }
+
+  /** ШІ знову відповів клієнту — «чекає відповіді» після збою вже неправда. Інші причини («потрібен менеджер») не чіпаємо. */
+  async clearWaiting(id: bigint, reason: string): Promise<void> {
+    await this.prisma.conversation
+      .updateMany({ where: { id, handoffReason: reason }, data: { handoffReason: null } })
+      .catch((e) => log.warn({ conversationId: id, err: String(e) }, "conversation.clear_waiting_failed"));
+  }
+
+  /**
+   * 26.12.2026: «Вирішено» в CRM — питання закрито, далі знову відповідає ШІ. Лише якщо ШІ вимкнула сама передача
+   * менеджеру; коли діалог веде менеджер (причина keepOff), не вмикаємо.
+   */
+  async resumeAi(id: bigint, keepOff: string): Promise<boolean> {
+    const r = await this.prisma.conversation.updateMany({
+      where: { id, aiEnabled: false, AND: [{ handoffReason: { not: null } }, { handoffReason: { not: keepOff } }] },
+      data: { aiEnabled: true },
+    });
+    return r.count > 0;
+  }
+
+  /** Діалоги, де останнє слово за клієнтом, а ШІ не відповів (напр. сервер перезапустили посеред відповіді). */
+  async pendingAiReplies(from: Date, to: Date): Promise<Conversation[]> {
+    const convs = await this.prisma.conversation.findMany({
+      where: { aiEnabled: true, handoffReason: null, optOut: false, unreadCount: { gt: 0 }, status: { not: "CLOSED" }, channel: { not: "THREADS" }, lastMessageAt: { gte: from, lte: to } },
+      orderBy: { lastMessageAt: "asc" },
+      take: 30,
+      include: { messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 } },
+    });
+    return convs.filter((c) => c.messages[0]?.direction === "IN").map(({ messages: _m, ...c }) => c);
+  }
+
   /** Менеджер узяв діалог: знімає «потрібен менеджер» і «чек отримано» (чернетки — відхилено). */
   async resolveFlags(id: bigint, manager: string, opts: { handoff?: boolean; receipt?: boolean } = { handoff: true, receipt: true }): Promise<void> {
     const data: Prisma.ConversationUpdateInput = {};
@@ -310,6 +353,12 @@ export class ConversationService {
         .updateMany({ where: { conversationId: id, status: "PENDING", handoff: { not: null }, conversation: { channel: { not: "THREADS" } } }, data: { status: "REJECTED", approvedBy: manager } })
         .catch(() => {});
     }
+  }
+
+  /** Чи чекаємо від клієнта оплату: є неоплачене замовлення, або реквізити вже надіслано, а замовлення ще не завели. */
+  async awaitsPayment(conv: Pick<Conversation, "id" | "requisitesSentAt">): Promise<boolean> {
+    if (await this.openOrderId(conv.id)) return true;
+    return conv.requisitesSentAt !== null && (await this.prisma.order.count({ where: { conversationId: conv.id } })) === 0;
   }
 
   /** Останнє незакрите й неоплачене замовлення діалогу (для чека). */
@@ -326,9 +375,11 @@ export class ConversationService {
    * Аудит 18.12.2026: відкрите замовлення діалогу і сума «сплатити зараз», порахована СЕРВЕРОМ
    * (наложка — передоплата, повна оплата — уся сума). Суму від ШІ для оплати більше не беремо.
    */
-  async openOrderDue(id: bigint): Promise<{ id: bigint; due: number } | null> {
-    const o = await this.prisma.order.findFirst({
-      where: { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
+  async openOrderDue(id: bigint, prefer?: bigint): Promise<{ id: bigint; due: number } | null> {
+    const open = { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } } satisfies Prisma.OrderWhereInput;
+    const mine = prefer ? await this.prisma.order.findFirst({ where: { ...open, id: prefer } }) : null;
+    const o = mine ?? await this.prisma.order.findFirst({
+      where: open,
       orderBy: { createdAt: "desc" },
     });
     return o ? { id: o.id, due: amountDueNow(o) } : null;
@@ -338,14 +389,13 @@ export class ConversationService {
     return (await this.prisma.order.findUnique({ where: { id: orderId }, select: { number: true } }))?.number ?? null;
   }
 
-  /** Активне (неоплачене, NEW|CONFIRMED) замовлення діалогу з деталями — щоб не створювати дубль. null — немає. */
-  async openOrderInfo(id: bigint): Promise<{ id: bigint; number: string; total: number; externalId: string | null } | null> {
-    const o = await this.prisma.order.findFirst({
-      where: { conversationId: id, isPaid: false, status: { in: ["NEW", "CONFIRMED"] } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, number: true, total: true, externalId: true },
-    });
-    return o ? { id: o.id, number: o.number, total: Number(o.total), externalId: o.externalId } : null;
+  /** Усі замовлення діалогу в роботі (NEW | CONFIRMED), і оплачені; новіші — першими. */
+  async openOrders(id: bigint): Promise<OpenOrderInfo[]> {
+    const rows = await this.prisma.order.findMany({ where: { conversationId: id, status: { in: ["NEW", "CONFIRMED"] } }, orderBy: { createdAt: "desc" }, take: 20 });
+    return rows.map((o) => ({
+      id: o.id, number: o.number, total: Number(o.total), externalId: o.externalId, isPaid: o.isPaid, prepaidAmount: o.prepaidAmount,
+      phone: o.phone, name: `${o.lastName} ${o.firstName}`.trim(), due: amountDueNow(o),
+    }));
   }
 
   async markRequisitesSent(id: bigint): Promise<void> {

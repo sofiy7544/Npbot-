@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { HttpDeps } from "./server.js";
 import { badRequest, idOf, money, nullableStr, type CrmCtx } from "./route-helpers.js";
 import { amountDueNow } from "../../domain/miniapp.js";
-import { codFee, shippingCost } from "../../domain/shop-rules.js";
+import { codFee, prepaidExcess, prepaidExcessMessage, shippingCost } from "../../domain/shop-rules.js";
 import { serial } from "../../shared/serial.js";
 import { BULK_MAX, BULK_ORDER_STATUSES, bulkOrderSkip, bulkSummary } from "../../domain/bulk-rules.js";
 
@@ -178,6 +178,9 @@ export async function registerCrmOrderRoutes(crm: FastifyInstance, deps: HttpDep
     }
 
     const goods = items.reduce((s, i) => s + i.unitPrice * i.qty, 0) - (b.discount ?? 0);
+    // 26.12.2026: перевіряємо до створення — інакше замовлення з'явилось би без записаної передоплати.
+    const money = { total: Math.max(0, goods), shippingCost: 0, prepaidAmount: b.prepaidAmount ?? 0 };
+    if (prepaidExcess(money) > 0) return reply.code(400).send({ ok: false, error: prepaidExcessMessage(money) });
     const r = await orders.create(
       {
         source,

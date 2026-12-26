@@ -8,7 +8,7 @@ import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
 import { sitePaymentApplies, sitePaymentDue, sitePaymentMessage, sitePaymentOk } from "../../../domain/site-payment.js";
-import { codPaidShortfall, codPaidShortfallMessage, orderTerms, paymentState, prepayRequired } from "../../../domain/shop-rules.js";
+import { codPaidShortfall, codPaidShortfallMessage, orderTerms, paymentState, prepaidExcess, prepaidExcessMessage, prepayRequired } from "../../../domain/shop-rules.js";
 import { codPrepayNeed, incomingPaymentPlan } from "../../../domain/incoming-payment.js";
 import type { OrderNotifier, OrderWithItems } from "../../ports/notifier.js";
 import { type Result, ok, err, AppError } from "../../../shared/result.js";
@@ -156,12 +156,13 @@ export class OrderService {
     }
     if (input.items.some((it) => !it.unitPrice)) warnings.push({ kind: "item_without_price" });
     // Етап 7: артикул, якого немає в «Товарах» (напр. stanley-quencher-30 з лендингу) — приймаємо, але позначаємо.
+    let unknown: string[] = [];
     const skus = [...new Set(input.items.map((it) => it.sku))];
     if (skus.length) {
       const known = new Set(
         (await this.prisma.product.findMany({ where: { sku: { in: skus } }, select: { sku: true } }).catch(() => skus.map((sku) => ({ sku })))).map((p) => p.sku),
       );
-      const unknown = skus.filter((s) => !known.has(s));
+      unknown = skus.filter((s) => !known.has(s));
       if (unknown.length) warnings.push({ kind: "unknown_product", skus: unknown });
     }
 
@@ -247,7 +248,7 @@ export class OrderService {
 
       log.info({ orderId: order.id, number: order.number, source: order.source, total: order.total }, "order.created");
       if (this.stock) await this.stock.orderCreated(order.id, actor, { defer: input.deferStock === true });
-      void this.notifier.orderCreated(order).catch((e) => log.warn({ err: String(e) }, "order.notify_failed"));
+      void this.notifier.orderCreated(order, unknown.length ? { unknownSkus: unknown } : {}).catch((e) => log.warn({ err: String(e) }, "order.notify_failed"));
       return ok({ order, created: true });
     } catch (e) {
       // Гонка двох однакових запитів: другий упирається в unique(externalId).
@@ -297,6 +298,9 @@ export class OrderService {
     if ((current.courierAddress ?? "") !== (input.courierAddress ?? "")) changes.push("адреса кур'єра");
     if (current.phone !== (phone?.value ?? input.phone.trim())) changes.push("телефон");
     if (`${current.lastName} ${current.firstName}`.trim() !== `${input.lastName} ${input.firstName}`.trim()) changes.push("ПІБ");
+    // 26.12.2026: місто й побажання теж — інакше в групі видно «змінено», а що саме — ні.
+    if (current.cityName.trim() !== input.cityName.trim()) changes.push(`місто: ${current.cityName || "—"}→${input.cityName.trim()}`);
+    if (input.comment != null && (current.comment ?? "") !== input.comment) changes.push(`побажання: ${input.comment.slice(0, 200)}`);
     if (current.total !== total) changes.push(`сума: ${current.total}→${total} грн`);
 
     const order = await this.prisma.order.update({
@@ -455,6 +459,10 @@ export class OrderService {
   ): Promise<Result<Order>> {
     const before = await this.prisma.order.findUnique({ where: { id } });
     if (!before) return err(new AppError("db.not_found", "Замовлення не знайдено", { id: String(id) }));
+    // Оплату змінили, поки ми рахували (банк / менеджер водночас) — конфлікт, а не помилка введення: викликач перечитає.
+    if (opts.expect && (before.prepaidAmount !== opts.expect.prepaidAmount || before.isPaid !== opts.expect.isPaid)) {
+      return err(new AppError("db.conflict", "Замовлення щойно змінили — спробуйте ще раз", { id: String(id) }));
+    }
 
     // 18.12.2026: замовлення з сайту — спершу оплата. Без неї не підтверджуємо й не відправляємо;
     // щойно оплату (передоплату) записано — нове замовлення підтверджується саме.
@@ -516,6 +524,20 @@ export class OrderService {
       };
       const short = codPaidShortfall(after);
       if (short > 0) return err(new AppError("validation.cod_paid_partial", codPaidShortfallMessage(after, short), { short }));
+      // 26.12.2026: внесли всю суму товарів — це «оплачено» (інакше ТТН просила б оплату ще раз); більше за суму — помилка вводу.
+      // Банківські записи (opts.expect) сюди не потрапляють: їх рахує incoming-payment.ts.
+      if ("prepaidAmount" in changed && !opts.expect) {
+        if (prepaidExcess(after) > 0) return err(new AppError("validation.invalid_input", prepaidExcessMessage(after), { prepaid: after.prepaidAmount }));
+        if (after.prepaidAmount > 0 && prepaidExcess({ ...after, prepaidAmount: after.prepaidAmount + 1 }) > 0 && !before.isPaid && patch.isPaid === undefined) {
+          data.isPaid = true;
+          changed.isPaid = true;
+        }
+      }
+      // Змінили спосіб оплати — потрібна передоплата рахується заново (наложка — 200 ₴, повна оплата — 0).
+      if ("paymentType" in changed && patch.prepayRequired === undefined) {
+        const need = prepayRequired(after.paymentType, after.total);
+        if (need !== before.prepayRequired) data.prepayRequired = changed.prepayRequired = need;
+      }
     }
     // Етап 7: відповідальний менеджер — окремою подією «assigned».
     if (patch.assigneeId !== undefined && patch.assigneeId !== before.assigneeId) {

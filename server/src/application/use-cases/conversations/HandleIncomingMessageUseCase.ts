@@ -12,8 +12,8 @@ import { type ConversationService, type EchoInput, type IncomingInput, outsideWi
 import type { AgentOutcome, SalesAgent } from "./SalesAgent.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { esc } from "../../../shared/html.js";
-import { WAITING_REASON, isClosingMessage } from "../../../domain/manager-wait.js";
-import { OPT_OUT_REPLY, RECEIPT_THANKS, isOptOut, isReceiptAttachment } from "../../../domain/sales-playbook.js";
+import { WAITING_REASON, answersQuestion, isClosingMessage } from "../../../domain/manager-wait.js";
+import { OPT_OUT_REPLY, RECEIPT_THANKS, isOptOut, looksLikeReceipt } from "../../../domain/sales-playbook.js";
 
 const log = makeLogger("conversations.incoming");
 
@@ -99,11 +99,14 @@ export class HandleIncomingMessageUseCase {
     }
 
     // Етап 10: фото / PDF чека після реквізитів — позначка для менеджера; оплату НЕ підтверджуємо.
-    if (isReceiptAttachment(input.meta) && (conv.requisitesSentAt || (await this.d.conversations.openOrderId(conv.id)))) {
+    // 26.12.2026: фото з підписом-питанням чеком не вважаємо, і без неоплаченого замовлення — теж.
+    if (looksLikeReceipt(input.text, input.meta) && (await this.d.conversations.awaitsPayment(conv))) {
       const src = input.channel === "TELEGRAM" && /^-?\d+$/.test(input.externalThreadId) && /^\d+$/.test(input.externalId ?? "")
         ? { chatId: Number(input.externalThreadId), messageId: Number(input.externalId) }
         : null;
       await this.receipt(conv, aiActive, src);
+      // Діалог веде менеджер — клієнт чекає саме його: нагадуємо, як і про звичайне повідомлення.
+      if (!aiActive) await this.d.conversations.markWaiting(conv.id, WAITING_REASON);
       return { status: "manager", conversationId: conv.id };
     }
 
@@ -119,7 +122,7 @@ export class HandleIncomingMessageUseCase {
         await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
       }
       // 26.12.2026: груп для діалогів може не бути — кличемо адмінів в особисті й ставимо позначку, за якою йдуть нагадування.
-      if (!isClosingMessage(input.text)) {
+      if (!isClosingMessage(input.text) || answersQuestion(input.text, await this.d.conversations.lastOutText(conv.id))) {
         await this.d.conversations.markWaiting(conv.id, WAITING_REASON);
         await this.dm(conv, `💬 <b>Клієнт чекає на відповідь</b>`, preview(input.text), true);
       }
@@ -190,6 +193,24 @@ export class HandleIncomingMessageUseCase {
     return state.done;
   }
 
+  /**
+   * 26.12.2026: черга відповідей живе в пам'яті — перезапуск сервера її губив, і клієнт лишався без відповіді.
+   * Після старту добираємо діалоги, де останнє слово за клієнтом. Старші за maxAgeMs не чіпаємо.
+   */
+  async resumePending(now = new Date(), maxAgeMs = 6 * 3600_000): Promise<number> {
+    if (!this.agent() || !(await this.globalAi())) return 0;
+    // Останні 30 с — можливо, саме зараз відповідає звичайний потік.
+    const convs = await this.d.conversations.pendingAiReplies(new Date(now.getTime() - maxAgeMs), new Date(now.getTime() - 30_000));
+    let n = 0;
+    for (const conv of convs) {
+      if (this.running.has(String(conv.id)) || !(await this.d.conversations.channelEnabled(conv.channel))) continue;
+      await this.schedule(conv);
+      n++;
+    }
+    if (n) log.info({ resumed: n }, "incoming.resumed_after_restart");
+    return n;
+  }
+
   private async globalAi(): Promise<boolean> {
     if (!this.d.aiEnabled) return true;
     return this.d.aiEnabled().catch(() => true);
@@ -220,6 +241,8 @@ export class HandleIncomingMessageUseCase {
       return;
     }
     log.info({ conversationId: conv.id, outcome: outcome.kind }, "agent.done");
+    // Після збою ШІ стояло «клієнт чекає» — тепер відповіли, менеджера більше не турбуємо.
+    if (outcome.kind === "replied" && !outcome.handedOff) await this.d.conversations.clearWaiting(conv.id, WAITING_REASON);
     if (outcome.kind === "replied" && !outcome.handedOff) {
       // Аудит 22.12.2026: поки ШІ відповідав, клієнт написав ще раз — позначку «непрочитане» не знімаємо:
       // на нове повідомлення відповість повторний запуск (і тоді вже зніме).

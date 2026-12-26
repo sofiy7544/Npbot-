@@ -75,13 +75,25 @@ export function orderTerms(o: Pick<OrderMoney, "paymentType" | "total" | "shippi
  * а сплачено менше, ніж сума товарів. 0 — усе гаразд (не наложка, не «оплачено» або сплачено все).
  */
 export function codPaidShortfall(o: Pick<OrderMoney, "isPaid" | "total" | "shippingCost" | "prepaidAmount"> & { paymentType: PaymentType | string }): number {
-  if (o.paymentType !== "COD" || !o.isPaid) return 0;
+  if (!o.isPaid) return 0;
+  // 26.12.2026: «повна оплата» теж — якщо записано лише частину (0 < передоплата < сума). Без запису суми
+  // (prepaidAmount = 0) «оплачено» на повній оплаті означає всю суму, як і раніше.
+  if (o.paymentType !== "COD" && o.prepaidAmount <= 0) return 0;
   return Math.max(0, o.total - o.shippingCost - o.prepaidAmount);
+}
+
+/** 26.12.2026: внесено більше, ніж коштують товари, — друкарська помилка. Повертає зайве (грн) або 0. */
+export function prepaidExcess(o: Pick<OrderMoney, "total" | "shippingCost" | "prepaidAmount">): number {
+  return Math.max(0, o.prepaidAmount - Math.max(0, o.total - o.shippingCost));
+}
+
+export function prepaidExcessMessage(o: Pick<OrderMoney, "total" | "shippingCost" | "prepaidAmount">): string {
+  return `Передоплата ${o.prepaidAmount} ₴ більша за суму замовлення ${Math.max(0, o.total - o.shippingCost)} ₴ — перевірте число.`;
 }
 
 /** Текст помилки для CRM / Telegram, коли codPaidShortfall > 0. */
 export function codPaidShortfallMessage(o: Pick<OrderMoney, "total" | "shippingCost" | "prepaidAmount">, short: number): string {
-  return `Замовлення з накладеним платежем позначене «оплачено», але сплачено лише ${o.prepaidAmount} ₴ із ${o.total - o.shippingCost} ₴ — ` +
+  return `Замовлення позначене «оплачено», але сплачено лише ${o.prepaidAmount} ₴ із ${o.total - o.shippingCost} ₴ — ` +
     `ТТН вийшла б без наложки, і ${short} ₴ ніхто б не зібрав. Зніміть «оплачено» (тоді на пошті буде ${short} ₴) ` +
     `або, якщо клієнт сплатив усю суму, натисніть «Оплачено повністю».`;
 }

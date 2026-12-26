@@ -47,3 +47,10 @@ so a message that arrived mid-run stays last → the rerun answers it, and `dete
 failures also go to admin DMs + `markWaiting`. If the AI promises a manager without calling `handoff_to_manager`, the server calls one itself
 (`promisesManager`, keepAi). Site orders are not linked to the chat: tool `find_site_order` → `CustomerOrders.attachByNumber` links one ONLY
 when both the order number and its phone match (5 misses per dialog per day). Rules: `domain/manager-wait.ts`. Test: `npm run test:manager-wait`.
+
+**26.12.2026 (audit, packages A + B):** `create_order` has `intent` new | change: another person (name AND phone differ) is a separate order only
+with `new`; without intent the bot asks; an order with money in is never rewritten to another person. The fingerprint also covers city, name,
+delivery, payment and comment, so such edits reach `OrderService.revise`; a changed «pay now» sum allows one new link (`ToolCtx.payOrderId`).
+`detectHandoff` works per sentence and tells pre-purchase questions from real problems (`real()`); `keepAi` rules (discount, voice) leave the AI on.
+A photo is a receipt only via `looksLikeReceipt` + `awaitsPayment`. CRM «Вирішено» → `resumeAi` (not when a manager leads the dialog).
+`resumePending` (75 s after start) answers dialogs whose last message is the customer's. Phrases: `src/domain/handoff-rules.test.ts`.

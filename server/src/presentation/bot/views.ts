@@ -19,11 +19,12 @@ export function renderPreview(d: OrderDraft, isReady: boolean): string {
   const whLabel = d.warehouseType === "courier" ? `Кур'єр: ${escape(d.courierAddress ?? "—")}` :
     `${d.warehouseType === "postomat" ? "Поштомат" : "Відділення"} ${d.warehouseNumber ? `№${escape(d.warehouseNumber)}` : ""}`;
   lines.push(`${ICON[d.fieldStatus.warehouse ?? "missing"]} <b>Доставка:</b> ${whLabel}`);
-  if (d.cost) lines.push(`💰 <b>Оголошена вартість:</b> ${d.cost} ₴`);
+  // 26.12.2026: завжди показуємо — без суми в тексті посилка пішла б з вартістю 1 ₴.
+  lines.push(d.cost ? `💰 <b>Оголошена вартість:</b> ${d.cost} ₴` : "⚠️ <b>Оголошена вартість:</b> 1 ₴ — суми в тексті немає");
   // Аудит 22.12.2026: рівно те, що піде в ТТН. Раніше тут було «Накладений (готівка)», а ТТН ішла без наложки.
   lines.push(
     d.codMissing
-      ? "❌ <b>Накладений платіж:</b> у тексті є, а суми немає — допишіть, напр. «наложка 2800»"
+      ? "❌ <b>Накладений платіж:</b> сума незрозуміла — допишіть, напр. «наложка 2800»"
       : d.codAmount
         ? `💵 <b>Накладений платіж:</b> ${d.codAmount} ₴ — отримувач сплатить на пошті`
         : "💵 <b>Накладений платіж:</b> немає — посилку видадуть без оплати",

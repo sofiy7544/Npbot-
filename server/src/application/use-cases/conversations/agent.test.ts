@@ -414,6 +414,38 @@ async function duplicateAndRequisitesGuards() {
   const stillOne = await prisma.order.findFirstOrThrow({ where: { conversationId: c.id }, include: { items: true } });
   ok(stillOne.items.length === 1 && stillOne.items[0]!.qty === 1, "revise: items untouched when change needs a manager", stillOne.items.map((i) => i.qty));
 
+  // 26.12.2026: змінились місто, ПІБ, оплата — раніше це губилось як «вже існує».
+  const once = async (input: Record<string, unknown>, more: Array<() => ReturnType<typeof msg>> = []) => {
+    const t = scripted([() => msg([toolUse("create_order", input)], "tool_use"), ...more, () => msg([text("Готово.")], "end_turn")]);
+    const r = await buildReq(t.llm).execute({ channel: "INSTAGRAM", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: "Змініть, будь ласка." });
+    if (r.status === "ai") await r.done;
+    return toolResults(t.calls[1]!).at(-1)!.content;
+  };
+  const wh7 = { ...base, warehouse_number: "7", warehouse_ref: "WH-7" };
+  const rc = await once({ ...wh7, city_name: "Львів", last_name: "Ковальчук", intent: "change" });
+  const moved = await prisma.order.findFirstOrThrow({ where: { conversationId: c.id }, include: { events: { orderBy: { id: "desc" }, take: 1 } } });
+  ok(rc.includes("оновлено") && moved.cityName === "Львів" && moved.lastName === "Ковальчук", "change: city and name are saved", { rc, city: moved.cityName });
+  ok(JSON.stringify(moved.events[0]!.payload).includes("місто: Київ→Львів"), "change: the group note names the city", moved.events[0]);
+  const links0 = await reqCount(c.id);
+  const lviv = { ...wh7, city_name: "Львів", last_name: "Ковальчук" };
+  const rp = await once({ ...lviv, payment_type: "PREPAID", intent: "change" }, [() => msg([toolUse("send_requisites", { amount: 1 })], "tool_use")]);
+  const full = await prisma.order.findFirstOrThrow({ where: { conversationId: c.id } });
+  ok(rp.includes("send_requisites") && full.paymentType === "PREPAID" && linkAmounts.at(-1) === full.total && (await reqCount(c.id)) === links0 + 1, "change: COD → full payment sends a new link for the full sum", { linkAmounts });
+
+  // Те саме подрузі: перше замовлення не переписуємо.
+  const friend = { ...wh7, first_name: "Ірина", last_name: "Бойко", phone: "+380670000977" };
+  const ask = await once(friend);
+  ok(ask.includes("Запитай клієнта") && (await prisma.order.count({ where: { conversationId: c.id } })) === 1, "friend: no intent → the bot asks, nothing is overwritten", ask);
+  const mk = await once({ ...friend, intent: "new" });
+  const two = await prisma.order.findMany({ where: { conversationId: c.id }, orderBy: { id: "asc" } });
+  ok(mk.includes("Замовлення створено") && two.length === 2 && two[0]!.lastName === "Ковальчук" && two[1]!.lastName === "Бойко", "friend: intent new → a separate order, the first one is intact", mk);
+  const again = await once({ ...lviv, payment_type: "PREPAID", intent: "new" });
+  ok(again.includes("вже існує") && (await prisma.order.count({ where: { conversationId: c.id } })) === 2, "friend: repeating the first order does not touch the second", again);
+  await prisma.order.update({ where: { id: two[0]!.id }, data: { prepaidAmount: 200 } });
+  await prisma.order.update({ where: { id: two[1]!.id }, data: { status: "CANCELLED" } });
+  const paidMove = await once({ ...friend, last_name: "Шевчук", phone: "+380670000978", intent: "change" });
+  ok(paidMove.includes("handoff_to_manager") && (await prisma.order.findUniqueOrThrow({ where: { id: two[0]!.id } })).lastName === "Ковальчук", "paid-in order is not rewritten to another person", paidMove);
+
   // Хід 3: повторне send_requisites — не спамимо
   const before = await reqCount(c.id);
   const t3 = scripted([

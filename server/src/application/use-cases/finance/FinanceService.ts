@@ -59,7 +59,7 @@ export class FinanceService {
       // Борг «в дорозі»: наложка, яку ще має отримати НП (поточний стан, не за період).
       p.order.findMany({ where: { status: "SHIPPED", paymentType: "COD", isPaid: false }, select: { total: true, prepaidAmount: true } }),
       // Чекають оплати: передоплатні замовлення в роботі, ще не сплачені.
-      p.order.findMany({ where: { status: { in: ["NEW", "CONFIRMED"] }, paymentType: { not: "COD" }, isPaid: false }, select: { total: true } }),
+      p.order.findMany({ where: { status: { in: ["NEW", "CONFIRMED"] }, paymentType: { not: "COD" }, isPaid: false }, select: { total: true, prepaidAmount: true } }),
       p.productCostChange.groupBy({ by: ["sku"] }).then((r) => r.length),
       p.product.count({ where: { isActive: true } }),
     ]);
@@ -79,7 +79,7 @@ export class FinanceService {
     return {
       ...r,
       receivables: { orders: transit.length, sum: transit.reduce((s, o) => s + Math.max(0, o.total - Math.min(o.prepaidAmount, o.total)), 0) },
-      awaitingPayment: { orders: unpaid.length, sum: unpaid.reduce((s, o) => s + o.total, 0) },
+      awaitingPayment: { orders: unpaid.length, sum: unpaid.reduce((s, o) => s + Math.max(0, o.total - o.prepaidAmount), 0) },
       costsSet,
       products,
     };
