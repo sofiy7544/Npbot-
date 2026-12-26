@@ -101,6 +101,7 @@ import { MediaLibrary } from "./application/use-cases/media/MediaLibrary.js";
 import { ClientService } from "./application/use-cases/clients/ClientService.js";
 import { DailyReportService } from "./application/use-cases/admin/DailyReportService.js";
 import { FollowUpService } from "./application/use-cases/conversations/FollowUpService.js";
+import { ManagerReminderService } from "./application/use-cases/conversations/ManagerReminderService.js";
 import { isMockMode } from "./infrastructure/nova-poshta/np-mock.js";
 import { MiniAppService } from "./application/use-cases/miniapp/MiniAppService.js";
 import { CustomerOrderUpdates } from "./application/use-cases/orders/CustomerOrderUpdates.js";
@@ -571,6 +572,13 @@ export async function buildContainer() {
     send: async (conv, author, text, meta) => ({ ok: (await conversationService.sendToCustomer(conv, author, text, meta)).ok }),
     enabled: async () => (await settings.get("followup.enabled")) && (await settings.get("ai.enabled")),
     channelEnabled: (ch) => conversationService.channelEnabled(ch),
+  });
+  // 26.12.2026: покупець чекає менеджера — нагадування адмінам в особисті, доки не відповіли.
+  const managerReminder = new ManagerReminderService({
+    prisma,
+    admins: () => (adminNotifier.targets().length ? adminNotifier : null),
+    channelEnabled: (ch) => conversationService.channelEnabled(ch),
+    publicUrl: () => config.PUBLIC_URL,
   });
   // Подія «нове повідомлення» на вузлі каналу (Instagram / Facebook / Telegram) → сервер → база.
   const handleIncoming = Object.assign(Object.create(handleIncomingRaw) as HandleIncomingMessageUseCase, {
@@ -1047,6 +1055,7 @@ export async function buildContainer() {
     mediaLibrary,
     clients,
     followUp,
+    managerReminder,
     dailyReport,
     // етап 12
     miniApp,

@@ -21,6 +21,7 @@ import {
 } from "../../../domain/customer-cancel.js";
 import type { OrderService } from "../orders/OrderService.js";
 import type { ConversationService } from "../conversations/ConversationService.js";
+import { Phone } from "../../../domain/value-objects/Phone.js";
 import { makeLogger } from "../../../shared/logger.js";
 
 const log = makeLogger("bot.customer_orders");
@@ -39,7 +40,21 @@ export type CancelOutcome =
   | { ok: true; number: string; toldInDialog: boolean }
   | { ok: false; reason: string };
 
+/** Пошук замовлення з сайту за номером і телефоном. manager — показати сам бот не може (інший діалог / забагато спроб). */
+export type AttachOutcome =
+  | { kind: "linked"; line: CustomerOrderLine }
+  | { kind: "need_number" }
+  | { kind: "not_found" }
+  | { kind: "bad_phone" }
+  | { kind: "manager" };
+
+const ATTACH_MAX_AGE_MS = 60 * 86_400_000;
+/** Невдалих спроб на діалог за добу: щоб чужі номери не підбирали. */
+const ATTACH_MAX_MISSES = 5;
+
 export class CustomerOrders {
+  private readonly misses = new Map<string, { n: number; from: number }>();
+
   constructor(private readonly d: CustomerOrdersDeps) {}
 
   /** Чиї замовлення: клієнт із цим Telegram-id (номер підтверджено Telegram) або діалог з ботом. */
@@ -99,6 +114,46 @@ export class CustomerOrders {
     const buttons = tg ? lines.filter((l) => l.cancellable).map((l) => [cancelButton(l.id, l.number)]) : [];
     const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
     return { lines, sent: r.ok, buttons: buttons.length > 0 };
+  }
+
+  /**
+   * 26.12.2026: замовлення з сайту не прив'язане до чату. Прив'язуємо лише коли збіглися І номер, І телефон замовлення:
+   * сам телефон чи сам номер може знати стороння людина, тому за ними деталей не показуємо.
+   */
+  async attachByNumber(conv: Conversation, number: string | null, phoneRaw: string): Promise<AttachOutcome> {
+    const key = String(conv.id);
+    const now = Date.now();
+    const seen = this.misses.get(key);
+    const m = seen && now - seen.from < 86_400_000 ? seen : { n: 0, from: now };
+    if (m.n >= ATTACH_MAX_MISSES) return { kind: "manager" };
+    const miss = (): AttachOutcome => {
+      this.misses.set(key, { ...m, n: m.n + 1 });
+      return { kind: "not_found" };
+    };
+    const phone = Phone.tryParse(phoneRaw)?.value;
+    if (!phone) return { kind: "bad_phone" };
+    // Без номера навіть не шукаємо: сам факт «замовлення з таким телефоном є» — теж чужі дані.
+    const want = /(\d+)\s*$/.exec(number ?? "")?.[1];
+    if (!want) return { kind: "need_number" };
+    const rows = await this.d.prisma.order.findMany({
+      where: { phone, externalId: { startsWith: "site:" }, createdAt: { gte: new Date(now - ATTACH_MAX_AGE_MS) } },
+      select: { id: true, number: true, conversationId: true, customerId: true },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    if (!rows.length) return miss();
+    const o = rows.find((r) => /(\d+)\s*$/.exec(r.number)?.[1] === want);
+    if (!o) return miss();
+    if (o.conversationId !== conv.id) {
+      // Умовно: замовлення, яке вже веде інший діалог, не забираємо.
+      const claimed = await this.d.prisma.order.updateMany({ where: { id: o.id, conversationId: null }, data: { conversationId: conv.id } });
+      if (!claimed.count) return { kind: "manager" };
+      await this.d.prisma.orderEvent.create({ data: { orderId: o.id, type: "dialog_linked", actor: "ai:orders", payload: { conversationId: key } } }).catch((e) => log.warn({ err: String(e) }, "attach.event_failed"));
+      if (o.customerId) await this.d.prisma.conversation.updateMany({ where: { id: conv.id, customerId: null }, data: { customerId: o.customerId } });
+      log.info({ orderId: String(o.id), conversationId: key }, "customer_order.linked");
+    }
+    const line = (await this.query({ id: o.id }, false))[0];
+    return line ? { kind: "linked", line } : { kind: "not_found" };
   }
 
   /** Для кнопки «Скасувати»: замовлення, якщо воно цього клієнта (інакше null). */

@@ -40,3 +40,10 @@ orders list `showInDialog(conv, replyTo)`) carries `meta.replyTo` = the IN messa
 the final text. `inTalkOrder(history)` (used by `toApiMessages` and `freshCustomerText`) puts those right after that message,
 so a message that arrived mid-run stays last → the rerun answers it, and `detectHandoff` rules see it. `runOnce` does not
 `markRead` when a rerun is pending. Test: `lockWithPayLink` + the «гравіювання» case in `agent.test.ts` (`npm run test:agent`).
+
+**26.12.2026 — waiting customers and site orders:** `handoffReason` + no `manager*` message after `handoffAt` = the customer waits;
+`ManagerReminderService` (timer in `main.ts`, every 5 min; state in Setting `dialogs.wait_reminders`) DMs the admins after 15 min, 1, 3, 6,
+12, 24, 48 h, 9:00–22:00 Kyiv. Group alerts reach nobody when no chat has `notifyDialogs`, so new messages in a manager-led dialog and AI
+failures also go to admin DMs + `markWaiting`. If the AI promises a manager without calling `handoff_to_manager`, the server calls one itself
+(`promisesManager`, keepAi). Site orders are not linked to the chat: tool `find_site_order` → `CustomerOrders.attachByNumber` links one ONLY
+when both the order number and its phone match (5 misses per dialog per day). Rules: `domain/manager-wait.ts`. Test: `npm run test:manager-wait`.

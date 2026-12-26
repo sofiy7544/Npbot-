@@ -11,6 +11,8 @@ import type { OrderNotifier } from "../../ports/notifier.js";
 import { type ConversationService, type EchoInput, type IncomingInput, outsideWindow } from "./ConversationService.js";
 import type { AgentOutcome, SalesAgent } from "./SalesAgent.js";
 import { makeLogger } from "../../../shared/logger.js";
+import { esc } from "../../../shared/html.js";
+import { WAITING_REASON, isClosingMessage } from "../../../domain/manager-wait.js";
 import { OPT_OUT_REPLY, RECEIPT_THANKS, isOptOut, isReceiptAttachment } from "../../../domain/sales-playbook.js";
 
 const log = makeLogger("conversations.incoming");
@@ -48,7 +50,11 @@ export type HandleIncomingResult =
 /** Відповідь клієнту, коли діалог веде менеджер, а він ще не відповів. */
 export const HOLD_ACK = "Дякуємо за повідомлення! 🤍 Передали менеджеру — відповімо найближчим часом.";
 
+/** Адмінам в особисті про повідомлення в діалозі менеджера — не частіше (далі нагадує ManagerReminderService). */
+const DM_PAUSE_MS = 10 * 60_000;
+
 export class HandleIncomingMessageUseCase {
+  private readonly lastDm = new Map<string, number>();
   private readonly running = new Map<string, { pending: boolean; done: Promise<void> }>();
 
   constructor(private readonly d: HandleIncomingDeps) {}
@@ -111,6 +117,11 @@ export class HandleIncomingMessageUseCase {
       if (conv.unreadCount <= 1 || every) {
         const why = !this.agent() || !aiOn ? "ШІ-асистент вимкнений" : "діалог веде менеджер";
         await this.alert(conv, `💬 Нове повідомлення (${why}):\n${preview(input.text)}`);
+      }
+      // 26.12.2026: груп для діалогів може не бути — кличемо адмінів в особисті й ставимо позначку, за якою йдуть нагадування.
+      if (!isClosingMessage(input.text)) {
+        await this.d.conversations.markWaiting(conv.id, WAITING_REASON);
+        await this.dm(conv, `💬 <b>Клієнт чекає на відповідь</b>`, preview(input.text), true);
       }
       return { status: "manager", conversationId: conv.id };
     }
@@ -204,6 +215,8 @@ export class HandleIncomingMessageUseCase {
     } catch (e) {
       log.error({ conversationId: conv.id, err: e instanceof Error ? e.message : String(e) }, "agent.crashed");
       await this.alert(conv, "⚠️ ШІ-асистент зламався на цьому діалозі. Відповідайте вручну.");
+      await this.d.conversations.markWaiting(conv.id, WAITING_REASON);
+      await this.dm(conv, "⚠️ <b>ШІ-асистент зламався на діалозі</b>", "Відповідайте вручну.");
       return;
     }
     log.info({ conversationId: conv.id, outcome: outcome.kind }, "agent.done");
@@ -235,6 +248,18 @@ export class HandleIncomingMessageUseCase {
       const r = await this.d.conversations.sendToCustomer(conv, "ai", RECEIPT_THANKS).catch(() => null);
       if (r?.ok) await this.d.conversations.markRead(conv.id);
     }
+  }
+
+  /** Адмінам в особисті. title — готовий HTML, body — текст (екрануємо). */
+  private async dm(conv: Conversation, title: string, body: string, throttle = false): Promise<void> {
+    if (!this.d.admins) return;
+    const key = String(conv.id);
+    if (throttle && Date.now() - (this.lastDm.get(key) ?? 0) < DM_PAUSE_MS) return;
+    const n = await this.d.admins.send(`${title} · ${conv.title ? esc(conv.title) : `діалог #${key}`}\n${esc(body)}`).catch((e) => {
+      log.warn({ err: e instanceof Error ? e.message : String(e) }, "admin_dm.failed");
+      return 0;
+    });
+    if (throttle && n > 0) this.lastDm.set(key, Date.now());
   }
 
   private async alert(conv: Conversation, text: string): Promise<void> {

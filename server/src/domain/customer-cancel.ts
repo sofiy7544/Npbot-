@@ -73,9 +73,13 @@ const STATUS_UK: Record<string, string> = {
 
 const money = (n: number) => `${Math.round(n).toLocaleString("uk-UA").replace(/\u00a0/g, " ")} грн`;
 
+export const NO_LINKED_ORDERS =
+  "Поки не бачу замовлень, прив'язаних до цього чату 🤍 Якщо Ви оформили замовлення на сайті, напишіть, будь ласка, його номер і телефон, вказаний у замовленні, — знайду.";
+
 /** Список для клієнта (звичайний текст, без HTML — іде і в CRM «Діалоги»). */
 export function customerOrdersText(orders: CustomerOrderLine[]): string {
-  if (!orders.length) return "Зараз у Вас немає активних замовлень 🤍";
+  // 26.12.2026: замовлення з сайту до чату не прив'язане — не кажемо, що його немає, а просимо дані для пошуку.
+  if (!orders.length) return NO_LINKED_ORDERS;
   const lines = orders.map((o) => {
     const what = o.items.length ? o.items.join(", ") : "товари";
     const pay = o.paid ? " · оплачено" : "";

@@ -292,6 +292,13 @@ export class ConversationService {
       .catch((e) => log.warn({ err: String(e) }, "handoff.draft_failed"));
   }
 
+  /** 26.12.2026: клієнт чекає людину, а позначки ще немає — ставимо (без чернетки). Наявну причину й час не чіпаємо. */
+  async markWaiting(id: bigint, reason: string): Promise<void> {
+    await this.prisma.conversation
+      .updateMany({ where: { id, handoffReason: null }, data: { handoffReason: reason, handoffAt: new Date(), status: "OPEN" } })
+      .catch((e) => log.warn({ conversationId: id, err: String(e) }, "conversation.mark_waiting_failed"));
+  }
+
   /** Менеджер узяв діалог: знімає «потрібен менеджер» і «чек отримано» (чернетки — відхилено). */
   async resolveFlags(id: bigint, manager: string, opts: { handoff?: boolean; receipt?: boolean } = { handoff: true, receipt: true }): Promise<void> {
     const data: Prisma.ConversationUpdateInput = {};

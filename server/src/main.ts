@@ -311,6 +311,9 @@ async function main() {
   {
     const followUp = () => void withLock("followup", 300, () => container.followUp.run());
     stage10Timers.push(setInterval(followUp, 10 * 60_000));
+    const waiting = () => void withLock("manager-wait", 120, () => container.managerReminder.run());
+    stage10Timers.push(setInterval(waiting, 5 * 60_000));
+    setTimeout(waiting, 60_000).unref();
     const daily = () =>
       void withLock("daily-report", 120, async () => {
         await container.dailyReport.runIfDue();
