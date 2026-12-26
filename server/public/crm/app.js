@@ -20,11 +20,12 @@
   var SOURCE = { SITE: "сайт", TELEGRAM: "Telegram", INSTAGRAM: "Instagram", FACEBOOK: "Facebook", THREADS: "Threads", TIKTOK: "TikTok", MANUAL: "вручну" };
   var EVENT = {
     created: "Замовлення створено", status_changed: "Зміна статусу", note: "Нотатка", edited: "Змінено дані",
-    paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", np_status: "Статус НП", warning: "Увага",
+    paid: "Оплата", ttn_created: "Створено ТТН", ttn_failed: "Помилка ТТН", ttn_requested: "Запит на ТТН у Posta", ttn_approved: "ТТН підтверджено в Posta", ttn_rejected: "ТТН скасовано в Posta", ttn_request_failed: "Запит на ТТН не надіслано", dialog_linked: "Прив'язано до діалогу", np_status: "Статус НП", warning: "Увага",
     receipt: "Чек клієнта", receipt_checked: "Чек перевірено", pay_link: "Посилання на оплату", ttn_deleted: "ТТН видалена", ttn_delete_failed: "Не вдалося видалити ТТН", assigned: "Відповідальний",
   };
   var WARN = {
     total_mismatch: "Сума на сайті не збігається з перерахунком",
+    pay_link_failed: "Покупець не отримав посилання на оплату — надішліть його («💳 Посилання на оплату»)",
     phone_invalid: "Телефон не схожий на український мобільний",
     item_without_price: "Є товар без ціни — перевірте суму",
     unknown_product: "Невідомий товар — артикула немає в «Товарах»",
@@ -37,6 +38,7 @@
   // Мови й теми (етап 5): словник у i18n.js, переклад інтерфейсу — там само.
   var I18N = window.CRM_I18N || null;
   function t(key, vars) { return I18N ? I18N.t(key, vars) : key; }
+  var i18 = t; // там, де t у функції зайнято під елемент
   /** Форма слова після числа (uk/ru): 1, 21 → one; 2–4, 22–24 → few; 0, 5–20, 11–14 → many. */
   function plural(n, one, few, many) {
     var m = Math.abs(Math.floor(Number(n) || 0)) % 100, d = m % 10;
@@ -44,7 +46,7 @@
     return d === 1 ? one : d >= 2 && d <= 4 ? few : many;
   }
   function loc() { return I18N ? I18N.locale() : "uk-UA"; }
-  var state = { status: "", q: "", page: 1, stats: null, current: null, user: null, tab: "overview", lastOrders: [] };
+  var state = { status: "", q: "", page: 1, stats: null, current: null, user: null, tab: "overview", lastOrders: [], notes: {}, opening: null };
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
   function esc(v) {
@@ -119,7 +121,7 @@
 
   // ── Auth ───────────────────────────────────────────────────
   function showLogin() { $("#app").hidden = true; $("#login").hidden = false; $("#loginToken").focus(); }
-  function logout() { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); closeDrawer(); showLogin(); }
+  function logout() { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); state.current = null; state.notes = {}; dlg.drafts = {}; dlg.priv = {}; closeDrawer(); showLogin(); }
   $("#loginForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var err = $("#loginError");
@@ -625,7 +627,7 @@
           '<td class="r num"><b>' + uah(o.total) + "</b></td>" +
           "<td>" + (payTag(o) || '<span class="sub">' + esc(o.isPaid ? "оплачено" : PAYMENT[o.paymentType] || "") + "</span>") + "</td>" +
           "<td>" + badge(o.status) + "</td>" +
-          '<td class="num sub">' + esc(ship ? ship.ttn : "—") + "</td>" +
+          '<td class="num sub">' + (ship ? esc(ship.ttn) : o.ttnRequest && o.ttnRequest.state === "pending" ? "⏳ Posta" : "—") + "</td>" +
           '<td class="sub">' + esc(o.assignee ? o.assignee.name : "—") + "</td>" +
           '<td class="r" data-write>' + (na ? '<button type="button" class="btn btn--sm" data-qa="' + na.act + '">' + esc(na.label) + "</button>" : "") + "</td></tr>";
       }).join("") + "</tbody></table>";
@@ -676,7 +678,12 @@
     var needAddress = o.callback && !o.cityName && !o.cityRef;
     if (!closed && !ship && sitePayWait(o)) return null;
     if (o.status === "NEW") return { act: "confirm", label: "Підтвердити", icon: "check", tone: "ok" };
-    if (!ship && !closed && !needAddress) return { act: "ttn", label: "Створити ТТН", icon: "truck", tone: "ship" };
+    if (!ship && !closed && !needAddress) {
+      // 26.12.2026: запит уже в Posta — кажемо це, а не пропонуємо «створити» ще раз. Повторне натискання другої картки не шле.
+      return o.ttnRequest && o.ttnRequest.state === "pending"
+        ? { act: "ttn", label: "ТТН чекає в Posta", icon: "truck", tone: "ship" }
+        : { act: "ttn", label: "Створити ТТН", icon: "truck", tone: "ship" };
+    }
     if (ship && o.status === "CONFIRMED") return { act: "shipped", label: "Позначити відправленим", icon: "orders", tone: "ok" };
     return null;
   }
@@ -716,6 +723,13 @@
         '<span class="sub">' + d.page + " / " + pages + "</span>" +
         '<button class="btn btn--sm" data-page="' + (d.page + 1) + '"' + (d.page >= pages ? " disabled" : "") + ' aria-label="Наступна сторінка">→</button>'
       : "";
+  }
+  /** Запит на ТТН у групі Posta: чекає / минула доба / відхилили. */
+  function ttnRequestHtml(o) {
+    var r = o.ttnRequest;
+    if (!r) return "";
+    var txt = { pending: "⏳ ТТН чекає підтвердження в Posta", expired: "⌛ Запит на ТТН застарів (минула доба) — натисніть «Створити ТТН» ще раз", rejected: "❌ Запит на ТТН скасували в Posta" }[r.state];
+    return '<span class="tag tag--warn" style="white-space:normal">' + esc(t(txt)) + '</span> <span class="sub">' + esc(dt(r.at)) + "</span>";
   }
   /** ТТН: створено одразу або (перший час) надіслано на підтвердження в групу Posta. */
   function ttnToast(d) {
@@ -883,7 +897,20 @@
   // ── Order drawer ───────────────────────────────────────────
   function openOrder(id) {
     if (location.hash !== "#order-" + id) history.replaceState(null, "", "#order-" + id);
-    return api("/orders/" + id).then(function (d) { renderDrawer(d.order); }).catch(function (e) { toast(e.message, true); });
+    state.opening = String(id);
+    return api("/orders/" + id).then(function (d) {
+      if (state.opening !== String(id)) return; // поки вантажилось, відкрили інше або закрили
+      renderDrawer(d.order);
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  /** Оновити картку після дії — лише якщо відкрите досі те саме замовлення. */
+  function refreshDrawer(o) {
+    if (state.current && String(state.current.id) === String(o.id)) renderDrawer(o);
+  }
+  /** Нотатка, яку набрали, але не зберегли. */
+  function noteDirty() {
+    var n = $("#note"), o = state.current;
+    return !!(n && o && n.value.trim() !== (o.managerNote || "").trim());
   }
   var lastFocus = null;
   function showDrawer() {
@@ -897,7 +924,12 @@
   function closeDrawer() {
     // Етап 7: незбережене нове замовлення — питаємо, перш ніж закрити (Esc, тло, хрестик).
     if (no && $("#noForm") && noDirty() && !window.confirm("Закрити? Незбережене замовлення буде втрачено.")) return;
+    if (noteDirty()) {
+      if (!window.confirm(t("Нотатку не збережено. Закрити без збереження?"))) return;
+      delete state.notes[state.current.id];
+    }
     if ($("#noForm")) no = null;
+    state.opening = null;
     $("#drawer").hidden = true;
     $("#drawerBackdrop").hidden = true;
     document.documentElement.style.overflow = "";
@@ -966,6 +998,7 @@
   // Картка замовлення: на телефоні — аркуш знизу, на комп'ютері — панель справа. Головна дія закріплена внизу.
   function renderDrawer(o) {
     state.current = o;
+    state.opening = String(o.id);
     var ship = liveShipment(o);
     var closed = ["DELIVERED", "REFUSED", "RETURNED", "CANCELLED"].indexOf(o.status) >= 0;
     var warnings = (o.events || []).filter(function (e) { return e.type === "warning"; });
@@ -1015,7 +1048,7 @@
         '<span class="tag">' + esc(SHIP_STATUS[s.status] || s.status) + "</span>" +
         (s.codAmount ? ' <span class="tag">наложка ' + uah(s.codAmount) + "</span>" : "") +
         (s.costOnSite ? ' <span class="sub">доставка ~' + uah(s.costOnSite) + "</span>" : "");
-    }).join("<br>") || '<span class="sub">ТТН ще немає</span>';
+    }).join("<br>") || (closed ? "" : ttnRequestHtml(o)) || '<span class="sub">ТТН ще немає</span>';
 
     var timeline = (o.events || []).map(function (e) {
       return '<li><b>' + esc(EVENT[e.type] || e.type) + "</b> " + eventText(e) +
@@ -1078,7 +1111,7 @@
       group("Відповідальний", '<div class="cell"><select class="inp" id="assignee" data-write aria-label="Відповідальний менеджер"' + (team ? ' data-loaded="1">' + assigneeOptions(o.assigneeId) :
         '><option value="' + esc(o.assigneeId || "") + '">' + esc(o.assignee ? o.assignee.name : "— без менеджера —") + "</option>") + "</select></div>") +
       group("Нотатка менеджера", '<div class="cell cell--stack"><textarea id="note" class="inp" placeholder="Домовленості з клієнтом, нагадування…">' +
-        esc(o.managerNote || "") + '</textarea><div><button class="btn btn--sm" data-act="note">Зберегти нотатку</button></div></div>') +
+        esc(state.notes[o.id] != null ? state.notes[o.id] : o.managerNote || "") + '</textarea><div><button class="btn btn--sm" data-act="note">Зберегти нотатку</button></div></div>') +
 
       group("Історія", '<div class="cell cell--stack"><ul class="timeline">' + timeline + "</ul></div>") +
 
@@ -1131,7 +1164,8 @@
   function patch(body, okMsg) {
     var o = state.current;
     return api("/orders/" + o.id, { method: "PATCH", body: body }).then(function (d) {
-      renderDrawer(d.order);
+      if ("managerNote" in body && (state.notes[o.id] || "").trim() === (body.managerNote || "")) delete state.notes[o.id];
+      refreshDrawer(d.order);
       toast(okMsg);
       refreshLists();
     }).catch(function (e) { toast(e.message, true); });
@@ -1181,7 +1215,7 @@
       if (!window.confirm(t("Видалити ТТН") + " " + (dship ? dship.ttn : "") + "?\n" + t("Лише поки посилку не передано Новій Пошті. Замовлення повернеться в «Підтверджене», потім можна створити нову ТТН."))) return;
       b.disabled = true;
       return api("/orders/" + o.id + "/ttn/delete", { method: "POST" }).then(function (d) {
-        renderDrawer(d.order);
+        refreshDrawer(d.order);
         toast(t("ТТН видалено") + (d.unpaidFixed ? " · " + t("позначку «оплачено» знято") : ""));
         refreshLists();
       }).catch(function (ex) { b.disabled = false; toast(ex.message, true); });
@@ -1190,16 +1224,20 @@
       b.disabled = true;
       b.textContent = act === "ttn" ? "Створюю…" : "Оновлюю…";
       return api("/orders/" + o.id + (act === "ttn" ? "/ttn" : "/refresh-status"), { method: "POST" }).then(function (d) {
-        renderDrawer(d.order);
+        refreshDrawer(d.order);
         toast(act === "ttn" ? ttnToast(d) : d.changed ? "Статус оновлено" : "Без змін");
         refreshLists();
       }).catch(function (ex) {
         toast(ex.message, true);
-        openOrder(o.id);
+        if (state.current && String(state.current.id) === String(o.id)) openOrder(o.id);
       });
     }
   });
 
+  $("#drawer").addEventListener("input", function (e) {
+    if (e.target.id !== "note" || !state.current) return;
+    if (noteDirty()) state.notes[state.current.id] = e.target.value; else delete state.notes[state.current.id];
+  });
   $("#drawer").addEventListener("submit", function (e) {
     if (e.target.id !== "editForm") return;
     e.preventDefault();
@@ -1474,7 +1512,7 @@
     if (state.tab === "more") renderMore();
     if (!on && state.tab === "social") showTab("overview");
   }
-  var dlg = { status: "", q: "", currentId: null, current: null, list: [] };
+  var dlg = { status: "", q: "", currentId: null, current: null, list: [], drafts: {}, priv: {} };
 
   function chan(c) { var x = CHANNEL[c] || ["💬", c]; return '<span class="chan" title="' + esc(x[1]) + '">' + x[0] + "</span>"; }
   function who(c) { return c.title || (CHANNEL[c.channel] ? CHANNEL[c.channel][1] : "") + " · " + String(c.externalThreadId).slice(-6); }
@@ -1591,13 +1629,26 @@
     if (location.hash !== "#dialog-" + id) history.replaceState(null, "", "#dialog-" + id);
     setChatOpen(true);
     return api("/conversations/" + id).then(function (d) {
+      // 26.12.2026: поки відповідь ішла, менеджер відкрив іншого клієнта — не перемикаємо екран назад.
+      if (String(dlg.currentId) !== String(id)) return;
       dlg.current = d.conversation;
       if (d.conversation.disabled) { renderDialogDisabled(d.conversation); renderDialogList(); return; }
       renderDialog(d.conversation, d.aiConfigured);
       var item = dlg.list.find(function (x) { return String(x.id) === String(id); });
       if (item && item.unreadCount) { item.unreadCount = 0; renderDialogList(); loadDialogs(); }
       else renderDialogList();
-    }).catch(function (e) { toast(e.message, true); });
+    }).catch(function (e) { if (String(dlg.currentId) === String(id)) toast(e.message, true); });
+  }
+  /** Оновити діалог після дії в ньому — лише якщо він досі відкритий (інакше екран перескочив би на іншого клієнта). */
+  function reopenDialog(id) {
+    return String(dlg.currentId) === String(id) ? openDialog(id) : Promise.resolve();
+  }
+  /** Набрана, але не надіслана відповідь — окремо для кожного діалогу, щоб не зникала й не потрапила до іншого клієнта. */
+  function keepDraft() {
+    var x = $("#dvText"), pr = $("#dvPrivate");
+    if (!dlg.current) return;
+    if (x) { if (x.value.trim()) dlg.drafts[dlg.current.id] = x.value; else delete dlg.drafts[dlg.current.id]; }
+    if (pr) dlg.priv[dlg.current.id] = pr.checked;
   }
 
   function renderMessages(c) {
@@ -1639,6 +1690,8 @@
   });
 
   function renderDialog(c, aiConfigured) {
+    var old = $("#dvText"), caret = old && document.activeElement === old && String(dlg.shownId) === String(c.id) ? old.selectionStart : null;
+    dlg.shownId = c.id;
     var orders = (c.orders || []).map(function (o) {
       return '<a href="#order-' + esc(o.id) + '" class="ordlink" data-order="' + esc(o.id) + '">' + esc(o.number) + "</a> " + badge(o.status) + ' <span class="sub">' + uah(o.total) + "</span>";
     }).join(" ");
@@ -1686,6 +1739,10 @@
       "</div>";
     var box = $("#dvMsgs");
     box.scrollTop = box.scrollHeight;
+    var tx = $("#dvText"), pv = $("#dvPrivate");
+    if (pv && dlg.priv[c.id]) pv.checked = true;
+    if (tx && dlg.drafts[c.id]) { tx.value = dlg.drafts[c.id]; autoGrow(tx); }
+    if (tx && caret != null && !tx.disabled) { tx.focus(); tx.setSelectionRange(caret, caret); }
     if (isThreads) loadDrafts(c.id);
     else if (c.handoffReason) loadHandoff(c.id);
   }
@@ -1753,7 +1810,12 @@
     var body = { text: text };
     if (priv && priv.checked) body.privateReply = true;
     return api("/conversations/" + id + "/messages", { method: "POST", body: body }).then(function () {
-      return openDialog(id).then(loadDialogs).then(function () { return true; });
+      // Надіслане прибираємо з чернетки; те, що менеджер уже почав набирати далі, лишаємо.
+      if (dlg.drafts[id] && dlg.drafts[id].trim() === text) delete dlg.drafts[id];
+      delete dlg.priv[id];
+      var x = $("#dvText");
+      if (x && dlg.current && String(dlg.current.id) === String(id) && x.value.trim() === text) { x.value = ""; autoGrow(x); }
+      return reopenDialog(id).then(loadDialogs).then(function () { return true; });
     }).catch(function (ex) { toast(ex.message, true); return false; }).then(function (ok) { if (btn) btn.disabled = false; return ok; });
   }
   // Фото клієнту: читаємо файл як data-URL і шлемо на сервер (той завантажує в сховище й надсилає в канал).
@@ -1766,7 +1828,7 @@
     var reader = new FileReader();
     reader.onload = function () {
       api("/conversations/" + id + "/image", { method: "POST", body: { data: String(reader.result) } })
-        .then(function () { return openDialog(id).then(loadDialogs); })
+        .then(function () { return reopenDialog(id).then(loadDialogs); })
         .then(function () { toast("Фото надіслано"); })
         .catch(function (ex) { toast(ex.message, true); })
         .then(function () { var b = $("#dvPhotoBtn"); if (b) b.disabled = false; });
@@ -1782,7 +1844,7 @@
     var od = e.target.closest("[data-open-dialog]");
     if (od) { e.preventDefault(); openDialog(od.dataset.openDialog); return; }
     var hu = e.target.closest("[data-hdraft-use]");
-    if (hu) { var tx = $("#dvText"); tx.value = hu.closest("[data-hdraft]").querySelector(".suggest__text").textContent; autoGrow(tx); tx.focus(); return; }
+    if (hu) { var tx = $("#dvText"); tx.value = hu.closest("[data-hdraft]").querySelector(".suggest__text").textContent; autoGrow(tx); keepDraft(); tx.focus(); return; }
     var hs = e.target.closest("[data-hdraft-send]");
     if (hs) { sendMessage(hs.closest("[data-hdraft]").querySelector(".suggest__text").textContent.trim(), hs).then(function (ok) { if (ok) toast("Надіслано"); }); return; }
     var fl = e.target.closest("[data-flag]");
@@ -1791,7 +1853,7 @@
       body[fl.dataset.flag] = true;
       fl.disabled = true;
       api("/conversations/" + fid + "/resolve", { method: "POST", body: body })
-        .then(function (r) { toast(fl.dataset.flag === "receipt" ? "Позначку чека знято — не забудьте позначити оплату в замовленні" : r && r.aiResumed ? "Позначку знято — далі знову відповідає ШІ" : "Позначку знято"); return openDialog(fid).then(loadDialogs); })
+        .then(function (r) { toast(fl.dataset.flag === "receipt" ? "Позначку чека знято — не забудьте позначити оплату в замовленні" : r && r.aiResumed ? "Позначку знято — далі знову відповідає ШІ" : "Позначку знято"); return reopenDialog(fid).then(loadDialogs); })
         .catch(function (ex) { fl.disabled = false; toast(ex.message, true); });
       return;
     }
@@ -1804,7 +1866,7 @@
         : api("/conversations/" + cid + "/drafts/" + box.dataset.draft + "/reject", { method: "POST" });
       req.then(function () {
         toast(act === "approve" ? "Надіслано в Threads" : act === "reject" ? "Відхилено" : "Чернетка готова");
-        return act === "approve" ? openDialog(cid).then(loadDialogs) : loadDrafts(cid);
+        return act === "approve" ? reopenDialog(cid).then(loadDialogs) : loadDrafts(cid);
       }).catch(function (ex) { da.disabled = false; toast(ex.message, true); });
       return;
     }
@@ -1824,6 +1886,7 @@
       if (f) sendPhoto(f);
       return;
     }
+    if (e.target.id === "dvPrivate") { keepDraft(); return; }
     if (e.target.dataset.act !== "ai" || !dlg.current) return;
     var on = e.target.checked;
     patchDialog(dlg.current.id, { aiEnabled: on }, on ? "ШІ знову відповідає в цьому діалозі" : "ШІ вимкнено — відповідаєте Ви");
@@ -1831,18 +1894,19 @@
   function patchDialog(id, body, msg) {
     api("/conversations/" + id, { method: "PATCH", body: body }).then(function () {
       toast(msg);
-      return openDialog(id).then(loadDialogs);
+      return reopenDialog(id).then(loadDialogs);
     }).catch(function (e) { toast(e.message, true); });
   }
   function autoGrow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; }
-  $("#dialogView").addEventListener("input", function (e) { if (e.target.id === "dvText") autoGrow(e.target); });
+  $("#dialogView").addEventListener("input", function (e) { if (e.target.id === "dvText") { autoGrow(e.target); keepDraft(); } });
   $("#dialogView").addEventListener("submit", function (e) {
     if (e.target.id !== "dvCompose" || !dlg.current) return;
     e.preventDefault();
     var t = $("#dvText");
     var text = t.value.trim();
-    if (!text) return;
-    sendMessage(text, e.target.querySelector("button")).then(function (ok) { var x = $("#dvText"); if (ok && x) { x.value = ""; autoGrow(x); } });
+    var sb = e.target.querySelector("button[type=submit]");
+    if (!text || (sb && sb.disabled)) return; // ще надсилається — друге натискання не дублює
+    sendMessage(text, sb);
   });
   $("#dialogView").addEventListener("keydown", function (e) {
     if (e.target.id === "dvText" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -1858,8 +1922,12 @@
     }
     loadDialogs();
     if (!dlg.currentId) return;
-    api("/conversations/" + dlg.currentId).then(function (d) {
+    var pid = dlg.currentId;
+    api("/conversations/" + pid).then(function (d) {
+      if (String(dlg.currentId) !== String(pid)) return; // уже відкрито іншого клієнта
       var prev = dlg.current;
+      // На екрані ще попередній діалог (той не завантажився) — малюємо весь, а не лише повідомлення.
+      if (!prev || String(prev.id) !== String(d.conversation.id)) { openDialog(pid); return; }
       dlg.current = d.conversation;
       if (!prev || prev.messages.length !== d.conversation.messages.length) {
         var box = $("#dvMsgs");
@@ -1872,6 +1940,7 @@
   // ── Drawer helpers (non-order drawers) ─────────────────────
   function openPanel(html) {
     state.current = null;
+    state.opening = null;
     if (location.hash.indexOf("#order-") === 0) history.replaceState(null, "", location.pathname);
     $("#drawer").innerHTML = html;
     $("#drawer").scrollTop = 0;
@@ -2858,6 +2927,12 @@
   }
   $("#tab-settings").addEventListener("click", function (e) {
     if (e.target.closest("#monoTestBtn")) { e.preventDefault(); monoTest(); return; }
+    if (e.target.closest("#monoOffBtn")) {
+      if (!window.confirm(t("Видалити токен Mono? Покупці на сайті й у боті більше не отримають посилання на оплату. Повернути можна лише новим токеном із кабінету Mono."))) return;
+      api("/settings/mono-acquiring", { method: "PUT", body: { token: "", clear: true } })
+        .then(function () { toast("Токен Mono видалено"); loadMono(); }).catch(function (ex) { toast(ex.message, true); });
+      return;
+    }
     if (e.target.closest("#mstCheckBtn")) { e.preventDefault(); monoStmtCheck(); return; }
     if (e.target.closest("#mstDelBtn")) {
       e.preventDefault();
@@ -2927,6 +3002,7 @@
   function loadMono() {
     return api("/settings/mono-acquiring").then(function (d) {
       if (!$("#monoState")) return;
+      if ($("#monoOffBtn")) $("#monoOffBtn").hidden = !(d.set || d.unreadable);
       $("#monoState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати токен (змінився ключ шифрування) — введіть його знову."
         : d.set ? "✓ Підключено, змінено " + dt(d.updatedAt) + ". Бот надсилає посилання на оплату з сумою." : "Не підключено — клієнти не отримають посилання на оплату: бот напише, що його надішле менеджер.";
     }).catch(function () {});
@@ -3026,7 +3102,8 @@
           '<input class="inp" name="token" id="monoToken" type="password" autocomplete="off" maxlength="200" placeholder="Токен еквайрингу Monobank">' +
           '<p class="sub" id="monoState"></p>' +
           '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти токен Mono</button> ' +
-          '<button class="btn btn--sm" type="button" id="monoTestBtn">Перевірити</button></div>' +
+          '<button class="btn btn--sm" type="button" id="monoTestBtn">Перевірити</button> ' +
+          '<button class="btn btn--sm btn--ghost btn--danger" type="button" id="monoOffBtn" hidden>Вимкнути оплату Mono</button></div>' +
           '<p class="sub" id="monoTest"></p></form></section>' +
 
       '<section data-set-sec="groups" hidden id="tgGroups"><div class="box">' +
@@ -3091,8 +3168,10 @@
       req = api("/settings/requisites", { method: "PUT", body: { text: String(f.get("text") || "") } })
         .then(function (d) { toast(d.set ? "Реквізити збережено" : "Реквізити видалено — бот передаватиме оплату менеджеру"); loadRequisites(); });
     } else if (e.target.id === "monoForm") {
+      // 26.12.2026: порожнє поле мовчки видаляло чинний токен і вимикало оплату на сайті й у боті.
+      if (!String(f.get("token") || "").trim()) { toast(t("Поле порожнє — вставте токен. Чинний токен не змінено."), true); return; }
       req = api("/settings/mono-acquiring", { method: "PUT", body: { token: String(f.get("token") || "").trim() } })
-        .then(function (d) { toast(d.set ? "Токен Mono збережено — швидка оплата увімкнена" : "Токен Mono видалено"); if ($("#monoToken")) $("#monoToken").value = ""; loadMono(); });
+        .then(function (d) { toast("Токен Mono збережено — швидка оплата увімкнена"); if ($("#monoToken")) $("#monoToken").value = ""; loadMono(); });
     } else if (e.target.id === "chatForm") {
       req = api("/telegram-chats", { method: "POST", body: { chatId: String(f.get("chatId") || "").trim(), title: String(f.get("title") || "").trim() || undefined } })
         .then(function () { toast("Групу додано"); });
@@ -4246,7 +4325,7 @@
         '<button class="btn btn--sm btn--ghost" data-c="reject">Пропустити</button>' +
         '<button class="btn btn--sm btn--ghost btn--danger" data-c="delete">Видалити</button>' +
       "</div>";
-    return '<article class="cp" data-content="' + esc(p.id) + '">' + img +
+    return '<article class="cp" data-content="' + esc(p.id) + '" data-status="' + esc(p.status) + '" data-chs="' + esc((p.channels || []).map(function (c) { return CH_NAME[c] || c; }).join(" + ")) + '">' + img +
       '<div class="cp__body">' +
         '<div class="cp__meta"><b>' + C_KIND[p.kind] + '</b> <span class="badge ' + C_TONE[p.status] + '">' + esc(C_STATUS[p.status]) + "</span></div>" +
         '<div class="sub">' + esc(history ? (p.publishedAt ? "вийшло " + when(p.publishedAt) : "") : when(p.scheduledAt)) + " · " + esc((p.channels || []).map(function (c) { return CH_NAME[c] || c; }).join(" + ")) +
@@ -4439,13 +4518,18 @@
         var cur = prompt("Коли опублікувати? Формат: РРРР-ММ-ДД ГГ:ХХ (порожньо — одразу після підтвердження)", "");
         if (cur === null) return;
         var iso = null;
-        if (cur.trim()) {
+        if (!cur.trim() && card.dataset.status === "SCHEDULED") {
+          // Уже підтверджений пост без часу не вийшов би ніколи — порожньо означає «зараз».
+          if (!confirm(i18("Публікацію вже підтверджено. Без часу вона вийде за кілька хвилин:") + " " + card.dataset.chs + ". " + i18("Продовжити?"))) return;
+          iso = new Date().toISOString();
+        } else if (cur.trim()) {
           var d = new Date(cur.trim().replace(" ", "T"));
           if (isNaN(d)) { toast("Не зрозумів дату", true); return; }
           iso = d.toISOString();
         }
         return api("/marketing/content/" + cid, { method: "PATCH", body: { scheduledAt: iso } }).then(done("Час змінено")).catch(fail);
       }
+      if (act === "publish" && !confirm(i18("Опублікувати зараз для всіх?") + "\n" + card.dataset.chs)) return;
       t.disabled = true;
       var cap = card.querySelector("[data-cap]");
       var thCap = card.querySelector("[data-th-cap]");

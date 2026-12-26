@@ -138,6 +138,18 @@ async function main() {
     check("/order без замовлень у старому списку — кнопок не вигадує", !calls.some((x) => /Скасувати/.test(x.text)), calls);
   }
 
+  // 26.12.2026: кнопка «Статус замовлення в Telegram» на сайті → /start ord_<мітка>.
+  {
+    const tokens: string[] = [];
+    const linkBot = make(true, { openForTg: async () => [], ownedLine: async () => null, cancel: async () => null, linkByToken: async (_id: number, _t: string, tk: string) => (tokens.push(tk), { text: "LINK-REPLY", sent: tokens.length > 1 }) });
+    calls.length = 0;
+    await linkBot.bot.handleUpdate(msg(GO1, "/start ord_12_AbCdEfGhIjKlMnOpQrStUvWx"));
+    check("/start ord_<мітка> → прив'язка, відповідь один раз, без ШІ", tokens[0] === "ord_12_AbCdEfGhIjKlMnOpQrStUvWx" && calls.filter((x) => x.text === "LINK-REPLY").length === 1 && !linkBot.seen.includes("ai"), { tokens, calls });
+    calls.length = 0;
+    await linkBot.bot.handleUpdate(msg(GO1, "/start ord_12_AbCdEfGhIjKlMnOpQrStUvWx"));
+    check("статус уже надіслано діалогом → бот не дублює", !calls.some((x) => x.text === "LINK-REPLY"), calls);
+  }
+
   // 21.12.2026: кнопка «Замовити в Telegram» на /go/ → /start go_<артикул>: бот знає модель і колір.
   {
     const shop = {

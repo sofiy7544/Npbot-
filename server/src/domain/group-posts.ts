@@ -7,6 +7,7 @@
  * Чисті функції: HTML для parse_mode "HTML", усе, що від людей, екранується.
  */
 
+import { warehouseNumberFromText } from "./np-warehouses.js";
 import { esc } from "../shared/html.js";
 import { prepaidUnpaid } from "./shop-rules.js";
 import { pluralUk } from "../shared/plural.js";
@@ -45,7 +46,7 @@ export function codOf(o: Pick<TtnOrderView, "paymentType" | "isPaid" | "total" |
 function whereOf(o: TtnOrderView): string {
   if (o.deliveryType === "NP_COURIER") return `кур'єр: ${o.courierAddress || o.warehouseText || "—"}`;
   const kind = o.deliveryType === "NP_POSTOMAT" ? "поштомат" : "відділення";
-  const n = o.warehouseNumber || o.warehouseText?.match(/\d+/)?.[0] || "";
+  const n = o.warehouseNumber || warehouseNumberFromText(o.warehouseText) || "";
   return n ? `${kind} №${n}` : o.warehouseText || kind;
 }
 
@@ -94,6 +95,11 @@ export function ttnDoneText(o: TtnOrderView, ttn: string, by: string): string {
 
 export function ttnRejectedText(o: TtnOrderView, by: string): string {
   return [`❌ <b>ТТН не створено</b> · замовлення ${esc(o.number)}`, "", ...orderBlock(o), "", `Скасував(ла): ${esc(by)}`].join("\n");
+}
+
+/** Картка, що вже не діє (минула доба або є новіший запит): прямо кажемо, що накладної немає. */
+export function ttnStaleText(o: TtnOrderView): string {
+  return [`⌛ <b>Запит застарів — ТТН НЕ створено</b> · замовлення ${esc(o.number)}`, "", ...orderBlock(o), "", "Потрібна накладна — натисніть у CRM «Створити ТТН» ще раз (або підтвердьте новішу картку)."].join("\n");
 }
 
 /**

@@ -88,7 +88,7 @@ export type Handlers = {
   /** Етап 10: «Повідомити, коли з'явиться» — посилання з сайту t.me/<бот>?start=wl_<артикул>. */
   waitlist?: Pick<WaitlistService, "subscribe"> | null;
   /** 18.12.2026: «Мої замовлення» з кнопкою «Скасувати» (лише неоплачені, лише свої, після підтвердження). */
-  customerOrders?: Pick<CustomerOrders, "openForTg" | "ownedLine" | "cancel"> | null;
+  customerOrders?: (Pick<CustomerOrders, "openForTg" | "ownedLine" | "cancel"> & Partial<Pick<CustomerOrders, "linkByToken">>) | null;
 };
 
 /** Привітання адміна магазину в особистому чаті. */
@@ -215,6 +215,17 @@ export function registerHandlers(bot: Bot, deps: Handlers): void {
       } catch {
         await ctx.reply(`Не знайшли цей товар 🙈 Подивіться каталог: ${site()}`, { link_preview_options: { is_disabled: true } });
       }
+      return;
+    }
+    // 26.12.2026: /start ord_<мітка> — кнопка «Статус замовлення в Telegram» після оформлення на сайті.
+    const startArg = ctx.match?.toString().trim() ?? "";
+    if (startArg.startsWith("ord_") && deps.customerOrders?.linkByToken && ctx.from && ctx.chat?.type === "private") {
+      const title = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || null;
+      const r = await deps.customerOrders.linkByToken(ctx.from.id, title, startArg).catch((e) => {
+        log.error({ err: e instanceof Error ? e.message : String(e) }, "tg.site_order_link_failed");
+        return { text: "Не вдалося відкрити замовлення — напишіть, будь ласка, його номер і телефон, вказаний у замовленні 🤍", sent: false };
+      });
+      if (!r.sent) await ctx.reply(r.text, { link_preview_options: { is_disabled: true } });
       return;
     }
     // 21.12.2026: /start go_<артикул> — кнопка «Замовити в Telegram» на /go/: бот уже знає модель і колір.
@@ -825,11 +836,20 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     const approve = ctx.match[1] === "ok";
     const orderId = BigInt(ctx.match[2]!);
     const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || ctx.from.username || String(ctx.from.id);
-    if (approve) await ctx.answerCallbackQuery({ text: "Створюю ТТН…" }).catch(() => {});
+    // 26.12.2026: справжній результат, а не завжди «Створюю ТТН…» (застарілий запит нічого не створює). НП думає довго —
+    // за 4 с відповідаємо «Створюю…», щоб кнопка не «висіла»; підсумок однаково буде на картці.
+    let answered = false;
+    const answer = async (t: string, alert = false) => {
+      if (answered) return;
+      answered = true;
+      await ctx.answerCallbackQuery({ text: t.slice(0, 190), show_alert: alert }).catch(() => {});
+    };
+    const slow = approve ? setTimeout(() => void answer("Створюю ТТН…"), 4000) : null;
     const text = await deps.ttnApproval
       .decide(orderId, approve, `telegram:${ctx.from.id}:${name}`, name, { chatId, messageId: msg.message_id })
       .catch((e) => `Помилка: ${e instanceof Error ? e.message : String(e)}`);
-    if (!approve) await ctx.answerCallbackQuery({ text: text.slice(0, 190) }).catch(() => {});
+    if (slow) clearTimeout(slow);
+    await answer(text, approve && !/створено$/.test(text));
     log.info({ approve, orderId: String(orderId), by: ctx.from.id }, "ttn.decision");
   });
 

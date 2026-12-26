@@ -25,6 +25,9 @@ export type MonoWebhook = { invoiceId: string; status: string; amount: number; c
 
 type FetchLike = typeof fetch;
 
+/** Сайт чекає відповіді на замовлення 20 с — дві спроби мають вкластися. */
+const INVOICE_TIMEOUT_MS = 6000;
+
 export class MonoAcquiringService {
   private cache: { at: number; value: string } | null = null;
   private pubKey: string | null = null;
@@ -107,23 +110,28 @@ export class MonoAcquiringService {
     if (hook) body.webHookUrl = hook;
     const red = this.opts.redirectUrl?.();
     if (red) body.redirectUrl = red;
-    try {
-      const res = await this.http(`${this.base}/invoice/create`, {
-        method: "POST",
-        headers: { "X-Token": token, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        log.warn({ status: res.status, text: (await res.text().catch(() => "")).slice(0, 300) }, "mono.invoice_failed");
-        return null;
+    // 26.12.2026: одна повторна спроба і межа часу — раніше один збій банку лишав покупця без кнопки оплати.
+    // Повтор безпечний: зайвий неоплачений рахунок просто згасне. 4xx (токен, дані) не повторюємо.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await this.http(`${this.base}/invoice/create`, {
+          method: "POST",
+          headers: { "X-Token": token, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(INVOICE_TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          log.warn({ status: res.status, attempt, text: (await res.text().catch(() => "")).slice(0, 300) }, "mono.invoice_failed");
+          if (res.status < 500 && res.status !== 429) return null;
+          continue;
+        }
+        const j = (await res.json()) as Partial<MonoInvoice>;
+        if (j.invoiceId && j.pageUrl) return { invoiceId: j.invoiceId, pageUrl: j.pageUrl };
+      } catch (e) {
+        log.warn({ err: String(e), attempt }, "mono.invoice_error");
       }
-      const j = (await res.json()) as Partial<MonoInvoice>;
-      if (!j.invoiceId || !j.pageUrl) return null;
-      return { invoiceId: j.invoiceId, pageUrl: j.pageUrl };
-    } catch (e) {
-      log.warn({ err: String(e) }, "mono.invoice_error");
-      return null;
     }
+    return null;
   }
 
   /** Перевірка підключення: створює пробний інвойс на 1 грн і повертає посилання або текст помилки. */

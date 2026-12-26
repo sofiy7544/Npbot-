@@ -309,7 +309,7 @@ html.route-other .hero{display:none}
 .pdp__price{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .stock{display:inline-flex;align-items:center;gap:6px;font-size:.875rem;font-weight:700;padding:4px 10px;border-radius:999px}
 .stock--in{background:var(--ok-soft);color:var(--ok)}
-.stock--out{background:var(--sand-2);color:var(--ink)}
+.stock--out,.stock--wait{background:var(--sand-2);color:var(--ink)}
 .stock--in::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .opt-label{font-weight:700;margin:0 0 2px;font-size:.94rem}
 .opt-label span{font-weight:500;color:var(--muted)}
@@ -424,6 +424,7 @@ body.has-satc{padding-bottom:76px}
 
 /* Confirmation */
 .conf{max-width:640px;padding:24px 0 40px}
+.conf .box+.box{margin-top:12px}.conf .minis li{grid-template-columns:1fr auto}
 .conf__ok{width:56px;height:56px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center;margin-bottom:12px}
 .conf__ok svg{width:28px;height:28px}
 
@@ -671,6 +672,7 @@ h3{font-weight:600}
 <script src="catalog-map.js" defer></script>
 <script src="catalog-sync.js" defer></script>
 <script src="app.js" defer></script>
+<script src="np-number.js" defer></script>
 <script src="order-api.js" defer></script>
 <script src="track.js" defer></script>
 </body>

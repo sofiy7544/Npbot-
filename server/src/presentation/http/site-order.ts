@@ -12,6 +12,7 @@
 import { z } from "zod";
 import type { DeliveryType, OrderSource, PaymentType } from "@prisma/client";
 import type { OrderInput } from "../../application/use-cases/orders/OrderService.js";
+import { warehouseNumberFromText } from "../../domain/np-warehouses.js";
 import { codFee, shippingCost } from "../../domain/shop-rules.js";
 
 const money = z.coerce.number().min(0).max(10_000_000);
@@ -236,7 +237,7 @@ export function siteOrderToInput(body: OrderBody): OrderInput {
     cityName: o.shipping.city,
     cityRef: np.cityRef || null,
     warehouseRef: isCourier ? null : np.warehouseRef || null,
-    warehouseNumber: isCourier ? null : np.warehouseNumber || locker.match(/\d+/)?.[0] || null,
+    warehouseNumber: isCourier ? null : np.warehouseNumber || warehouseNumberFromText(locker),
     warehouseText: isCourier ? null : np.warehouseText || locker || null,
     courierAddress: isCourier ? locker || null : null,
     paymentType,

@@ -25,6 +25,7 @@
  * Then aggregated into a draft.
  */
 
+import { looksLikeStreet } from "../../domain/np-warehouses.js";
 import { codFromOrderText, normalizeSums, stripPhones, stripPrepay } from "../../domain/text-order-cod.js";
 
 export type ParseFieldStatus = "ok" | "missing" | "guessed";
@@ -610,12 +611,13 @@ function tryParseWarehouseLine(line: string, draft: OrderDraft, opts: { allowBar
 
   // City + number fallback ("Київ 70")
   // ONLY enabled when caller asks for it (city-consumed remainder), and NEVER for payment lines.
-  if (opts.allowBareNumber && !hasPaymentKw) {
+  // 26.12.2026: «Київ вул Хрещатик 22» — це будинок, а не відділення №22.
+  if (opts.allowBareNumber && !hasPaymentKw && !looksLikeStreet(line)) {
     const numMatch = line.match(/^\s*(\d{1,5})\s*$/) ?? line.match(/\b(\d{1,5})\b\s*$/);
     if (numMatch && /[А-ЯЇІЄҐ][а-яїієґ]/.test(line)) {
       draft.warehouseType = "branch";
       draft.warehouseNumber = numMatch[1];
-      draft.fieldStatus.warehouse = "ok";
+      draft.fieldStatus.warehouse = "guessed";
       return true;
     }
   }

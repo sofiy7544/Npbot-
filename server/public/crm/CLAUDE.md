@@ -30,3 +30,8 @@ petals, dandelion seeds, maple/oak/birch/ginkgo leaves), 3 depth layers, noise w
 for recording). Two `pointer-events: none` canvases: behind the cards (z −1) and a 35 % sharp-layers-only one over them (z 14, under bars,
 sheets and toasts). Pauses on hidden tab / phone drawer; `prefers-reduced-motion` → off; frame cost > 4 ms (or < 20 fps) twice in the
 first seconds → half, then off for the session (`stanley_crm_seasons_weak`). Test: `npm run test:seasons` (no DB).
+
+**26.12.2026:** Dialogs: `openDialog` ignores a late answer of another client; unsent replies live in `dlg.drafts` (memory only, cleared on
+logout), order notes in `state.notes` + confirm on close. Orders carry `ttnRequest` (`pending` | `expired` > 24 h | `rejected`,
+`server/src/domain/ttn-request.ts`) → «ТТН чекає в Posta». Mono token: empty save is refused (400 without `clear: true`); removal is the
+separate «Вимкнути оплату Mono» button. Autopilot: «Зараз» asks first; empty «Час» on an approved post means «now» after a confirm.

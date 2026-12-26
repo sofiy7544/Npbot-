@@ -6,6 +6,7 @@
  *   - delivery fee is paid by the recipient per NP tariff (payer from config)
  *   - one TTN at a time per order (in-process lock; the app runs as a single replica)
  */
+import { warehouseNumberFromText } from "../../../domain/np-warehouses.js";
 import { orderParcel } from "../../../domain/parcel.js";
 import type { PrismaClient, ShipmentStatus, WarehouseType } from "@prisma/client";
 import type { NovaPoshtaClient, CreateTtnInput } from "../../ports/nova-poshta.js";
@@ -98,9 +99,11 @@ export class CreateTtnForOrderUseCase {
     let warehouseRef = order.warehouseRef;
     let warehouseNumber = order.warehouseNumber;
     if (!isCourier && !warehouseRef) {
-      warehouseNumber = warehouseNumber ?? order.warehouseText?.match(/\d+/)?.[0] ?? null;
+      warehouseNumber = warehouseNumber ?? warehouseNumberFromText(order.warehouseText);
       if (!warehouseNumber) {
-        return fail(new AppError("np.warehouse_not_found", "Не вказано номер відділення/поштомату. Виправте доставку в замовленні."));
+        return fail(new AppError("np.warehouse_not_found", order.warehouseText?.trim()
+          ? `Клієнт вказав «${order.warehouseText.trim().slice(0, 80)}» — номера відділення тут не видно. Уточніть його в клієнта й впишіть у доставку.`
+          : "Не вказано номер відділення/поштомату. Виправте доставку в замовленні."));
       }
       const w = await this.np.findWarehouse({ cityRef, number: warehouseNumber, isPostomat });
       if (!w.ok) return fail(w.error);

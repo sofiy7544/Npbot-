@@ -1,6 +1,7 @@
 /* Stanley Hub ↔ сайт: відправка замовлення на сервер + вибір міста/відділення НП зі списку.
  *
- *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate, payUrl }>
+ *   window.StanleyOrders.submit(order, extra) → Promise<{ number, duplicate, payUrl, payRetry, orderToken }>
+ *     payRetry — банк не дав посилання: payLink(orderToken) просить ще раз; orderToken — також мітка для Telegram-бота.
  *     Надсилає POST {STANLEY_API_BASE}/api/orders з тілом { order, np?, website? };
  *     order.utm / order.source / order.landing — джерело візиту (див. captureAttr).
  *     (формат — server/src/presentation/http/site-order.ts). Помилка → reject(Error)
@@ -118,7 +119,7 @@
     }).then(function (r) {
       done();
       return r.json().catch(function () { return {}; }).then(function (data) {
-        if (r.ok && data && data.ok !== false) return { number: data.number || null, duplicate: !!data.duplicate, payUrl: data.payUrl || null };
+        if (r.ok && data && data.ok !== false) return { number: data.number || null, duplicate: !!data.duplicate, payUrl: data.payUrl || null, payRetry: !!data.payRetry, orderToken: data.orderToken || null };
         var msg;
         if (r.status === 429) msg = "Забагато спроб за хвилину. Зачекайте трохи й спробуйте ще раз.";
         else if (r.status >= 500) msg = "Сервер магазину тимчасово не відповідає.";
@@ -131,7 +132,25 @@
     });
   }
 
-  window.StanleyOrders = { enabled: !!BASE, submit: submit, buildBody: buildBody };
+  /** Ще раз попросити посилання на оплату → Promise<{ payUrl, paid }>. */
+  function payLink(token) {
+    return fetch(BASE + "/api/orders/pay-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token }),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (r.ok && d && (d.payUrl || d.paid)) return { payUrl: d.payUrl || null, paid: !!d.paid };
+        throw new Error(r.status === 429 ? "Забагато спроб. Зачекайте хвилину." : (d && d.error) || "Не вдалося отримати посилання. Спробуйте за хвилину.");
+      });
+    }, function () { throw new Error("Немає зв'язку із сервером магазину. Перевірте інтернет."); });
+  }
+
+  window.StanleyOrders = {
+    enabled: !!BASE, submit: submit, buildBody: buildBody, payLink: payLink,
+    /** Чи вибрано саме це відділення зі списку НП (деякі пункти не мають номера в назві). */
+    lockerPicked: function (text) { return !!np.warehouseRef && text === np.warehouseText; },
+  };
   if (!BASE) return;
 
   /* ── Автопідбір міста та відділення НП ──────────────────── */
@@ -154,21 +173,25 @@
   }
   // Нова Пошта не відповіла (503 / мережа) — далі місто й відділення лише текстом, без підказок;
   // замовлення приймається як є, адресу звіряє менеджер.
-  var npDown = false;
+  // 26.12.2026: пауза 30 с, а не «до перезавантаження», і покупець бачить, що підказок зараз немає.
+  var npDownUntil = 0;
+  function npDown() { return Date.now() < npDownUntil; }
+  function npFail() { npDownUntil = Date.now() + 30000; }
+  function npOffline(text) { return [{ label: "Підказки Нової Пошти зараз недоступні", sub: text, empty: true }]; }
   function getJson(path) {
     return fetch(BASE + path).then(function (r) {
       if (!r.ok) {
-        if (path.indexOf("/api/np/") === 0) npDown = true;
+        if (path.indexOf("/api/np/") === 0) npFail();
         throw new Error("HTTP " + r.status);
       }
       return r.json();
     }, function (e) {
-      if (path.indexOf("/api/np/") === 0) npDown = true;
+      if (path.indexOf("/api/np/") === 0) npFail();
       throw e;
     });
   }
 
-  function attachDropdown(input, fetcher, onPick) {
+  function attachDropdown(input, fetcher, onPick, offline) {
     if (input.dataset.npBound) return;
     input.dataset.npBound = "1";
     input.setAttribute("autocomplete", "off");
@@ -216,7 +239,7 @@
         render();
       }).catch(function () {
         if (my !== seq) return;
-        items = []; // сервер недоступний — поле лишається звичайним текстом
+        items = npOffline(offline); // поле лишається звичайним текстом
         render();
       });
     }
@@ -236,9 +259,12 @@
     });
   }
 
+  var OFF_CITY = "Напишіть назву міста повністю — менеджер перевірить";
+  var OFF_WH = "Напишіть номер, напр. «Відділення №5»";
   function bindCity(input) {
     attachDropdown(input, function (q) {
-      if (q.length < 2 || npDown) return Promise.resolve([]);
+      if (q.length < 2) return Promise.resolve([]);
+      if (npDown()) return Promise.resolve(npOffline(OFF_CITY));
       return getJson("/api/np/cities?q=" + encodeURIComponent(q)).then(function (d) {
         var arr = (d.items || []).map(function (c) { return { label: c.name, sub: c.area ? c.area + " обл." : "", data: c }; });
         return arr.length ? arr : [{ label: "Місто не знайдено — перевірте назву", empty: true }];
@@ -250,7 +276,7 @@
       setValue(input, it.data.name);
       var locker = document.getElementById("f-locker");
       if (locker && shippingMethod() !== "np-courier") { setValue(locker, ""); locker.focus(); }
-    });
+    }, OFF_CITY);
     input.addEventListener("input", function (e) {
       if (e.isTrusted && input.value.trim() !== np.cityName) { np.cityRef = ""; np.cityName = ""; }
     });
@@ -260,20 +286,20 @@
     attachDropdown(input, function (q) {
       var method = shippingMethod();
       if (method === "np-courier") return Promise.resolve([]); // адреса кур'єра — вільний текст
-      if (npDown) return Promise.resolve([]); // вільний текст — менеджер перевірить
+      if (npDown()) return Promise.resolve(npOffline(OFF_WH)); // вільний текст — менеджер перевірить
       if (!np.cityRef) return Promise.resolve([{ label: "Спершу оберіть місто зі списку", empty: true }]);
       var type = method === "np-locker" ? "postomat" : "branch";
       return getJson("/api/np/warehouses?cityRef=" + encodeURIComponent(np.cityRef) + "&type=" + type + "&q=" + encodeURIComponent(q))
         .then(function (d) {
           var arr = (d.items || []).map(function (w) { return { label: w.name, data: w }; });
-          return arr.length ? arr : [{ label: type === "postomat" ? "Поштомат не знайдено" : "Відділення не знайдено", empty: true }];
+          return arr.length ? arr : [{ label: type === "postomat" ? "Поштомат не знайдено — потрібен номер, напр. «Поштомат №1234»" : "Відділення не знайдено — потрібен номер, напр. «Відділення №5»", empty: true }];
         });
     }, function (it) {
       np.warehouseRef = it.data.ref;
       np.warehouseNumber = it.data.number;
       np.warehouseText = it.data.name;
       setValue(input, it.data.name);
-    });
+    }, OFF_WH);
     input.addEventListener("input", function (e) {
       if (e.isTrusted && input.value !== np.warehouseText) { np.warehouseRef = ""; np.warehouseNumber = ""; np.warehouseText = ""; }
     });

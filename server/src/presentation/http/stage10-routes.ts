@@ -77,9 +77,11 @@ export async function registerStage10Routes(crm: FastifyInstance, d: Stage10Deps
     const mono = d.monoAcquiring;
     crm.get("/settings/mono-acquiring", async () => ({ ok: true, ...(await mono.describe()) }));
     crm.put("/settings/mono-acquiring", async (req, reply) => {
-      const b = z.object({ token: z.string().max(200) }).strict().safeParse(req.body);
+      const b = z.object({ token: z.string().trim().max(200), clear: z.literal(true).optional() }).strict().safeParse(req.body);
       if (!b.success) return reply.code(400).send({ ok: false, error: "token: до 200 символів" });
-      await mono.setToken(b.data.token, actor(req));
+      // 26.12.2026: порожнє поле раніше мовчки видаляло токен і вимикало оплату. Видалити — лише явно (clear).
+      if (!b.data.token && !b.data.clear) return reply.code(400).send({ ok: false, error: "Поле порожнє — чинний токен не змінено. Щоб вимкнути оплату, натисніть «Вимкнути оплату Mono»." });
+      await mono.setToken(b.data.clear ? "" : b.data.token, actor(req));
       return { ok: true, ...(await mono.describe()) };
     });
     // Перевірка підключення: пробний інвойс на 1 грн → посилання або текст помилки.

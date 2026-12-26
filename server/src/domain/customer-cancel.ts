@@ -100,6 +100,20 @@ export function customerOrdersText(orders: CustomerOrderLine[], lastClosed: Cust
   ].join("\n");
 }
 
+/** 26.12.2026: покупець із сайту натиснув «Статус замовлення в Telegram». updates — надсилатимемо сюди зміни статусу. */
+export function siteOrderLinkedText(o: CustomerOrderLine, updates: boolean): string {
+  const pay = o.paid ? " · оплату отримано" : o.status === "NEW" ? " · чекаємо оплату" : "";
+  return [
+    `Вітаю💖 Ваше замовлення ${customerOrderNo(o.number)} з сайту:`,
+    `${o.items.join(", ") || "товари"} · ${money(o.total)}`,
+    `Статус: ${STATUS_UK[o.status] ?? o.status}${pay}`,
+    ...(o.ttn ? [`ТТН ${o.ttn}`] : []),
+    ...(updates && !o.ttn && (OPEN_FOR_CUSTOMER as readonly string[]).includes(o.status) ? ["", "Напишемо сюди, коли замовлення підтвердиться і коли відправимо — з номером ТТН ✨"] : []),
+    "",
+    "Маєте питання — пишіть тут 🤍",
+  ].join("\n");
+}
+
 export function cancelConfirmText(o: { number: string; total: number; items: string[] }): string {
   return `Скасувати замовлення ${customerOrderNo(o.number)} (${o.items.join(", ") || "товари"}, ${money(o.total)})?`;
 }

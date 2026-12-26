@@ -66,6 +66,8 @@ async function main() {
         np: container.np,
         orders: container.orderService,
         payLink: container.monoPaymentLink,
+        payLinkFailed: container.payLinkFailed,
+        siteOrderKey: container.siteOrderKey,
         createTtn: container.createTtnForOrder,
         deleteTtn: container.deleteTtnForOrder,
         ttnApproval: container.ttnApproval,

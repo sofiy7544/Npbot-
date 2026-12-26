@@ -489,6 +489,12 @@
   var rules = {
     fullName: function (v) { v = cleanName(v); return v.length >= 2 && v.length <= 80 && NAME_RE.test(v) ? "" : T.errName; },
     phone: function (v) { return phoneValid(v) ? "" : T.errPhone; },
+    // 26.12.2026: порожньо — менеджер уточнить; «вул. Садова 5» — не номер відділення, просимо номер.
+    npWh: function (v) {
+      v = cleanName(v);
+      if (!v || (np.warehouseRef && v === cleanName(np.warehouseText)) || !window.npNumberFromText) return "";
+      return window.npNumberFromText(v) ? "" : T.errWarehouse;
+    },
   };
   function setErr(id, msg) {
     var el = $(id);
@@ -518,21 +524,25 @@
   var np = { cityName: "", cityRef: "", warehouseRef: "", warehouseNumber: "", warehouseText: "" };
 
   // Нова Пошта не відповіла — далі місто й відділення лише текстом (замовлення приймається, адресу звірить менеджер).
-  var npDown = false;
+  // 26.12.2026: пауза 30 с, а не «до перезавантаження», і покупець бачить, що підказок зараз немає.
+  var npDownUntil = 0;
+  function npDown() { return Date.now() < npDownUntil; }
+  function npFail() { npDownUntil = Date.now() + 30000; }
+  function npOffline(text) { return [{ label: "Підказки Нової Пошти зараз недоступні", sub: text, empty: true }]; }
   function getJson(path) {
     return fetch(API + path, { credentials: "omit" }).then(function (r) {
       if (!r.ok) {
-        if (path.indexOf("/api/np/") === 0) npDown = true;
+        if (path.indexOf("/api/np/") === 0) npFail();
         throw new Error("HTTP " + r.status);
       }
       return r.json();
     }, function (e) {
-      if (path.indexOf("/api/np/") === 0) npDown = true;
+      if (path.indexOf("/api/np/") === 0) npFail();
       throw e;
     });
   }
 
-  function dropdown(input, list, fetcher, onPick) {
+  function dropdown(input, list, fetcher, onPick, offline) {
     var items = [], active = -1, timer = null, seq = 0;
     function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); }
     function render() {
@@ -559,7 +569,7 @@
         items = res; active = -1; render();
       }).catch(function () {
         if (my !== seq) return;
-        items = []; render(); // сервер не відповів — поле лишається звичайним текстом
+        items = npOffline(offline); render(); // поле лишається звичайним текстом
       });
     }
     input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 250); });
@@ -576,10 +586,12 @@
 
   (function bindNp() {
     var city = $("npCity"), wh = $("npWh");
+    var OFF_CITY = "Напишіть назву міста повністю — менеджер перевірить";
+    var OFF_WH = "Напишіть номер, напр. «Відділення №5»";
     if (!API) return; // без сервера — звичайні текстові поля
     dropdown(city, $("npCityList"), function (q) {
       if (q.length < 2) return Promise.resolve([]);
-      if (npDown) return Promise.resolve([]);
+      if (npDown()) return Promise.resolve(npOffline(OFF_CITY));
       return getJson("/api/np/cities?q=" + encodeURIComponent(q)).then(function (d) {
         var arr = (d.items || []).map(function (c) { return { label: c.name, sub: c.area ? c.area + " обл." : "", data: c }; });
         return arr.length ? arr : [{ label: T.npNoCity || "Місто не знайдено", empty: true }];
@@ -589,13 +601,13 @@
       np.warehouseRef = np.warehouseNumber = np.warehouseText = "";
       city.value = it.data.name; wh.value = "";
       wh.focus();
-    });
+    }, OFF_CITY);
     city.addEventListener("input", function () {
       if (city.value.trim() !== np.cityName) { np.cityRef = ""; np.cityName = ""; }
     });
 
     dropdown(wh, $("npWhList"), function (q) {
-      if (npDown) return Promise.resolve([]);
+      if (npDown()) return Promise.resolve(npOffline(OFF_WH));
       if (!np.cityRef) return Promise.resolve(city.value.trim() ? [{ label: T.npPickCity || "Спершу оберіть місто зі списку", empty: true }] : []);
       return getJson("/api/np/warehouses?cityRef=" + encodeURIComponent(np.cityRef) + "&type=branch&q=" + encodeURIComponent(q))
         .then(function (d) {
@@ -605,9 +617,11 @@
     }, function (it) {
       np.warehouseRef = it.data.ref; np.warehouseNumber = String(it.data.number || ""); np.warehouseText = it.data.name;
       wh.value = it.data.name;
-    });
+      clearErr("npWh");
+    }, OFF_WH);
     wh.addEventListener("input", function () {
       if (wh.value !== np.warehouseText) { np.warehouseRef = ""; np.warehouseNumber = ""; np.warehouseText = ""; }
+      if (wh.classList.contains("is-invalid") && !rules.npWh(wh.value)) clearErr("npWh");
     });
   })();
 
@@ -696,7 +710,7 @@
 
     $("fullName").value = cleanName($("fullName").value);
     var firstBad = null;
-    ["fullName", "phone"].forEach(function (id) { if (!validateField(id) && !firstBad) firstBad = id; });
+    ["fullName", "phone", "npWh"].forEach(function (id) { if (!validateField(id) && !firstBad) firstBad = id; });
     if (firstBad) { $(firstBad).focus(); return; }
 
     var fp = fingerprint();
@@ -818,6 +832,32 @@
     });
   }
 
+  /** Банк не дав посилання під час оформлення — кнопка «Отримати посилання на оплату». */
+  function bindPayRetry(token) {
+    var b = $("payRetryBtn");
+    b.hidden = !token;
+    setText("payRetryErr", "");
+    if (!token) return;
+    b.disabled = false;
+    b.textContent = T.payRetryBtn;
+    b.onclick = function () {
+      b.disabled = true; b.textContent = T.payRetryWait; setText("payRetryErr", "");
+      var fail = function (msg) { b.disabled = false; b.textContent = T.payRetryBtn; setText("payRetryErr", msg || T.payRetryErr); };
+      fetch(API + "/api/orders/pay-link", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ token: token }),
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok && d.paid) { b.hidden = true; return setText("successText", T.successTextPaid); }
+          if (!r.ok || !/^https:\/\//.test(d.payUrl || "")) return fail(r.status === 429 ? T.errRateLimit : d.error);
+          var pay = $("payBtn");
+          pay.href = d.payUrl; pay.textContent = T.payBtn || "Оплатити карткою онлайн"; pay.hidden = false;
+          b.hidden = true;
+          setText("successText", T.successTextPay);
+        });
+      }).catch(function () { fail(); });
+    };
+  }
+
   function onSuccess(data, body, fp) {
     var o = body.order, it = o.items[0];
     var id = data.number || o.id;
@@ -832,7 +872,13 @@
     // 18.12.2026: оплата лише карткою онлайн (monobank) — кнопка, якщо сервер повернув посилання.
     var pay = $("payBtn"), url = data && typeof data.payUrl === "string" && /^https:\/\//.test(data.payUrl) ? data.payUrl : "";
     if (pay) { pay.hidden = !url; if (url) { pay.href = url; pay.textContent = T.payBtn || "Оплатити карткою онлайн"; } }
-    setText("successText", url && T.successTextPay ? T.successTextPay : T.successText);
+    var token = data && /^[A-Za-z0-9_-]{1,64}$/.test(String(data.orderToken || "")) ? data.orderToken : "";
+    setText("successText", url && T.successTextPay ? T.successTextPay : data.payRetry && token ? T.successTextRetry : T.successText);
+    bindPayRetry(!url && data.payRetry ? token : "");
+    // 26.12.2026: бот відкривається з міткою замовлення — статус і ТТН приходять у Telegram.
+    var bot = (window.SITE_BRAND || {}).telegramBot, tg = $("tgStatusBtn");
+    tg.hidden = !(token && bot);
+    if (token && bot) { tg.href = "https://t.me/" + encodeURIComponent(bot) + "?start=" + token; tg.textContent = T.tgStatusBtn; }
     $("success").hidden = false;
     $("order").scrollIntoView({ block: "start", behavior: "smooth" });
     $("success").focus({ preventScroll: true });

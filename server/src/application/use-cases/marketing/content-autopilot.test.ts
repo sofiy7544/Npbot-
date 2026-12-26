@@ -246,6 +246,8 @@ async function main() {
         alert: async (h) => void alerts.push(h),
         now: () => now,
       });
+      const refused = await svc.update(10n, { scheduledAt: null }).then(() => "", (e: Error) => e.message);
+      check("підтверджений пост без часу → відмова, час лишився", /вкажіть дату й час/.test(refused) && posts[0]!.scheduledAt !== null, { refused, at: posts[0]!.scheduledAt });
       await svc.publishOne(10n);
       const redrawn = await media.read(posts[0]!.imageFile);
       check(

@@ -19,12 +19,13 @@ import { AppError, err, ok, type Result } from "../../../shared/result.js";
 import { makeLogger } from "../../../shared/logger.js";
 import { codPaidShortfall, codPaidShortfallMessage, prepaidUnpaid, prepaidUnpaidMessage } from "../../../domain/shop-rules.js";
 import { sitePaymentMessage, sitePaymentOk, type SitePayView } from "../../../domain/site-payment.js";
-import { TTN_BUTTONS, ttnDoneText, ttnFailedText, ttnRejectedText, ttnRequestText, type TtnOrderView } from "../../../domain/group-posts.js";
+import { REQUEST_TTL_MS } from "../../../domain/ttn-request.js";
+import { TTN_BUTTONS, ttnDoneText, ttnFailedText, ttnRejectedText, ttnStaleText, ttnRequestText, type TtnOrderView } from "../../../domain/group-posts.js";
 
 const log = makeLogger("ttn.approval");
 
 /** Запит, на який ніхто не відповів за цей час, можна надіслати знову (стара картка лишиться без дії). */
-export const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
+export { REQUEST_TTL_MS };
 
 export type Button = { text: string; data: string };
 
@@ -144,8 +145,8 @@ export class TtnApprovalService {
     if (!o) return "Замовлення не знайдено";
     if (!open || open.chatId !== at.chatId || open.messageId !== at.messageId) {
       // Стара картка (вже вирішено, прострочено або є новіша) — прибираємо кнопки, нічого не робимо.
-      await this.d.edit(at.chatId, at.messageId, o.hasTtn ? ttnDoneText(o, o.hasTtn, "—") : ttnRejectedText(o, "запит застарів"), []).catch(() => {});
-      return o.hasTtn ? `ТТН уже є: ${o.hasTtn}` : "Цей запит уже неактуальний";
+      await this.d.edit(at.chatId, at.messageId, o.hasTtn ? ttnDoneText(o, o.hasTtn, "—") : ttnStaleText(o), []).catch(() => {});
+      return o.hasTtn ? `ТТН уже є: ${o.hasTtn}` : "Цей запит уже не діє — ТТН НЕ створено. Натисніть «Створити ТТН» у CRM ще раз.";
     }
     const key = `ttn.decision:${open.eventId}`;
     try {

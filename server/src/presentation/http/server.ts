@@ -65,6 +65,7 @@ import { MediaStore } from "../../infrastructure/media/ContentRenderer.js";
 import { makeLogger } from "../../shared/logger.js";
 import { shownOldPrice } from "../../domain/product-specs.js";
 import { amountDueNow } from "../../domain/miniapp.js";
+import { parseSiteOrderToken, siteOrderToken } from "../../domain/site-order-token.js";
 import { clientIp } from "../../shared/client-ip.js";
 import { deferPublicReserve } from "../../application/use-cases/warehouse/stock-rules.js";
 
@@ -78,6 +79,10 @@ export type HttpDeps = {
   orders: OrderService;
   /** Еквайринг Mono: посилання на оплату з проставленою сумою для замовлень із сайту. null — не налаштовано. */
   payLink?: (o: { amountUah: number; reference: string; destination: string }) => Promise<string | null>;
+  /** 26.12.2026: посилання не створилось — сказати адмінам (один раз на замовлення). */
+  payLinkFailed?: (o: { id: bigint; number: string }, due: number) => Promise<void>;
+  /** Ключ підпису міток замовлень із сайту (кнопка «Статус замовлення в Telegram», повтор посилання на оплату). */
+  siteOrderKey?: () => string;
   createTtn: CreateTtnForOrderUseCase;
   /** 18.12.2026: видалити ТТН (поки посилку не передано НП). */
   deleteTtn?: import("../../application/use-cases/orders/DeleteTtnForOrderUseCase.js").DeleteTtnForOrderUseCase;
@@ -267,19 +272,27 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
     if (!r.ok) return { code: r.error.code.startsWith("validation") ? 400 : 500, body: { ok: false, error: r.error.message } };
     // Еквайринг Mono: для нового замовлення (не «Передзвонити») — посилання на оплату з сумою до сплати.
     let payUrl: string | null = null;
+    let payRetry = false;
+    const o = r.value.order;
+    // Повторне надсилання того самого замовлення (обрив зв'язку): покупець теж має отримати кнопку оплати — якщо це він
+    // (телефон збігся). Інакше за чужим id замовлення віддали б його мітку.
+    const same = (p: string) => p.replace(/\D/g, "").slice(-9);
+    const own = r.value.created || same(o.phone) === same(input.phone);
     // Ціна товару не з CRM — посилання на оплату не даємо: суму спершу перевіряє менеджер.
-    if (deps.payLink && r.value.created && !isCallback && !unknownPrice) {
-      const o = r.value.order;
+    if (deps.payLink && own && !isCallback && !unknownPrice && (o.status === "NEW" || o.status === "CONFIRMED")) {
       const due = amountDueNow(o);
       if (due > 0) {
         payUrl = await deps
           .payLink({ amountUah: due, reference: String(o.id), destination: `Оплата замовлення ${o.number}` })
           .catch(() => null);
+        payRetry = !payUrl;
+        if (!payUrl) await deps.payLinkFailed?.(o, due).catch((e) => log.warn({ err: String(e) }, "order.pay_link_alert_failed"));
       }
     }
+    const token = own && isSiteCheckout(o.externalId) ? siteOrderToken(o.id, deps.siteOrderKey?.() ?? "") : null;
     return {
       code: r.value.created ? 201 : 200,
-      body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}), ...(payUrl ? { payUrl } : {}) },
+      body: { ok: true, number: r.value.order.number, duplicate: !r.value.created, ...(isCallback ? { callback: true } : {}), ...(payUrl ? { payUrl } : {}), ...(payRetry && token ? { payRetry: true } : {}), ...(token ? { orderToken: token } : {}) },
       orderId: r.value.order.id,
       created: r.value.created,
     };
@@ -288,6 +301,21 @@ export async function buildHttpServer(deps: HttpDeps): Promise<FastifyInstance> 
   app.post("/api/orders", orderRoute, async (req, reply) => {
     const r = await acceptOrder(req.body, "site");
     return reply.code(r.code).send(r.body);
+  });
+  // 26.12.2026: Mono не відповів під час оформлення — кнопка «Отримати посилання на оплату» на сторінці «Дякуємо».
+  app.post("/api/orders/pay-link", { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const id = parseSiteOrderToken((req.body as { token?: unknown } | null)?.token as string | undefined, deps.siteOrderKey?.() ?? "");
+    const o = id ? await deps.prisma.order.findUnique({ where: { id } }) : null;
+    if (!o || !isSiteCheckout(o.externalId)) return reply.code(404).send({ ok: false, error: "Замовлення не знайдено — напишіть нам, будь ласка." });
+    if (o.status !== "NEW" && o.status !== "CONFIRMED") return reply.code(409).send({ ok: false, error: "Замовлення вже закрите або відправлене — напишіть нам, будь ласка." });
+    const due = amountDueNow(o);
+    if (due <= 0) return { ok: true, paid: true };
+    // Ціна товару не з CRM — суму спершу перевіряє менеджер (як і під час оформлення).
+    const unknown = await deps.prisma.orderEvent.findFirst({ where: { orderId: o.id, type: "warning", payload: { path: ["kind"], equals: "unknown_product" } }, select: { id: true } });
+    if (o.callback || unknown || !deps.payLink) return reply.code(409).send({ ok: false, error: "Посилання на оплату надішле менеджер." });
+    const payUrl = await deps.payLink({ amountUah: due, reference: String(o.id), destination: `Оплата замовлення ${o.number}` }).catch(() => null);
+    if (!payUrl) return reply.code(502).send({ ok: false, error: "Банк поки не відповідає. Спробуйте ще раз за хвилину — менеджер уже знає." });
+    return { ok: true, payUrl };
   });
   app.post("/api/tg/order", orderRoute, async (req, reply) => {
     const r = await acceptOrder(req.body, "site-legacy");

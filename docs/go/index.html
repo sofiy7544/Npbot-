@@ -195,6 +195,7 @@
                 <input class="input" id="npWh" type="text" autocomplete="off" maxlength="300" enterkeyhint="done"
                        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="npWhList">
                 <ul class="np-list" id="npWhList" role="listbox" hidden></ul>
+                <p class="err" id="npWhErr" aria-live="polite"></p>
               </div>
             </div>
           </details>
@@ -246,6 +247,9 @@
           <p class="success__no"><span id="orderNoLbl"></span>: <b id="orderNo"></b></p>
           <p class="success__sum" id="successSum"></p>
           <p><a class="btn btn--primary" id="payBtn" href="#" target="_blank" rel="noopener" hidden></a></p>
+          <p><button type="button" class="btn btn--primary" id="payRetryBtn" hidden></button></p>
+          <p class="err" id="payRetryErr" aria-live="polite"></p>
+          <p><a class="btn btn--ghost" id="tgStatusBtn" href="#" target="_blank" rel="noopener" hidden></a></p>
           <button type="button" class="btn btn--ghost" id="newOrderBtn"></button>
         </div>
       </div>
@@ -271,8 +275,9 @@
 <noscript><p style="padding:16px;text-align:center">Увімкніть JavaScript, щоб оформити замовлення.</p></noscript>
 
 <script src="../site-config.js"></script>
-<script src="config.js?v=20261221"></script>
+<script src="config.js?v=20261226"></script>
+<script src="../np-number.js"></script>
 <script src="../track.js" defer></script>
-<script src="assets/landing.js?v=20261221" defer></script>
+<script src="assets/landing.js?v=20261226" defer></script>
 </body>
 </html>

@@ -125,7 +125,8 @@ const PRODUCTS = [
     }),
     lead: "Великий термокухоль з ручкою, трубочкою та кришкою FlowState.",
     inBox: ["Термокухоль", "Кришка FlowState", "Трубочка"],
-    accessories: ["acc-straws-pack", "acc-lid-14", "acc-ornament-mini"],
+    // 26.12.2026: лише те, що справді підходить: трубочки — для 30oz, кришка — для 14oz, набір BootStraw — для Quencher 20/30oz.
+    accessories: ["acc-ornament-mini"],
   },
   {
     id: "stanley-protour-30", cat: "tumbler",
@@ -135,7 +136,7 @@ const PRODUCTS = [
     images: files("pt30-", { seaGlass: "seaglass", springGreen: "spring" }, { cream: FBL, seaGlass: ["front"], "*": FB }),
     lead: "Термокухоль з відкидною трубочкою та кнопкою-фіксатором.",
     inBox: ["Термокухоль", "Кришка з відкидною трубочкою"],
-    accessories: ["acc-carryall-30", "acc-bootstraw-set"],
+    accessories: ["acc-carryall-30"],
   },
   {
     id: "stanley-protour-20", cat: "tumbler",
@@ -145,7 +146,6 @@ const PRODUCTS = [
     images: files("pt20-", null, { cream: FBL, "*": FB }),
     lead: "Компактний термокухоль, зручно брати з собою.",
     inBox: ["Термокухоль із кришкою"],
-    accessories: ["acc-bootstraw-set"],
   },
   {
     id: "stanley-lsf-holiday", cat: "tumbler",
@@ -226,6 +226,8 @@ function plural(n, one, few, many) {
 const byId = id => PRODUCTS.find(p => p.id === id) || null;
 const visible = p => p && !p._disabled && p.price;
 const stockReady = () => !!(window.StanleyStock && window.StanleyStock.loaded());
+/** Наявність відома лише з живих даних CRM; до того — «уточнюється». */
+const stockLive = () => stockReady() && window.StanleyStock.source() === "live";
 const isOut = (id, c) => !!(window.StanleyStock && window.StanleyStock.loaded() && window.StanleyStock.isOut(id, c));
 function priceFor(id, c) {
   const x = window.StanleyStock && window.StanleyStock.priceOf ? window.StanleyStock.priceOf(id, c) : null;
@@ -464,7 +466,7 @@ function viewHome() {
     '<section class="sec sec--sand" aria-labelledby="howTitle"><div class="wrap"><h2 id="howTitle">Як ми працюємо</h2>' +
     '<ol class="steps"><li><h3>Оформлюєте за хвилину</h3><p>Без реєстрації: телефон, ім\'я, прізвище та відділення Нової Пошти. Або просто напишіть нам у Telegram.</p></li>' +
     "<li><h3>Передоплата або повна оплата</h3><p>Оплачуєте карткою онлайн одразу після оформлення: " + RULES.PREPAY_MIN + " грн передоплати для накладеного платежу або вся сума. Apple Pay · Google Pay · картка.</p></li>" +
-    "<li><h3>Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + "</h3><p>Новою Поштою по всій Україні. Номер ТТН надішлемо в месенджер.</p></li></ol>" +
+    "<li><h3>Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + "</h3><p>Новою Поштою по всій Україні. Номер ТТН прийде в SMS від Нової Пошти.</p></li></ol>" +
     '<ul class="costs" aria-label="Умови"><li><b>' + RULES.PREPAY_MIN + " ₴</b>передоплата для накладеного платежу</li><li><b>0 ₴</b>комісії при повній оплаті</li>" +
     "<li><b>" + RULES.NP_COD_FEE + "</b>комісія НП за накладений платіж</li><li><b>НП</b>доставка за тарифами перевізника</li></ul></div></section>" +
     '<section class="sec" aria-labelledby="igTitle"><div class="wrap"><div class="sec__head"><div><h2 id="igTitle">З нашого Instagram</h2><p class="muted">Справжні фото товару з нашої сторінки @' + esc(BRAND.instagram) + "</p></div>" +
@@ -618,7 +620,7 @@ function viewProduct(params) {
     '<p class="pdp__brand">Stanley' + (p.badge ? " · " + esc(p.badge) : "") + "</p>" +
     "<h1>" + esc(p.name) + "</h1>" +
     (p.ml ? '<p class="pdp__sub">' + (p.ml / 1000).toLocaleString("uk-UA") + " л · " + esc(p.volume) + "</p>" : "") +
-    '<div class="pdp__price">' + priceHtml(p.id, c, "price--lg") + (out ? '<span class="stock stock--out">Немає в наявності</span>' : '<span class="stock stock--in">У наявності</span>') + "</div>" +
+    '<div class="pdp__price">' + priceHtml(p.id, c, "price--lg") + (out ? '<span class="stock stock--out">Немає в наявності</span>' : stockLive() ? '<span class="stock stock--in">У наявності</span>' : '<span class="stock stock--wait">Наявність уточнюється</span>') + "</div>" +
     (p.colors.length > 1 ? '<p class="opt-label" id="colorLbl">Колір: <span>' + esc(colorLabel(c)) + "</span></p>" + swatches(p, c) : '<p class="opt-label">Колір: <span>' + esc(colorLabel(c)) + "</span></p>") +
     '<div class="buy">' +
     (out
@@ -660,7 +662,7 @@ function productLd(p, c) {
       price: String(x.price),
       priceCurrency: "UAH",
       itemCondition: "https://schema.org/NewCondition",
-      availability: isOut(p.id, c) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+      availability: !stockLive() ? undefined : isOut(p.id, c) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       seller: { "@type": "Organization", name: BRAND.name },
       // Доставку оплачує покупець за тарифами НП — фіксованої вартості немає, тому shippingDetails не вказуємо.
       hasMerchantReturnPolicy: {
@@ -797,6 +799,10 @@ function validate(field) {
     case "locker":
       if (CO.shipping === "np-courier") return v.length < 5 ? "Вкажіть адресу: вулиця, будинок, квартира" : "";
       if (!v) return CO.shipping === "np-locker" ? "Оберіть поштомат зі списку або вкажіть його номер" : "Оберіть відділення зі списку або вкажіть його номер";
+      // 26.12.2026: «вул. Садова 5» — не номер відділення: без номера ТТН не створити.
+      if (!(window.StanleyOrders && window.StanleyOrders.lockerPicked && window.StanleyOrders.lockerPicked(CO.locker)) && window.npNumberFromText && !window.npNumberFromText(v)) {
+        return CO.shipping === "np-locker" ? "Не бачимо номера поштомата — оберіть його зі списку або напишіть, напр. «Поштомат №12345»" : "Не бачимо номера відділення — оберіть його зі списку або напишіть, напр. «Відділення №5»";
+      }
       return "";
   }
   return "";
@@ -845,7 +851,7 @@ function viewCheckout() {
     '<aside class="co__aside"><details class="box co-sum"' + (window.innerWidth >= 960 ? " open" : "") + '><summary><span>Ваше замовлення · ' + Cart.count() + " шт.</span><span data-co-total-top>" + fmt(t.total) + "</span></summary>" +
     '<div data-co-summary>' + coSummaryHtml() + "</div></details></aside>" +
     '<form class="co__form" id="coForm" novalidate>' +
-    '<h1>Оформлення замовлення</h1><p class="muted small" style="margin:4px 0 16px">Без реєстрації. Менеджер підтвердить замовлення в месенджері або дзвінком.</p>' +
+    '<h1>Оформлення замовлення</h1><p class="muted small" style="margin:4px 0 16px">Без реєстрації. Замовлення підтвердиться одразу після оплати карткою.</p>' +
     '<fieldset class="fs"><legend>Отримувач</legend>' +
     '<div class="field" data-field="phone"><label for="f-phone">Телефон</label><div class="tel"><span class="tel__pre" aria-hidden="true">+380</span>' +
     '<input class="input" id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="67 123 45 67" value="' + esc(phoneFormat(phoneDigits(CO.phone))) + '" aria-describedby="f-phone-h f-phone-e" required></div>' +
@@ -984,6 +990,8 @@ function placeOrder() {
     // Етап 13: склад замовлення для сторінки «Замовлення прийнято» (на сервер не надсилається).
     const shown = Object.assign({}, order, {
       payUrl: res && res.payUrl ? res.payUrl : null,
+      payRetry: !!(res && res.payRetry),
+      orderToken: res && res.orderToken ? res.orderToken : null,
       lines: Cart.items.map(i => { const p = byId(i.id); return { name: p ? p.short : i.id, color: colorLabel(i.color), qty: i.qty, sum: Cart.linePrice(i) * i.qty }; }),
     });
     try { localStorage.setItem("dua_last_order", JSON.stringify(shown)); } catch (e) {}
@@ -1011,6 +1019,40 @@ function placeOrder() {
   });
 }
 
+const TTN_WHERE = "номер ТТН прийде в SMS від Нової Пошти";
+/** 26.12.2026: кнопка відкриває бота з міткою замовлення — далі статус і ТТН приходять у Telegram. */
+function tgStatusHtml(o) {
+  if (!o.orderToken || !/^[A-Za-z0-9_-]{1,64}$/.test(o.orderToken)) return "";
+  return '<div class="box" style="text-align:center"><a class="btn btn--ghost" href="https://t.me/' + encodeURIComponent(BRAND.telegramBot || BRAND.telegram) + "?start=" + o.orderToken + '" target="_blank" rel="noopener" style="display:block">Статус замовлення в Telegram</a>' +
+    '<p class="note" style="margin:10px 0 0">Натисніть «Start» у боті — надішлемо туди підтвердження й номер ТТН.</p></div>';
+}
+function payBoxHtml(o) {
+  const part = o.payment === "cod" ? " — передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "";
+  if (o.paid) return '<div class="box"><p style="margin:0">Оплату вже отримано. Дякуємо!</p></div>';
+  if (o.payUrl) return '<div class="box" style="text-align:center">' +
+    '<a class="btn btn--primary" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" style="display:block;font-size:1.05rem">Оплатити карткою онлайн' + part + "</a>" +
+    '<p class="note" style="margin:10px 0 0">Apple Pay · Google Pay · картка. Оплата надходить одразу — чек надсилати не потрібно.</p></div>';
+  if (o.payRetry && o.orderToken) return '<div class="box" style="text-align:center"><p style="margin:0 0 10px">Банк не встиг створити посилання на оплату. Замовлення прийнято — спробуйте ще раз:</p>' +
+    '<button type="button" class="btn btn--primary btn--block" data-pay-retry>Отримати посилання на оплату</button>' +
+    '<p class="note" style="margin:10px 0 0" data-pay-retry-msg role="alert">Не вийде — посилання надішле менеджер.</p></div>';
+  return '<div class="box"><p style="margin:0">Посилання на оплату карткою надішле менеджер найближчим часом.</p></div>';
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pay-retry]");
+  if (!b || b.disabled) return;
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem("dua_last_order") || "null"); } catch (err) {}
+  if (!o || !o.orderToken) return;
+  b.disabled = true; b.textContent = "Звертаємось до банку…";
+  window.StanleyOrders.payLink(o.orderToken).then(r => {
+    o.payUrl = r.payUrl; o.paid = r.paid; o.payRetry = false;
+    try { localStorage.setItem("dua_last_order", JSON.stringify(o)); } catch (err) {}
+    const box = b.closest(".box"); if (box) box.outerHTML = payBoxHtml(o);
+  }, err => {
+    b.disabled = false; b.textContent = "Отримати посилання на оплату";
+    const m = $("[data-pay-retry-msg]"); if (m) m.textContent = err.message;
+  });
+});
 function viewConfirmation() {
   let o = null;
   try { o = JSON.parse(localStorage.getItem("dua_last_order") || "null"); } catch (e) {}
@@ -1024,23 +1066,21 @@ function viewConfirmation() {
       '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +
       "<li>Менеджер зателефонує або напише на " + esc(o.contact && o.contact.phone) + " у робочий час.</li>" +
       "<li>Уточнить місто, відділення Нової Пошти й спосіб оплати та надішле посилання на оплату карткою: передоплата " + RULES.PREPAY_MIN + " грн або повна оплата.</li>" +
-      "<li>Після оплати відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li></ol></div>" +
+      "<li>Після оплати відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — " + TTN_WHERE + ".</li></ol></div>" +
       '<p style="margin-top:16px">Не хочете чекати? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
       '<a class="btn btn--ghost" href="#shop">Продовжити покупки</a></section></div>';
   }
   return '<div class="wrap"><section class="conf"><div class="conf__ok">' + ICON.check + "</div>" +
     "<h1>Дякуємо, " + esc(sh.firstName || "") + "!</h1>" +
     "<p>Замовлення прийнято" + (o.number ? ": <b>№ " + esc(o.number) + "</b>" : "") + ". Сума — <b>" + fmt(o.total) + "</b>" + (o.payment === "cod" ? " (передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) + " карткою онлайн, решта — на пошті)" : "") + ". Доставка — " + RULES.SHIP_NOTE + ".</p>" +
-    (o.payUrl ? '<div class="box" style="text-align:center">' +
-      '<a class="btn btn--primary" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" style="display:block;font-size:1.05rem">Оплатити карткою онлайн' + (o.payment === "cod" ? " — передоплата " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "") + "</a>" +
-      '<p class="note" style="margin:10px 0 0">Apple Pay · Google Pay · картка. Оплата надходить одразу — чек надсилати не потрібно.</p></div>' : '<div class="box"><p style="margin:0">Посилання на оплату карткою надішле менеджер найближчим часом.</p></div>') +
+    payBoxHtml(o) + tgStatusHtml(o) +
     (o.lines && o.lines.length ? '<div class="box"><h2 style="font-size:1.1rem">Ваше замовлення</h2><ul class="minis" style="margin:0">' +
       o.lines.map(l => "<li><span><b>" + esc(l.name) + "</b><br>" + esc(l.color || "") + " × " + l.qty + "</span><b>" + fmt(l.sum) + "</b></li>").join("") + "</ul></div>" : "") +
     '<div class="box"><h2 style="font-size:1.1rem">Що далі</h2><ol style="margin:0;padding-left:20px">' +
-    (o.payUrl ? "<li>Оплатіть " + (o.payment === "cod" ? "передоплату " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "замовлення") + " карткою за кнопкою вище — Apple Pay, Google Pay або картка.</li>"
+    (o.paid ? "" : o.payUrl || o.payRetry ? "<li>Оплатіть " + (o.payment === "cod" ? "передоплату " + fmt(Math.min(RULES.PREPAY_MIN, o.total)) : "замовлення") + " карткою за кнопкою вище — Apple Pay, Google Pay або картка.</li>"
       : "<li>Менеджер напише в Telegram або зателефонує на номер " + esc(o.contact && o.contact.phone) + " (у робочий час) і надішле посилання на оплату карткою " + (o.payment === "cod" ? "(передоплата " + RULES.PREPAY_MIN + " грн)" : "(повна оплата)") + ".</li>") +
-    "<li>Щойно оплата надійде, замовлення підтвердиться — чек надсилати не потрібно.</li>" +
-    "<li>Відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — номер ТТН надішлемо в месенджер.</li>" +
+    (o.paid ? "" : "<li>Щойно оплата надійде, замовлення підтвердиться — чек надсилати не потрібно.</li>") +
+    "<li>Відправимо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " — " + TTN_WHERE + (o.orderToken ? " і в Telegram, якщо натиснете кнопку вище" : "") + ".</li>" +
     "<li>" + (o.payment === "cod" ? "Решту суми сплачуєте на пошті при отриманні (комісія НП " + RULES.NP_COD_FEE + ")." : "Отримуєте посилку й оплачуєте лише доставку за тарифом НП.") + "</li></ol>" +
     '<p class="note">Доставка: ' + esc(sh.city || "") + (method ? ", " + method : "") + (sh.locker ? " — " + esc(sh.locker) : "") + ".</p></div>" +
     '<p style="margin-top:16px">Питання щодо замовлення: <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
@@ -1074,7 +1114,7 @@ const DOCS = {
     "<li><b>Повна оплата</b> карткою онлайн — без комісії.</li></ol>" +
     "<p>На сайті й у Telegram-боті оплата — карткою онлайн через monobank (Apple Pay, Google Pay або картка): на сайті кнопка з’являється одразу після оформлення, у боті посилання надсилаємо в чат. В Instagram реквізити для оплати надсилає менеджер. Переказів за реквізитами для роздрібних замовлень на сайті не приймаємо. Банк одразу повідомляє нам про оплату — чек надсилати не потрібно.</p>" +
     "<h2>Вартість доставки</h2><p>Доставку оплачує покупець " + RULES.SHIP_NOTE + " — вона не входить у суму замовлення: відділення, поштомат або кур'єр НП.</p>" +
-    "<h2>Відстеження</h2><p>Після відправки надішлемо номер ТТН у месенджер. Статус — у застосунку або на сайті Нової Пошти.</p>"],
+    "<h2>Відстеження</h2><p>Номер ТТН прийде в SMS від Нової Пошти; після оформлення можна ввімкнути сповіщення в нашому Telegram-боті. Статус — у застосунку або на сайті Нової Пошти.</p>"],
   returns: ["Обмін і повернення", "Обмін, якщо товар не був у використанні; брак — обмін.", () =>
     "<p>" + RULES.EXCHANGE + "</p>" +
     "<h2>Умови обміну</h2><ul><li>Товар не був у використанні, збережено товарний вигляд, комплектність і упаковку.</li><li>Якщо обираєте дорожчу модель — доплачуєте різницю.</li><li>Доставку обміну оплачує покупець, крім випадків браку або нашої помилки.</li></ul>" +

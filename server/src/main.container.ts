@@ -480,12 +480,28 @@ export async function buildContainer() {
       }
     },
   };
+  /**
+   * Підпис міток замовлень із сайту — токеном бота (довгий випадковий ключ; так само Telegram підписує initData).
+   * НЕ паролем власника: мітку бачить покупець, і короткий пароль за нею можна було б підібрати офлайн.
+   */
+  const siteOrderKey = () => config.TG_BOT_TOKEN ?? "";
+  /** 26.12.2026: покупець із сайту лишився без посилання на оплату — адмінам в особисті (один раз на замовлення). */
+  const payLinkFailed = async (o: { id: bigint; number: string }, due: number): Promise<void> => {
+    const seen = await prisma.orderEvent.findFirst({ where: { orderId: o.id, type: "warning", payload: { path: ["kind"], equals: "pay_link_failed" } }, select: { id: true } });
+    if (seen) return;
+    await prisma.orderEvent.create({ data: { orderId: o.id, type: "warning", actor: "mono:acquiring", payload: { kind: "pay_link_failed", due } } });
+    const link = crmLink();
+    await adminNotifier.send(
+      `⚠️ <b>Покупець із сайту не отримав посилання на оплату</b> · замовлення ${esc(o.number)} · ${due} грн\nMono не відповів або токен не діє. Відкрийте замовлення в CRM → «💳 Посилання на оплату» і надішліть клієнту. Якщо не створюється — CRM → Налаштування → «Швидка оплата (еквайринг Mono)» → «Перевірити».${link ? `\n${link}#order-${o.id}` : ""}`,
+    );
+  };
   // 18.12.2026: «Мої замовлення» + самостійне скасування неоплаченого замовлення в Telegram-боті.
   const customerOrders = new CustomerOrders({
     prisma,
     orders: orderService,
     conversations: conversationService,
     admins: () => (adminNotifier.targets().length ? adminNotifier : null),
+    siteOrderKey,
   });
   const salesAgent = new SalesAgent({
     llm: liveLlm,
@@ -1026,6 +1042,8 @@ export async function buildContainer() {
     botControl,
     shopQueries,
     customerOrders,
+    siteOrderKey,
+    payLinkFailed,
     liveStatus,
     // етап 7
     threads,

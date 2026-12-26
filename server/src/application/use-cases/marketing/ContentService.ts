@@ -714,6 +714,8 @@ export class ContentService {
   async update(id: bigint, patch: { caption?: string; threadsCaption?: string | null; scheduledAt?: Date | null; channels?: ContentChannel[] }): Promise<ContentPost> {
     const p = await this.get(id);
     if (p.status === "PUBLISHED" || p.status === "PUBLISHING") throw new ContentError("Публікація вже вийшла — змінити не можна", 409);
+    // 26.12.2026: підтверджений пост без часу не вийшов би ніколи (планувальник шукає scheduledAt ≤ зараз).
+    if (patch.scheduledAt === null && p.status === "SCHEDULED") throw new ContentError("Публікацію вже підтверджено — вкажіть дату й час, або натисніть «Зараз»", 422);
     const data: Prisma.ContentPostUpdateInput = { ...patch };
     if (patch.channels) {
       data.channels = contentChannels(p.kind, patch.channels);

@@ -30,3 +30,30 @@ export function rankWarehouses<T extends { number: string; description: string }
     .slice(0, limit)
     .map((x) => x.w);
 }
+
+/** Слово вулиці / будинку: «вул. Садова 5», «просп. Миру, буд. 12». */
+const STREET =
+  /(?:^|[^\p{L}])(?:вул(?:иця|иці)?|ул(?:ица)?|просп(?:ект)?|пр-?т|бульв?(?:ар)?|б-р|пров(?:улок)?|пер(?:еулок)?|площа|пл|шосе|набережна|буд(?:инок)?|дім|дом|кв(?:артира)?|street|st)(?![\p{L}])/iu;
+export function looksLikeStreet(text: string): boolean {
+  return STREET.test(text);
+}
+
+/**
+ * 26.12.2026 (аудит): номер відділення / поштомата з тексту покупця. Раніше бралось перше число в рядку, і
+ * «вул. Садова 5» ставало відділенням №5. Беремо лише явний номер: «Відділення №5», «№ 5», «5», «5, вул. Садова».
+ * Незрозуміло — null: ТТН не створиться, менеджер уточнить. Та сама логіка в docs/order-api.js і docs/go/assets/landing.js.
+ */
+export function warehouseNumberFromText(text: string | null | undefined): string | null {
+  const s = String(text ?? "").trim();
+  if (!s) return null;
+  // «Відділення №5», «відд. 5», «від 5», «поштомат "Нова Пошта" №12345», «НП 5».
+  const word = /(?<!\p{L})(?:відділенн\p{L}*|отделени\p{L}*|відд?|отд|поштомат\p{L}*|почтомат\p{L}*|postomat|branch|пункт\p{L}*|нп|np)(?!\p{L})\.?\s*(?:"[^"]*"|«[^»]*»)?\s*[:#№-]?\s*(?:номер|№)?\s*(\d{1,6})(?![\p{L}\d/])/iu.exec(s);
+  if (word) return word[1]!;
+  const sign = /[№#]\s*(\d{1,6})(?![\p{L}\d/])/u.exec(s);
+  if (sign && !STREET.test(s.slice(0, sign.index))) return sign[1]!;
+  // «5 відділення», «5-те відділення».
+  const back = /(?<![\p{L}\d/])(\d{1,6})\s*(?:-?(?:те|тє|ше|ге|ме|е|ое))?\s*(?:відділ|отдел|поштом|почтом)/iu.exec(s);
+  if (back && !STREET.test(s.slice(0, back.index))) return back[1]!;
+  // Лише номер, або номер, а далі адреса через кому / дужку.
+  return /^(\d{1,6})(?=$|\s*[,;:(])/.exec(s)?.[1] ?? null;
+}

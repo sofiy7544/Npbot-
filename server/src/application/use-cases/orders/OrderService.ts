@@ -4,6 +4,7 @@
  * Channel-agnostic on purpose: the site, the Telegram bot and — in stage 2 — the AI
  * agent for Instagram / Facebook / Threads all create orders through `create()`.
  */
+import { TTN_REQUEST_EVENTS, ttnRequestState } from "../../../domain/ttn-request.js";
 import type { DeliveryType, Order, OrderSource, OrderStatus, PaymentType, Prisma, PrismaClient } from "@prisma/client";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { formatOrderNumber, ORDER_STATUS_LABEL } from "../../../domain/order-status.js";
@@ -373,7 +374,13 @@ export class OrderService {
         },
       }),
     ]);
-    return { total, page, pageSize, items: items.map(withPayment) };
+    // 26.12.2026: «ТТН чекає підтвердження в Posta» — щоб у списку не пропонувати створити її ще раз.
+    const open = items.filter((o) => !o.shipments.length && (o.status === "NEW" || o.status === "CONFIRMED")).map((o) => o.id);
+    const asks = open.length
+      ? await this.prisma.orderEvent.findMany({ where: { orderId: { in: open }, type: { in: [...TTN_REQUEST_EVENTS] } }, select: { id: true, orderId: true, type: true, createdAt: true } })
+      : [];
+    const now = new Date();
+    return { total, page, pageSize, items: items.map((o) => ({ ...withPayment(o), ttnRequest: ttnRequestState(asks.filter((e) => e.orderId === o.id), now) })) };
   }
 
   async get(id: bigint) {
@@ -387,7 +394,7 @@ export class OrderService {
         assignee: { select: { id: true, name: true } },
       },
     });
-    return o ? withPayment(o) : null;
+    return o ? { ...withPayment(o), ttnRequest: o.shipments.some((s) => s.status !== "CANCELLED") ? null : ttnRequestState(o.events, new Date()) } : null;
   }
 
   /**

@@ -49,6 +49,21 @@ async function testDisabled(): Promise<void> {
   console.log("✅ mono: без токена вимкнено, інвойс не створюється");
 }
 
+async function testInvoiceRetry(): Promise<void> {
+  let n = 0;
+  const flaky = (status: number, okAfter: number) => (async () => (++n > okAfter ? { ok: true, json: async () => ({ invoiceId: "i", pageUrl: "https://pay.mbnk.biz/i" }) } : { ok: false, status, text: async () => "" })) as unknown as typeof fetch;
+  const o = { amountUah: 200, reference: "1", destination: "x" };
+  assert.ok(await new MonoAcquiringService(prismaWith("tok"), box, { fetch: flaky(503, 1) }).createInvoice(o), "503, потім успіх → посилання є");
+  assert.equal(n, 2);
+  n = 0;
+  assert.equal(await new MonoAcquiringService(prismaWith("tok"), box, { fetch: flaky(403, 1) }).createInvoice(o), null, "403 (токен) не повторюємо");
+  assert.equal(n, 1);
+  n = 0;
+  assert.equal(await new MonoAcquiringService(prismaWith("tok"), box, { fetch: flaky(500, 9) }).createInvoice(o), null);
+  assert.equal(n, 2, "не більше двох спроб");
+  console.log("✅ mono: одна повторна спроба після збою банку");
+}
+
 async function testWebhookSignature(): Promise<void> {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
@@ -99,6 +114,7 @@ function testMessage(): void {
 async function main(): Promise<void> {
   await testCreateInvoice();
   await testDisabled();
+  await testInvoiceRetry();
   await testWebhookSignature();
   await testConfirmPaid();
   testMessage();

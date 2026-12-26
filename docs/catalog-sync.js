@@ -1,7 +1,7 @@
 /* Ціни, старі ціни, наявність і видимість товарів — тільки з даних каталогу, не з коду сайту.
  *
  * Два джерела, по черзі:
- *   1) catalog-data.json (той самий сайт)  — базові ціни/наявність, з'являються одразу;
+ *   1) catalog-data.json (той самий сайт)  — базові ціни, з'являються одразу (наявність звідси НЕ беремо);
  *   2) GET {STANLEY_API_BASE}/api/public/catalog → { items: [{ id, slug, price, oldPrice, inStock, visible }] }
  *      — живі дані з CRM, перекривають п. 1. Немає маршруту / мережі — лишаються дані з п. 1.
  * id/slug — артикул CRM (поле "id" у catalog-data.json). Відповідність товарам сайту — catalog-map.js.
@@ -95,7 +95,9 @@
       var shown = entries.filter(function (e) { return e.item.visible !== false; });
       shown.forEach(function (e) {
         var key = p.id + "|" + (e.color || "*");
-        if (e.item.inStock === false) nextOut[key] = true;
+        // 26.12.2026: «немає в наявності» — лише за живими даними CRM. catalog-data.json оновлюють рідко, і до
+        // відповіді сервера він показував відсутніми товари, які є.
+        if (kind === "live" && e.item.inStock === false) nextOut[key] = true;
         var pr = num(e.item.price);
         if (pr) {
           // Сервер віддає oldPrice лише для підтверджених власником цін (oldPriceVerified); compareAt не беремо.
@@ -164,7 +166,7 @@
     fetch(BASE + "/api/public/catalog", { credentials: "omit" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) { if (data && apply(data.items, "live")) done("live"); })
-      .catch(function () { /* маршруту ще немає / сервер недоступний — лишаємо catalog-data.json */ });
+      .catch(function () { /* маршруту ще немає / сервер недоступний — лишаємо catalog-data.json, наявність «уточнюється» */ });
   }
 
   var started = false;

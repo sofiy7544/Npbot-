@@ -105,7 +105,7 @@ async function main() {
   check("два натискання одночасно → одна ТТН", ttnCalls === 1 && [a, b].filter((x) => /створено/.test(x)).length === 1, { a, b, ttnCalls });
   check("картка → «ТТН створено» з номером, без кнопок", edits.some((e) => /ТТН створено/.test(e.html) && /2045/.test(e.html) && e.buttons.length === 0), edits);
   const again = await svc.decide(o1.id, true, "telegram:1:Адмін", "Адмін", at1);
-  check("натискання після створення — нічого не робить", ttnCalls === 1 && /уже є|неактуальний/.test(again), again);
+  check("натискання після створення — нічого не робить", ttnCalls === 1 && /уже є|уже не діє/.test(again), again);
   const r1c = await svc.request(o1.id, "crm:owner");
   check("новий запит, коли ТТН уже є → відмова", !r1c.ok && posts.length === 1, r1c);
 
@@ -128,7 +128,7 @@ async function main() {
   check("повтор після виправлення → ТТН створено", /створено/.test(f2) && ttnCalls === 3, { f2, ttnCalls });
 
   const stale = await svc.decide(o2.id, true, "telegram:1:Адмін", "Адмін", at2);
-  check("стара картка (є новіша) нічого не створює", /неактуальний/.test(stale) && ttnCalls === 3, stale);
+  check("стара картка (є новіша) нічого не створює", /уже не діє/.test(stale) && edits.some((e) => e.messageId === at2.messageId && /Запит застарів — ТТН НЕ створено/.test(e.html)) && ttnCalls === 3, stale);
 
   const evs = await prisma.orderEvent.findMany({ where: { orderId: o1.id }, orderBy: { id: "asc" }, select: { type: true } });
   check("журнал замовлення: запит → підтверджено", evs.map((e) => e.type).join(",").includes("ttn_requested") && evs.some((e) => e.type === "ttn_approved"), evs);

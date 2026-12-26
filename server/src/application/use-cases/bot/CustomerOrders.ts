@@ -17,10 +17,12 @@ import {
   cancelledText,
   customerCancelCheck,
   customerOrdersText,
+  siteOrderLinkedText,
   type CustomerOrderLine,
 } from "../../../domain/customer-cancel.js";
 import type { OrderService } from "../orders/OrderService.js";
 import type { ConversationService } from "../conversations/ConversationService.js";
+import { parseSiteOrderToken } from "../../../domain/site-order-token.js";
 import { Phone } from "../../../domain/value-objects/Phone.js";
 import { makeLogger } from "../../../shared/logger.js";
 
@@ -31,7 +33,9 @@ export const CUSTOMER_CANCEL_REASON = "клієнт скасував у Telegram
 export type CustomerOrdersDeps = {
   prisma: PrismaClient;
   orders: Pick<OrderService, "update">;
-  conversations: Pick<ConversationService, "sendToCustomer">;
+  conversations: Pick<ConversationService, "sendToCustomer"> & Partial<Pick<ConversationService, "ensure">>;
+  /** Ключ підпису міток замовлень із сайту (domain/site-order-token.ts). Немає — прив'язка за міткою вимкнена. */
+  siteOrderKey?: () => string;
   /** Адміни в особистих Telegram. null — не налаштовано. */
   admins?: () => { send(text: string): Promise<number> } | null;
 };
@@ -147,16 +151,43 @@ export class CustomerOrders {
     if (!rows.length) return miss();
     const o = rows.find((r) => /(\d+)\s*$/.exec(r.number)?.[1] === want);
     if (!o) return miss();
-    if (o.conversationId !== conv.id) {
-      // Умовно: замовлення, яке вже веде інший діалог, не забираємо.
-      const claimed = await this.d.prisma.order.updateMany({ where: { id: o.id, conversationId: null }, data: { conversationId: conv.id } });
-      if (!claimed.count) return { kind: "manager" };
-      await this.d.prisma.orderEvent.create({ data: { orderId: o.id, type: "dialog_linked", actor: "ai:orders", payload: { conversationId: key } } }).catch((e) => log.warn({ err: String(e) }, "attach.event_failed"));
-      if (o.customerId) await this.d.prisma.conversation.updateMany({ where: { id: conv.id, customerId: null }, data: { customerId: o.customerId } });
-      log.info({ orderId: String(o.id), conversationId: key }, "customer_order.linked");
-    }
+    if (!(await this.claim(conv, o, "ai:orders"))) return { kind: "manager" };
     const line = (await this.query({ id: o.id }, false))[0];
     return line ? { kind: "linked", line } : { kind: "not_found" };
+  }
+
+  /** Прив'язати замовлення до діалогу. false — його вже веде інший діалог (не забираємо). */
+  private async claim(conv: Conversation, o: { id: bigint; conversationId: bigint | null; customerId: bigint | null }, actor: string): Promise<boolean> {
+    if (o.conversationId === conv.id) return true;
+    const claimed = await this.d.prisma.order.updateMany({ where: { id: o.id, conversationId: null }, data: { conversationId: conv.id } });
+    if (!claimed.count) return false;
+    await this.d.prisma.orderEvent.create({ data: { orderId: o.id, type: "dialog_linked", actor, payload: { conversationId: String(conv.id) } } }).catch((e) => log.warn({ err: String(e) }, "attach.event_failed"));
+    if (o.customerId) await this.d.prisma.conversation.updateMany({ where: { id: conv.id, customerId: null }, data: { customerId: o.customerId } });
+    log.info({ orderId: String(o.id), conversationId: String(conv.id) }, "customer_order.linked");
+    return true;
+  }
+
+  /**
+   * 26.12.2026: кнопка «Статус замовлення в Telegram» на сторінці «Дякуємо». Мітку має лише той, хто оформив замовлення,
+   * тому телефон не питаємо. Далі зміни статусу й ТТН надсилає CustomerOrderUpdates. sent=false — текст покаже обробник.
+   */
+  async linkByToken(tgUserId: number, title: string | null, token: string): Promise<{ text: string; sent: boolean }> {
+    const id = parseSiteOrderToken(token, this.d.siteOrderKey?.() ?? "");
+    const o = id
+      ? await this.d.prisma.order.findFirst({
+          where: { id, externalId: { startsWith: "site:" }, createdAt: { gte: new Date(Date.now() - ATTACH_MAX_AGE_MS) } },
+          select: { id: true, conversationId: true, customerId: true },
+        })
+      : null;
+    if (!o || !this.d.conversations.ensure) return { text: "Це посилання вже не діє 🙈 Напишіть, будь ласка, номер замовлення й телефон, вказаний у ньому, — знайду.", sent: false };
+    const conv = await this.d.conversations.ensure("TELEGRAM", String(tgUserId), title);
+    if (!(await this.claim(conv, o, "customer:site_link"))) {
+      return { text: "Це замовлення вже відкрите в іншому Telegram. Якщо це не Ви — напишіть, будь ласка, нам тут.", sent: false };
+    }
+    const line = (await this.query({ id: o.id }, false))[0]!;
+    const text = siteOrderLinkedText(line, !conv.optOut);
+    const r = await this.d.conversations.sendToCustomer(conv, "bot", text, { kind: "site_order_linked", orderId: String(o.id) });
+    return { text, sent: r.ok };
   }
 
   /** Для кнопки «Скасувати»: замовлення, якщо воно цього клієнта (інакше null). */
