@@ -15,7 +15,7 @@ handoff_to_manager) → reply via `ChannelSender`. CRM tab «Діалоги». S
 `domain/sales-playbook.ts` (verbatim templates, `detectHandoff` rules run BEFORE the LLM, `paymentDetailsLeak`,
 `stockClaimIssue`, follow-up rules) and `domain/shop-rules.ts` (Instagram terms: COD with 200 prepay or full payment —
 in the bot by card via the Mono link only, NP 20 грн + 2% paid by recipient, delivery at NP tariffs NOT in the total; `paymentState`).
-Owner, 19.12.2026: Instagram customers pay by transfer to the FOP requisites, sent by managers by hand — never by the bot/AI.
+Owner, 27.12.2026: in Instagram and Facebook the AI sends the Mono link too, as in Telegram (replaces the 19.12 rule «Instagram = FOP requisites by hand»).
 The server tool `send_requisites` (historic name) sends ONLY the Mono pay link (no link → hand-off to a manager).
 FOP requisites stay stored in the encrypted setting `secret.requisites` (`RequisitesService`, owner-only); the bot/AI never
 sends them (CRM shows them to the owner; `paymentDetailsLeak` blocks ANY IBAN/card number in an AI reply, saved requisites included). A receipt photo/PDF only sets `receiptAt`

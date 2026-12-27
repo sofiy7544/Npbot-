@@ -67,3 +67,9 @@ the CRM order list / CSV (`OrderService.list`), and «Оновити стату�
 **24.12.2026 (owner):** CRM order card shows «Позначити отриманим» (`data-act="delivered"`, with a confirm) only for SHIPPED
 orders without a live TTN — NP sync can never close those. It is a plain `PATCH { status: "DELIVERED" }`, so the customer gets
 the bot's «отримано» DM. With a live TTN the button is hidden: DELIVERED comes from Nova Poshta.
+
+**27.12.2026 (owner): one group card per order + TTN request after payment.** `OrderService.revise` → `OrderNotifier.orderRevised`:
+`TelegramOrderNotifier` sends the new card first, then deletes the old one (older than 48 h → edited to one line). Card ids live in Setting
+`order.card:<orderId>`; orders are queued separately. `onPaymentConfirmed` (bank or manager) → `orderPaid` edits the card in place and
+`TtnApprovalService.requestAfterPayment` posts the TTN request to Posta. The TTN itself still needs ✅; mode «direct» → nothing automatic.
+`refresh` updates a pending request when the order is revised. Tests: `src/infrastructure/telegram/order-cards.test.ts`, `npm run test:group-posts`.

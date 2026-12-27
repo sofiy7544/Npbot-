@@ -136,6 +136,26 @@ export class TtnApprovalService {
   }
 
   /**
+   * 27.12.2026 (власник: «побачив оплату — автоматично створює»): оплату підтверджено → запит ТТН сам іде в Posta.
+   * Сама накладна, як і раніше, — лише після ✅. Режим «direct» не чіпаємо: без підтвердження ТТН не створюємо.
+   */
+  async requestAfterPayment(orderId: bigint): Promise<"sent" | "skipped"> {
+    if ((await this.mode()) !== "approval") return "skipped";
+    const o = await this.d.prisma.order.findUnique({ where: { id: orderId }, select: { status: true, callback: true } });
+    if (!o || o.callback || (o.status !== "NEW" && o.status !== "CONFIRMED")) return "skipped";
+    const r = await this.request(orderId, "system:payment");
+    if (!r.ok) log.info({ orderId: String(orderId), code: r.error.code }, "ttn.auto_request_skipped");
+    return r.ok && !r.value.already ? "sent" : "skipped";
+  }
+
+  /** Замовлення змінили, поки запит чекає ✅ — картка в Posta показує нові дані (ТТН і так створюється за новими). */
+  async refresh(orderId: bigint): Promise<void> {
+    const open = await this.pending(orderId);
+    const o = open ? await this.view(orderId) : null;
+    if (open && o && !o.hasTtn) await this.d.edit(open.chatId, open.messageId, ttnRequestText(o, null), buttons(orderId, "ok"));
+  }
+
+  /**
    * Рішення з кнопки в Posta. Повертає короткий текст для спливаючої підказки.
    * by — «telegram:<id>:<ім'я>»; права (лише адміни) перевіряє обробник бота.
    */

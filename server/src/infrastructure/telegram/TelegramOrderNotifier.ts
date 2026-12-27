@@ -6,7 +6,7 @@
  */
 import { InlineKeyboard, type Api } from "grammy";
 import type { Order } from "@prisma/client";
-import type { ConversationRef, OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
+import type { ConversationRef, OrderCards, OrderCardStore, OrderNotifier, OrderWithItems } from "../../application/ports/notifier.js";
 import type { ChatTargets } from "../../application/use-cases/admin/TelegramChatService.js";
 import { makeLogger } from "../../shared/logger.js";
 import { orderTerms, paymentState } from "../../domain/shop-rules.js";
@@ -44,9 +44,19 @@ const CHANNEL_ICON: Record<string, string> = {
   SITE: "🌐",
 };
 
-export function renderNewOrder(o: OrderWithItems, unknownSkus: readonly string[] = []): string {
+/** «оплата: PREPAID→COD» → «оплата: Передоплата → Накладений платіж». */
+function changeLabel(c: string): string {
+  const m = /^(оплата|доставка): (\w+)→(\w+)$/.exec(c);
+  if (!m) return c;
+  const label = (code: string) => PAYMENT_LABEL[code] ?? DELIVERY_LABEL[code] ?? code;
+  return `${m[1]}: ${label(m[2]!)} → ${label(m[3]!)}`;
+}
+
+/** changes — замовлення змінив клієнт: заголовок «Змінене замовлення» і рядок, що саме змінилось. */
+export function renderNewOrder(o: OrderWithItems, unknownSkus: readonly string[] = [], changes: readonly string[] = []): string {
   const lines: string[] = [];
-  lines.push(`🛒 <b>Нове замовлення ${esc(o.number)}</b> · ${esc(SOURCE_LABEL[o.source] ?? o.source)}`);
+  lines.push(`${changes.length ? "✏️ <b>Змінене" : "🛒 <b>Нове"} замовлення ${esc(o.number)}</b> · ${esc(SOURCE_LABEL[o.source] ?? o.source)}`);
+  if (changes.length) lines.push(`Клієнт змінив: ${esc(changes.map(changeLabel).join("; "))}`);
   const callback = (o as { callback?: boolean }).callback === true;
   if (callback) lines.push("📞 <b>Передзвонити, уточнити доставку</b>");
   const utm = (o as { utm?: unknown }).utm as Record<string, string> | null | undefined;
@@ -99,12 +109,25 @@ export class TelegramOrderNotifier implements OrderNotifier {
   private readonly targets: ChatTargets;
   private readonly api: () => Api | null;
   private readonly crmBase: () => string;
+  /** Картки одного замовлення — по черзі: зміна може прийти, поки перша картка ще надсилається. */
+  private readonly tails = new Map<string, Promise<void>>();
+
+  private queue(orderId: bigint, fn: () => Promise<void>): Promise<void> {
+    const key = String(orderId);
+    const next = (this.tails.get(key) ?? Promise.resolve()).then(fn, fn);
+    this.tails.set(key, next);
+    return next.finally(() => {
+      if (this.tails.get(key) === next) this.tails.delete(key);
+    });
+  }
 
   /** api / crmUrl — значення або функції (етап 5: токен і адресу можна змінити без перезапуску). */
   constructor(
     api: Api | (() => Api | null),
     chats: readonly number[] | ChatTargets,
     crmUrl: string | (() => string),
+    /** Немає — картки не замінюються (зміна приходить новою карткою). */
+    private readonly cards?: OrderCardStore,
   ) {
     this.api = typeof api === "function" ? api : () => api;
     this.crmBase = typeof crmUrl === "function" ? () => crmUrl().replace(/\/$/, "") : () => crmUrl;
@@ -116,11 +139,70 @@ export class TelegramOrderNotifier implements OrderNotifier {
     }
   }
 
-  async orderCreated(order: OrderWithItems, opts: { unknownSkus?: string[] } = {}): Promise<void> {
+  private orderKb(order: OrderWithItems): InlineKeyboard {
     // «Передзвонити»: доставка ще невідома — ТТН створюють після дзвінка (в CRM).
     const kb = (order as { callback?: boolean }).callback ? new InlineKeyboard() : new InlineKeyboard().text("📦 Створити ТТН", `order_ttn:${order.id}`);
     if (/^https:\/\//.test(this.crmBase())) kb.url("Відкрити в CRM", `${this.crmBase()}/crm#order-${order.id}`);
-    await this.broadcast(await this.targets.orders(), renderNewOrder(order, opts.unknownSkus), kb);
+    return kb;
+  }
+
+  private async loadCards(orderId: bigint): Promise<OrderCards | null> {
+    return (await this.cards?.load(orderId).catch((e) => (log.warn({ orderId: String(orderId), err: String(e) }, "order_card.load_failed"), null))) ?? null;
+  }
+
+  private async saveCards(orderId: bigint, c: OrderCards): Promise<void> {
+    await this.cards?.save(orderId, c).catch((e) => log.warn({ orderId: String(orderId), err: String(e) }, "order_card.save_failed"));
+  }
+
+  async orderCreated(order: OrderWithItems, opts: { unknownSkus?: string[] } = {}): Promise<void> {
+    await this.queue(order.id, async () => {
+      const cards = await this.broadcast(await this.targets.orders(), renderNewOrder(order, opts.unknownSkus), this.orderKb(order));
+      if (cards.length) await this.saveCards(order.id, { cards, ...(opts.unknownSkus?.length ? { unknownSkus: opts.unknownSkus } : {}) });
+    });
+  }
+
+  /** Нова картка → і лише потім прибираємо стару: якщо нова не дійшла, стара лишається. */
+  async orderRevised(order: OrderWithItems, changes: readonly string[]): Promise<void> {
+    await this.queue(order.id, async () => {
+      const old = await this.loadCards(order.id);
+      const sent = await this.broadcast(await this.targets.orders(), renderNewOrder(order, old?.unknownSkus, changes), this.orderKb(order));
+      if (!sent.length) return;
+      const fresh = new Set(sent.map((c) => c.chatId));
+      const replaced = (old?.cards ?? []).filter((c) => fresh.has(c.chatId));
+      await this.saveCards(order.id, { cards: [...(old?.cards ?? []).filter((c) => !fresh.has(c.chatId)), ...sent], ...(old?.unknownSkus ? { unknownSkus: old.unknownSkus } : {}) });
+      for (const c of replaced) await this.removeCard(order, c);
+    });
+  }
+
+  /** Telegram не дає видаляти повідомлення, старші за 48 год, — тоді стара картка стає одним рядком без кнопок. */
+  private async removeCard(order: Order, c: { chatId: number; messageId: number }): Promise<void> {
+    const api = this.api();
+    if (!api) return;
+    try {
+      await api.deleteMessage(c.chatId, c.messageId);
+    } catch {
+      await api
+        .editMessageText(c.chatId, c.messageId, `♻️ ${esc(order.number)}: замовлення змінено — дивіться нову картку нижче.`, { parse_mode: "HTML" })
+        .catch((e) => log.warn({ chatId: c.chatId, err: String(e) }, "order_card.remove_failed"));
+    }
+  }
+
+  async orderPaid(order: OrderWithItems): Promise<void> {
+    await this.queue(order.id, async () => {
+      const api = this.api();
+      const old = await this.loadCards(order.id);
+      if (!api || !old) return;
+      const kb = this.orderKb(order);
+      for (const c of old.cards) {
+        await api
+          .editMessageText(c.chatId, c.messageId, renderNewOrder(order, old.unknownSkus), {
+            parse_mode: "HTML",
+            link_preview_options: { is_disabled: true },
+            ...(kb.inline_keyboard.some((row) => row.length) ? { reply_markup: kb } : {}),
+          })
+          .catch((e) => log.warn({ chatId: c.chatId, err: String(e) }, "order_card.edit_failed"));
+      }
+    });
   }
 
   async orderUpdate(order: Order, text: string): Promise<void> {
@@ -136,21 +218,24 @@ export class TelegramOrderNotifier implements OrderNotifier {
     await this.broadcast(await this.targets.dialogs(), `${icon} <b>${esc(SOURCE_LABEL[conv.channel] ?? conv.channel)}</b> · ${who}\n${esc(text)}`, kb);
   }
 
-  private async broadcast(chatIds: readonly number[], text: string, kb?: InlineKeyboard): Promise<void> {
+  private async broadcast(chatIds: readonly number[], text: string, kb?: InlineKeyboard): Promise<OrderCards["cards"]> {
     const api = this.api();
-    if (!api) return;
+    if (!api) return [];
+    const sent: OrderCards["cards"] = [];
     await Promise.all(
       chatIds.map(async (chatId) => {
         try {
-          await api.sendMessage(chatId, text, {
+          const m = await api.sendMessage(chatId, text, {
             parse_mode: "HTML",
             link_preview_options: { is_disabled: true },
             ...(kb && kb.inline_keyboard.some((row) => row.length) ? { reply_markup: kb } : {}),
           });
+          if (typeof m?.message_id === "number") sent.push({ chatId, messageId: m.message_id });
         } catch (e) {
           log.warn({ chatId, err: String(e) }, "notify.failed");
         }
       }),
     );
+    return sent;
   }
 }

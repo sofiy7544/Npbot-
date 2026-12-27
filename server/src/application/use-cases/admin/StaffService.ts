@@ -69,6 +69,7 @@ const pwPrint = (passwordHash: string) => createHash("sha256").update(passwordHa
 /** Етап 9: «хто зробив» для людей — ім'я замість службового id. */
 export function describeActor(actor: string | null | undefined, names: ReadonlyMap<string, string>): string | null {
   if (!actor) return null;
+  if (actor === "system:payment") return "автоматично після оплати";
   const crm = /^(?:crm|manager):(.+)$/.exec(actor);
   if (crm) {
     const who = crm[1]!;

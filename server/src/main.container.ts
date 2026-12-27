@@ -35,7 +35,7 @@ import { Prisma, type Order } from "@prisma/client";
 import { paymentReceivedText, receiptText, suppliesArrivalText, ttnDoneText } from "./domain/group-posts.js";
 import { isSiteCheckout } from "./domain/site-payment.js";
 import { SyncOrderStatusesUseCase } from "./application/use-cases/orders/SyncOrderStatusesUseCase.js";
-import type { OrderNotifier } from "./application/ports/notifier.js";
+import type { OrderCards, OrderNotifier } from "./application/ports/notifier.js";
 import { TelegramOrderNotifier } from "./infrastructure/telegram/TelegramOrderNotifier.js";
 import { Api } from "grammy";
 import { Catalog } from "./infrastructure/catalog/Catalog.js";
@@ -191,14 +191,28 @@ export async function buildContainer() {
   );
   const observed = new ObservedMessageStore(prisma);
   const SRC_NODE: Record<string, NodeId> = { SITE: "site", INSTAGRAM: "instagram", FACEBOOK: "facebook", THREADS: "threads", TIKTOK: "site", TELEGRAM: "tgbot", MANUAL: "crm" };
-  const notifier: OrderNotifier = new TelegramOrderNotifier(tgApi, telegramChats, () => config.PUBLIC_URL);
+  const notifier: OrderNotifier = new TelegramOrderNotifier(tgApi, telegramChats, () => config.PUBLIC_URL, {
+    load: async (id) => ((await prisma.setting.findUnique({ where: { key: `order.card:${id}` } }))?.value as OrderCards | undefined) ?? null,
+    save: async (id, cards) => {
+      const value = cards as unknown as Prisma.InputJsonValue;
+      await prisma.setting.upsert({ where: { key: `order.card:${id}` }, create: { key: `order.card:${id}`, value, updatedBy: "system" }, update: { value } });
+    },
+  });
   // Події для «Схеми»: нове замовлення пробігає джерело → сервер → база → групи.
   const liveNotifier: OrderNotifier = {
-    async orderCreated(order) {
+    async orderCreated(order, opts) {
       const from = SRC_NODE[order.source] ?? "api";
       bus.emitEvent({ node: from, kind: "order", text: `Замовлення ${order.number} · ${order.total} ₴`, path: [from, "api", "postgres", "tggroups"] });
       bus.emitEvent({ node: "tggroups", kind: "order", text: `Картка ${order.number} у групах`, path: ["api", "tggroups"] });
-      await notifier.orderCreated(order);
+      await notifier.orderCreated(order, opts);
+    },
+    async orderRevised(order, changes) {
+      bus.emitEvent({ node: "tggroups", kind: "order_update", text: `${order.number}: змінено клієнтом`, path: ["api", "tggroups"] });
+      await notifier.orderRevised?.(order, changes);
+      await ttnApproval.refresh(order.id).catch((e) => log.warn({ orderId: String(order.id), err: String(e) }, "ttn.refresh_failed"));
+    },
+    async orderPaid(order) {
+      await notifier.orderPaid?.(order);
     },
     async orderUpdate(order, text) {
       bus.emitEvent({ node: "tggroups", kind: "order_update", text: `${order.number}: оновлення`, path: ["api", "tggroups"] });
@@ -570,6 +584,10 @@ export async function buildContainer() {
   // Етап 10: менеджер підтвердив оплату → подяка клієнту в той самий діалог (шаблон магазину).
   orderService.onPaymentConfirmed = async (order, actor) => {
     await paymentPost(order, actor).catch(() => 0);
+    // 27.12.2026 (власник): оплату видно — картка замовлення оновлюється, запит ТТН сам іде в Posta (накладна — після ✅).
+    const paid = await prisma.order.findUnique({ where: { id: order.id }, include: { items: true } }).catch(() => null);
+    if (paid) await liveNotifier.orderPaid?.(paid).catch((e) => log.warn({ orderId: String(order.id), err: String(e) }, "order_card.paid_failed"));
+    await ttnApproval.requestAfterPayment(order.id).catch((e) => log.warn({ orderId: String(order.id), err: String(e) }, "ttn.auto_request_failed"));
     if (!order.conversationId) return;
     const conv = await conversationService.getConversation(order.conversationId);
     if (!conv || conv.channel === "THREADS" || conv.optOut) return;

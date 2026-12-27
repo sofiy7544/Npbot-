@@ -130,6 +130,25 @@ async function main() {
   const stale = await svc.decide(o2.id, true, "telegram:1:Адмін", "Адмін", at2);
   check("стара картка (є новіша) нічого не створює", /уже не діє/.test(stale) && edits.some((e) => e.messageId === at2.messageId && /Запит застарів — ТТН НЕ створено/.test(e.html)) && ttnCalls === 3, stale);
 
+  // ── 27.12.2026: оплату підтверджено → запит ТТН сам іде в Posta; накладна — лише після ✅ ──
+  const n0 = posts.length, t0 = ttnCalls;
+  const o4 = await mkOrder(4);
+  check("оплата → запит у Posta сам, ТТН ще не створено", (await svc.requestAfterPayment(o4.id)) === "sent" && posts.length === n0 + 1 && ttnCalls === t0);
+  check("друга подія оплати картку не дублює", (await svc.requestAfterPayment(o4.id)) === "skipped" && posts.length === n0 + 1);
+  await prisma.order.update({ where: { id: o4.id }, data: { warehouseNumber: "77" } });
+  await svc.refresh(o4.id);
+  check("замовлення змінили → картка запиту з новим відділенням і кнопками", edits.at(-1)!.messageId === posts.at(-1)!.id && /№77/.test(edits.at(-1)!.html) && edits.at(-1)!.buttons.length === 2, edits.at(-1));
+  const o5 = await mkOrder(5);
+  await prisma.order.update({ where: { id: o5.id }, data: { paymentType: "PREPAID", prepaidAmount: 0 } });
+  check("повна оплата без грошей → запиту немає", (await svc.requestAfterPayment(o5.id)) === "skipped" && posts.length === n0 + 1);
+  const o6 = await mkOrder(6);
+  await prisma.order.update({ where: { id: o6.id }, data: { status: "CANCELLED" } });
+  check("скасоване → запиту немає", (await svc.requestAfterPayment(o6.id)) === "skipped" && posts.length === n0 + 1);
+  enabled = false;
+  const o7 = await mkOrder(7);
+  check("підтвердження вимкнено → сама оплата ТТН не створює", (await svc.requestAfterPayment(o7.id)) === "skipped" && ttnCalls === t0 && posts.length === n0 + 1);
+  enabled = true;
+
   const evs = await prisma.orderEvent.findMany({ where: { orderId: o1.id }, orderBy: { id: "asc" }, select: { type: true } });
   check("журнал замовлення: запит → підтверджено", evs.map((e) => e.type).join(",").includes("ttn_requested") && evs.some((e) => e.type === "ttn_approved"), evs);
 }

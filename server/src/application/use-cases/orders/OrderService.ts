@@ -330,7 +330,11 @@ export class OrderService {
     });
     log.info({ orderId: order.id, number: order.number, changes }, "order.revised");
     // Аудит 19.12.2026: текст іде в Telegram як HTML — номер відділення й інші значення від клієнта екрануємо.
-    if (changes.length) void this.notifier.orderUpdate(order, `✏️ Замовлення ${esc(order.number)} змінено клієнтом: ${esc(changes.join("; "))}.`).catch((e) => log.warn({ err: String(e) }, "order.revise_notify_failed"));
+    // 27.12.2026 (власник): одна картка на замовлення — нова замість попередньої, а не ще одне повідомлення знизу.
+    if (changes.length) void (this.notifier.orderRevised
+      ? this.notifier.orderRevised(order, changes)
+      : this.notifier.orderUpdate(order, `✏️ Замовлення ${esc(order.number)} змінено клієнтом: ${esc(changes.join("; "))}.`)
+    ).catch((e) => log.warn({ err: String(e) }, "order.revise_notify_failed"));
     return ok({ order, revised: true });
   }
 
