@@ -54,3 +54,9 @@ delivery, payment and comment, so such edits reach `OrderService.revise`; a chan
 `detectHandoff` works per sentence and tells pre-purchase questions from real problems (`real()`); `keepAi` rules (discount, voice) leave the AI on.
 A photo is a receipt only via `looksLikeReceipt` + `awaitsPayment`. CRM «Вирішено» → `resumeAi` (not when a manager leads the dialog).
 `resumePending` (75 s after start) answers dialogs whose last message is the customer's. Phrases: `src/domain/handoff-rules.test.ts`.
+
+**27.12.2026 (first live Facebook dialog):** Instagram / Facebook only: (1) no buttons there, so tool `cancel_order` makes the SERVER ask
+«Скасувати №…?» (`meta.cancelAsk`); a clear «так» sent after the question (`cancelAnswer`) cancels via `CustomerOrders.cancelInDialog`
+without the model; anything unclear goes to the model. Same limits as in Telegram (`customerCancelCheck`). (2) `quietMs` (5 s, max 4×): several
+short messages → one reply. (3) `disclose`: the first AI message in 7 days starts with `AI_DISCLOSURE` (`SalesAgent.say`, `meta.disclosed`),
+stripped from the model history. `docs/privacy.html` says the same. Test: `npm run test:agent`.

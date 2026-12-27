@@ -7,12 +7,13 @@
  *   - скасування йде звичайним OrderService.update (резерв повертається на склад, подія в історії замовлення),
  *     клієнту — підтвердження в діалог (його бачить і ШІ, і CRM), адмінам — в особисті.
  *
- * Інші канали (Instagram / Facebook) кнопок не мають — там список лише для ШІ, скасування робить менеджер.
+ * Instagram / Facebook кнопок не мають: сервер питає текстом «Скасувати №…?» і скасовує після «так» (27.12.2026).
  */
 import type { Conversation, Prisma, PrismaClient } from "@prisma/client";
 import {
   OPEN_FOR_CUSTOMER,
   adminCancelText,
+  cancelAskText,
   cancelButton,
   cancelledText,
   customerCancelCheck,
@@ -118,7 +119,7 @@ export class CustomerOrders {
     // Усі замовлення вже закриті — кажемо про останнє, а не «не бачу замовлень».
     const closed = where && !lines.length ? ((await this.query(where, false))[0] ?? null) : null;
     const buttons = tg ? lines.filter((l) => l.cancellable).map((l) => [cancelButton(l.id, l.number)]) : [];
-    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines, closed), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
+    const r = await this.d.conversations.sendToCustomer(conv, "ai", customerOrdersText(lines, closed, tg), { kind: "orders_list", ...(replyTo ? { replyTo } : {}) }, buttons.length ? { buttons } : {});
     return { lines, sent: r.ok, buttons: buttons.length > 0, closed };
   }
 
@@ -207,22 +208,8 @@ export class CustomerOrders {
         }))[0]
       : undefined;
     if (!o) return { ok: false, reason: "Замовлення не знайдено серед Ваших." };
-    const check = customerCancelCheck({
-      status: o.status, isPaid: o.isPaid, prepaidAmount: o.prepaidAmount, receiptAt: o.receiptAt, stockState: o.stockState,
-      hasShipment: o.shipments.length > 0,
-    });
-    if (!check.ok) return check;
-
-    const r = await this.d.orders.update(o.id, { status: "CANCELLED", cancelReason: CUSTOMER_CANCEL_REASON }, `customer:telegram:${tgUserId}`);
-    if (!r.ok) {
-      log.warn({ orderId: String(o.id), err: r.error.message }, "customer_cancel.failed");
-      return { ok: false, reason: "Не вдалося скасувати — напишіть, будь ласка, менеджер допоможе." };
-    }
-    log.info({ orderId: String(o.id), number: o.number }, "customer_cancel.done");
-
-    const items = o.items.map((it) => `${it.name}${it.color ? ` · ${it.color}` : ""} × ${it.qty}`);
-    const admins = this.d.admins?.() ?? null;
-    if (admins) await admins.send(adminCancelText({ number: o.number, total: Number(o.total), items, who })).catch((e) => log.warn({ err: String(e) }, "customer_cancel.admin_dm_failed"));
+    const done = await this.close(o, CUSTOMER_CANCEL_REASON, `customer:telegram:${tgUserId}`, who);
+    if (!done.ok) return done;
 
     // Підтвердження — у діалог з ботом (тоді його бачить ШІ та CRM «Діалоги»). Немає діалогу — скаже обробник кнопки.
     const conv = await this.d.prisma.conversation.findUnique({
@@ -234,5 +221,60 @@ export class CustomerOrders {
       toldInDialog = s.ok;
     }
     return { ok: true, number: o.number, toldInDialog };
+  }
+
+  /**
+   * 27.12.2026: діалог без кнопок (Instagram / Facebook) — яке замовлення клієнт хоче скасувати. Питання надсилає SalesAgent.
+   * Лише замовлення цього діалогу; без номера — коли неоплачене одне.
+   */
+  async cancelCandidate(conv: Conversation, number: string | null): Promise<{ line: CustomerOrderLine; ask: string } | { reason: "none" | "which" | "manager" }> {
+    const open = await this.query({ conversationId: conv.id }, true);
+    const want = /(\d+)\s*$/.exec(number ?? "")?.[1];
+    const mine = want ? open.filter((l) => /(\d+)\s*$/.exec(l.number)?.[1] === want) : open;
+    if (!mine.length) return { reason: "none" };
+    const can = mine.filter((l) => l.cancellable);
+    if (!can.length) return { reason: "manager" };
+    // Є ще оплачене: не вгадуємо, про яке йдеться.
+    if (mine.length > 1) return { reason: "which" };
+    return { line: can[0]!, ask: cancelAskText(can[0]!) };
+  }
+
+  /** Клієнт відповів «так» на «Скасувати №…?». Правила перевіряємо ще раз — на свіжих даних. */
+  async cancelInDialog(conv: Conversation, orderId: bigint): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
+    const o = await this.d.prisma.order.findFirst({
+      where: { id: orderId, conversationId: conv.id },
+      include: { items: true, shipments: { where: { deletedAt: null, status: { not: "CANCELLED" } }, select: { id: true } } },
+    });
+    if (!o) return { ok: false, reason: "Замовлення не знайдено серед Ваших." };
+    const where = conv.channel === "INSTAGRAM" ? "в Instagram" : conv.channel === "FACEBOOK" ? "у Facebook" : "у діалозі";
+    const r = await this.close(o, `клієнт скасував ${where}`, `customer:${conv.channel.toLowerCase()}`, conv.title, where);
+    return r.ok ? { ok: true, text: cancelledText(o.number) } : r;
+  }
+
+  /** Спільне для всіх каналів: перевірка правил → OrderService (резерв назад на склад) → адмінам в особисті. */
+  private async close(
+    o: Prisma.OrderGetPayload<{ include: { items: true; shipments: { select: { id: true } } } }>,
+    cancelReason: string,
+    actor: string,
+    who: string | null,
+    place?: string,
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const check = customerCancelCheck({
+      status: o.status, isPaid: o.isPaid, prepaidAmount: o.prepaidAmount, receiptAt: o.receiptAt, stockState: o.stockState,
+      hasShipment: o.shipments.length > 0,
+    });
+    if (!check.ok) return check;
+
+    const r = await this.d.orders.update(o.id, { status: "CANCELLED", cancelReason }, actor);
+    if (!r.ok) {
+      log.warn({ orderId: String(o.id), err: r.error.message }, "customer_cancel.failed");
+      return { ok: false, reason: "Не вдалося скасувати — напишіть, будь ласка, менеджер допоможе." };
+    }
+    log.info({ orderId: String(o.id), number: o.number }, "customer_cancel.done");
+
+    const items = o.items.map((it) => `${it.name}${it.color ? ` · ${it.color}` : ""} × ${it.qty}`);
+    const admins = this.d.admins?.() ?? null;
+    if (admins) await admins.send(adminCancelText({ number: o.number, total: Number(o.total), items, who, where: place })).catch((e) => log.warn({ err: String(e) }, "customer_cancel.admin_dm_failed"));
+    return { ok: true };
   }
 }

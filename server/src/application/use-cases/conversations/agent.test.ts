@@ -14,6 +14,9 @@ import { getPrisma, closePrisma } from "../../../infrastructure/persistence/pris
 import { Catalog, type CatalogItem } from "../../../infrastructure/catalog/Catalog.js";
 import { MockChannelSender } from "../../../infrastructure/channels/senders.js";
 import { OrderService } from "../orders/OrderService.js";
+import { CustomerOrders } from "../bot/CustomerOrders.js";
+import { cancelAnswer } from "../../../domain/customer-cancel.js";
+import { AI_DISCLOSURE } from "../../../domain/sales-playbook.js";
 import { ConversationService } from "./ConversationService.js";
 import { SalesAgent, TOOLS, type LlmCreate } from "./SalesAgent.js";
 import { HandleIncomingMessageUseCase, type HandleIncomingResult } from "./HandleIncomingMessageUseCase.js";
@@ -459,6 +462,70 @@ async function duplicateAndRequisitesGuards() {
   ok((await reqCount(c.id)) === before, "guard: no second requisites message sent");
 }
 
+// ── 27.12.2026: Instagram / Facebook — скасування текстом, попередження про помічника, одна відповідь на кілька повідомлень ──
+async function cancelByText() {
+  for (const t of ["Так", "так, скасуйте", "Да, пожалуйста", "Отмените.", "ок 👍"]) ok(cancelAnswer(t) === "yes", `cancelAnswer yes: ${t}`);
+  for (const t of ["Ні", "нет, оставьте", "Не скасовуйте"]) ok(cancelAnswer(t) === "no", `cancelAnswer no: ${t}`);
+  for (const t of ["Так, але спершу скажіть ціну", "не треба", "Дякую", "Так, хочу червону", ""]) ok(cancelAnswer(t) === null, `cancelAnswer unclear: ${t}`);
+
+  const admin: string[] = [];
+  const customerOrders = new CustomerOrders({ prisma, orders, conversations, admins: () => ({ send: async (t: string) => { admin.push(t); return 1; } }) });
+  const run = async (threadId: string, textIn: string, steps: Parameters<typeof scripted>[0]) => {
+    const s = scripted(steps);
+    const agent = new SalesAgent({ llm: s.llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier, customerOrders, disclose: (c) => c === "FACEBOOK" });
+    const r = await new HandleIncomingMessageUseCase({ conversations, notifier, agent }).execute({ channel: "FACEBOOK", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: textIn });
+    if (r.status === "ai") await r.done;
+    return { calls: s.calls, id: cid(r) };
+  };
+  const outs = (id: bigint) => prisma.message.findMany({ where: { conversationId: id, direction: "OUT" }, orderBy: { id: "asc" } });
+  const mkOrder = async (id: bigint, n: number, extra: Record<string, unknown> = {}) =>
+    prisma.order.create({ data: { number: `TST-${Date.now()}${n}`, conversationId: id, source: "FACEBOOK", firstName: "Тест", lastName: "Тестова", phone: "+380670000000", cityName: "Київ", paymentType: "COD", subtotal: 2200, total: 2200, prepayRequired: 200, items: { create: [{ sku: "Q40-ROSE", name: "Quencher", qty: 1, unitPrice: 2200 }] }, ...extra } });
+  const cancelCall = () => msg([toolUse("cancel_order", { order_number: null })], "tool_use");
+
+  const th = thread();
+  const hi = await run(th, "Доброго дня", [() => msg([text("Вітаю💖 Яка модель Вас цікавить?")], "end_turn")]);
+  ok((await outs(hi.id))[0]!.text.startsWith(AI_DISCLOSURE), "first AI message discloses the assistant");
+  const o = await mkOrder(hi.id, 1);
+  const ask = await run(th, "Все я передумала, денег нет", [cancelCall]);
+  let last = (await outs(hi.id)).at(-1)!;
+  ok(ask.calls.length === 1 && /Скасувати замовлення/.test(last.text) && !last.text.includes(AI_DISCLOSURE), "refusal → server asks once, no second disclosure", last.text);
+  ok(!JSON.stringify(ask.calls[0]!.messages).includes("автоматичний помічник StanSmay"), "disclosure is not in the model history");
+  ok((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status === "NEW", "not cancelled before «так»");
+  ok((await conv(hi.id)).aiEnabled, "AI stays on");
+  const yes = await run(th, "Так", []);
+  last = (await outs(hi.id)).at(-1)!;
+  ok(yes.calls.length === 0 && (await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status === "CANCELLED" && /скасовано/.test(last.text), "«так» → cancelled by the server, no model call", last.text);
+  ok(admin.length === 1 && /у Facebook/.test(admin[0]!), "admins told once", admin);
+
+  // «ні» — лишається; оплачене — лише менеджер; оплата між питанням і «так» — не скасовуємо
+  const o2 = await mkOrder(hi.id, 2);
+  await run(th, "Скасуйте", [cancelCall]);
+  await run(th, "Ні", []);
+  ok((await prisma.order.findUniqueOrThrow({ where: { id: o2.id } })).status === "NEW", "«ні» keeps the order");
+  await run(th, "Все ж скасуйте", [cancelCall]);
+  await prisma.order.update({ where: { id: o2.id }, data: { prepaidAmount: 200 } });
+  const late = await run(th, "Так", [() => msg([toolUse("cancel_order", { order_number: null })], "tool_use"), () => msg([text("Уточню.")], "end_turn")]);
+  ok(late.calls.length === 2 && toolResults(late.calls[1]!).at(-1)!.content.includes("лише менеджер") && (await prisma.order.findUniqueOrThrow({ where: { id: o2.id } })).status === "NEW", "paid meanwhile → not cancelled, goes to the model");
+}
+
+async function quietWindow() {
+  const s = scripted([() => msg([text("Червона ProTour — 2999 грн.")], "end_turn")]);
+  const agent = new SalesAgent({ llm: s.llm, model: "claude-opus-5-5", effort: "medium", maxIterations: 6, catalog, np, orders, conversations, notifier });
+  const uc = new HandleIncomingMessageUseCase({ conversations, notifier, agent, quietMs: () => 300 });
+  const threadId = thread();
+  const done: Promise<void>[] = [];
+  let id = 0n;
+  for (const t of ["Доброго дня", "Хочу чашку", "Червону", "Можна фото"]) {
+    const r = await uc.execute({ channel: "FACEBOOK", externalThreadId: threadId, externalId: `mid-${randomUUID()}`, text: t });
+    if (r.status === "ai") done.push(r.done);
+    id = cid(r);
+    await new Promise((r2) => setTimeout(r2, 100));
+  }
+  await Promise.all(done);
+  ok(s.calls.length === 1 && (await prisma.message.count({ where: { conversationId: id, direction: "OUT" } })) === 1, "4 quick messages → one reply", s.calls.length);
+  ok(JSON.stringify(s.calls[0]!.messages).includes("Можна фото"), "the reply sees all of them");
+}
+
 try {
   await fullOrderFlow();
   await outOfStock();
@@ -469,6 +536,8 @@ try {
   await refusal();
   await apiError();
   await duplicateAndRequisitesGuards();
+  await cancelByText();
+  await quietWindow();
 } catch (e) {
   failed++;
   console.log("❌ crashed:", e instanceof Error ? e.stack : e);

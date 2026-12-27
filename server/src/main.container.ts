@@ -510,6 +510,7 @@ export async function buildContainer() {
     );
   };
   // 18.12.2026: «Мої замовлення» + самостійне скасування неоплаченого замовлення в Telegram-боті.
+  const isMetaDm = (ch: string) => ch === "INSTAGRAM" || ch === "FACEBOOK";
   const customerOrders = new CustomerOrders({
     prisma,
     orders: orderService,
@@ -539,6 +540,7 @@ export async function buildContainer() {
     waitlist: { subscribe: (v) => waitlist.subscribeConversation(v) },
     photos: (skus) => productPhotos(skus),
     customerOrders,
+    disclose: isMetaDm,
   });
   /** Фото для send_photos: фото товару з сайту + до 2 фото з медіатеки з тегом-артикулом (лише схвалені). */
   const productPhotos = async (skus: string[]): Promise<string[]> => {
@@ -574,6 +576,8 @@ export async function buildContainer() {
     agent: () => (ai().provider ? salesAgent : null),
     profileLookup: (channel, id) =>
       channel === "FACEBOOK" || channel === "INSTAGRAM" ? meta.fetchProfileName(channel, id) : Promise.resolve(null),
+    // 27.12.2026: Instagram / Facebook — одна відповідь на кілька коротких повідомлень поспіль.
+    quietMs: (ch) => (isMetaDm(ch) ? 5_000 : 0),
     aiEnabled: () => settings.get("ai.enabled"),
     notifyEveryMessage: () => settings.get("notify.everyMessage"),
     // Етап 10: чек після реквізитів → «чек отримано — перевірити» (без автопідтвердження), адмінам в особисті.

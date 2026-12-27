@@ -312,6 +312,15 @@ export class ConversationService {
     return m?.text ?? null;
   }
 
+  /** Чи казав ШІ в цьому діалозі після since, що він автоматичний помічник (meta.disclosed). */
+  async disclosedSince(id: bigint, since: Date): Promise<boolean> {
+    const m = await this.prisma.message.findFirst({
+      where: { conversationId: id, direction: "OUT", createdAt: { gte: since }, meta: { path: ["disclosed"], equals: true } },
+      select: { id: true },
+    });
+    return m !== null;
+  }
+
   /** ШІ знову відповів клієнту — «чекає відповіді» після збою вже неправда. Інші причини («потрібен менеджер») не чіпаємо. */
   async clearWaiting(id: bigint, reason: string): Promise<void> {
     await this.prisma.conversation

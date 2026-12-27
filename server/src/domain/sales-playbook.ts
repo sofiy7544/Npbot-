@@ -224,6 +224,14 @@ export function detectHandoff(text: string): { reason: HandoffReason; reply: str
   return null;
 }
 
+/**
+ * 27.12.2026 (власник): в Instagram / Facebook перше повідомлення ШІ каже, що це автоматичний помічник.
+ * Додає сервер (не модель), перед текстом — щоб відповідь закінчувалась своїм питанням.
+ */
+export const AI_DISCLOSURE = "🤖 Вам відповідає автоматичний помічник StanSmay. Потрібна людина — напишіть «менеджер».";
+/** Повторюємо, якщо розмова поновилась через стільки часу. */
+export const AI_DISCLOSURE_EVERY_MS = 7 * 86_400_000;
+
 /** «Стоп» / відписка: більше жодних нагадувань і розсилок. */
 export function isOptOut(text: string): boolean {
   return /^\s*(\/?stop|стоп|stop|відпишіть|відписатись|відписатися|не пишіть( мені)?|отпишите|не пишите)\s*[.!]*\s*$/i.test(text);

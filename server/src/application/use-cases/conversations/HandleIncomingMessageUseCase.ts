@@ -25,6 +25,11 @@ export type HandleIncomingDeps = {
   /** null — ШІ не налаштований (немає ANTHROPIC_API_KEY). Функція — ключ можна підключити з CRM (етап 5). */
   agent: SalesAgent | null | (() => SalesAgent | null);
   profileLookup?: ProfileLookup;
+  /**
+   * 27.12.2026 (власник): клієнт пише кількома короткими повідомленнями — чекаємо стільки мс тиші й відповідаємо раз.
+   * Немає / 0 — відповідаємо одразу.
+   */
+  quietMs?: (channel: Channel) => number;
   /** Глобальний вимикач ШІ з CRM → «Налаштування». Не задано — ШІ увімкнений. */
   aiEnabled?: () => Promise<boolean>;
   /** true — сповіщати групи про кожне повідомлення клієнта, а не лише про перше непрочитане. */
@@ -50,12 +55,15 @@ export type HandleIncomingResult =
 /** Відповідь клієнту, коли діалог веде менеджер, а він ще не відповів. */
 export const HOLD_ACK = "Дякуємо за повідомлення! 🤍 Передали менеджеру — відповімо найближчим часом.";
 
+/** Клієнт пише без упину — довше не чекаємо. */
+const QUIET_MAX_FACTOR = 4;
+
 /** Адмінам в особисті про повідомлення в діалозі менеджера — не частіше (далі нагадує ManagerReminderService). */
 const DM_PAUSE_MS = 10 * 60_000;
 
 export class HandleIncomingMessageUseCase {
   private readonly lastDm = new Map<string, number>();
-  private readonly running = new Map<string, { pending: boolean; done: Promise<void> }>();
+  private readonly running = new Map<string, { pending: boolean; lastAt: number; done: Promise<void> }>();
 
   constructor(private readonly d: HandleIncomingDeps) {}
 
@@ -169,17 +177,22 @@ export class HandleIncomingMessageUseCase {
   }
 
   /** Запускає агента для діалогу або ставить повторний запуск, якщо він уже працює. */
-  private schedule(conv: Conversation): Promise<void> {
+  private schedule(conv: Conversation, quiet = this.d.quietMs?.(conv.channel) ?? 0): Promise<void> {
     const key = String(conv.id);
     const cur = this.running.get(key);
     if (cur) {
       cur.pending = true;
+      cur.lastAt = Date.now();
       return cur.done;
     }
-    const state = { pending: false, done: Promise.resolve() };
+    const state = { pending: false, lastAt: Date.now(), done: Promise.resolve() };
     state.done = (async () => {
       try {
         do {
+          const until = Date.now() + quiet * QUIET_MAX_FACTOR;
+          for (let left = state.lastAt + quiet - Date.now(); quiet > 0 && left > 0 && Date.now() < until; left = state.lastAt + quiet - Date.now()) {
+            await new Promise((r) => setTimeout(r, Math.min(left, until - Date.now())));
+          }
           state.pending = false;
           await this.runOnce(conv.id);
         } while (state.pending);
@@ -204,7 +217,7 @@ export class HandleIncomingMessageUseCase {
     let n = 0;
     for (const conv of convs) {
       if (this.running.has(String(conv.id)) || !(await this.d.conversations.channelEnabled(conv.channel))) continue;
-      await this.schedule(conv);
+      await this.schedule(conv, 0);
       n++;
     }
     if (n) log.info({ resumed: n }, "incoming.resumed_after_restart");

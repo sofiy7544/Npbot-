@@ -77,7 +77,7 @@ export const NO_LINKED_ORDERS =
   "Поки не бачу замовлень, прив'язаних до цього чату 🤍 Якщо Ви оформили замовлення на сайті, напишіть, будь ласка, його номер і телефон, вказаний у замовленні, — знайду.";
 
 /** Список для клієнта (звичайний текст, без HTML — іде і в CRM «Діалоги»). */
-export function customerOrdersText(orders: CustomerOrderLine[], lastClosed: CustomerOrderLine | null = null): string {
+export function customerOrdersText(orders: CustomerOrderLine[], lastClosed: CustomerOrderLine | null = null, buttons = true): string {
   // 26.12.2026: замовлення з сайту до чату не прив'язане — не кажемо, що його немає, а просимо дані для пошуку.
   if (!orders.length && lastClosed) {
     return `Активних замовлень зараз немає 🤍 Останнє — ${customerOrderNo(lastClosed.number)}: ${STATUS_UK[lastClosed.status] ?? lastClosed.status}.\nЯкщо Ви оформили ще одне на сайті, напишіть, будь ласка, його номер і телефон — знайду.`;
@@ -95,7 +95,7 @@ export function customerOrdersText(orders: CustomerOrderLine[], lastClosed: Cust
     "🧾 Ваші активні замовлення:",
     "",
     ...lines,
-    ...(can ? ["", "Неоплачене замовлення можна скасувати кнопкою нижче."] : []),
+    ...(can ? ["", buttons ? "Неоплачене замовлення можна скасувати кнопкою нижче." : "Неоплачене замовлення можна скасувати — напишіть «скасувати» і номер."] : []),
     ...(cant ? ["", "Оплачені й відправлені замовлення скасовує менеджер — напишіть, якщо потрібно."] : []),
   ].join("\n");
 }
@@ -118,6 +118,21 @@ export function cancelConfirmText(o: { number: string; total: number; items: str
   return `Скасувати замовлення ${customerOrderNo(o.number)} (${o.items.join(", ") || "товари"}, ${money(o.total)})?`;
 }
 
+/**
+ * 27.12.2026 (власник): Instagram / Facebook без кнопок — питаємо текстом, а скасовує сервер лише після чіткого «так».
+ * Уся відповідь має бути згодою чи відмовою; «так, але…» і все неоднозначне («не треба») — null, веде ШІ.
+ */
+export function cancelAnswer(text: string): "yes" | "no" | null {
+  const t = text.toLowerCase().replace(/[^\p{L}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:(?:так|да|ага|угу|yes|добре|хорошо|ок|скасуйте|скасувати|скасовуйте|отмените|отменить|отменяйте|отмена|відміняйте|відмініть|підтверджую|подтверждаю)(?: |$)|(?:будь ласка|пожалуйста|дякую|спасибо)(?: |$))+$/u.test(t) && !/^(?:(?:будь ласка|пожалуйста|дякую|спасибо)(?: |$))+$/u.test(t)) return "yes";
+  if (/^(?:ні|нет|no|залиште|залишити|оставьте|оставить|не скасовуйте|не отменяйте)(?: (?:дякую|спасибо|залиште|оставьте|не скасовуйте|не отменяйте))*$/u.test(t)) return "no";
+  return null;
+}
+
+export function cancelAskText(o: { number: string; total: number; items: string[] }): string {
+  return `${cancelConfirmText(o)}\n\nНапишіть «так» — і скасуємо 🤍`;
+}
+
 export function cancelledText(number: string): string {
   return `✅ Замовлення ${customerOrderNo(number)} скасовано. Якщо захочете оформити нове — просто напишіть, що замовляєте 🤍`;
 }
@@ -125,9 +140,9 @@ export function cancelledText(number: string): string {
 export const CANCEL_KEPT_TEXT = "Добре, замовлення залишається 🤍";
 
 /** Адмінам в особисті: клієнт сам скасував (HTML-безпечний текст без телефону клієнта). */
-export function adminCancelText(o: { number: string; total: number; items: string[]; who: string | null }): string {
+export function adminCancelText(o: { number: string; total: number; items: string[]; who: string | null; where?: string }): string {
   return [
-    `🚫 <b>Клієнт сам скасував замовлення ${esc(o.number)}</b> у Telegram-боті`,
+    `🚫 <b>Клієнт сам скасував замовлення ${esc(o.number)}</b> ${esc(o.where ?? "у Telegram-боті")}`,
     `${esc(o.items.join(", ") || "товари")} · ${esc(money(o.total))}`,
     ...(o.who ? [`Клієнт: ${esc(o.who)}`] : []),
     "Резерв повернувся на склад. Оплати за замовленням не було.",
