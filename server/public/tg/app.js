@@ -227,19 +227,19 @@
       if (!arg.sku) arg.sku = (m.colors.filter(function (c) { return c.inStock; })[0] || m.colors[0]).sku;
       if (!arg.qty) arg.qty = 1;
       var c = m.colors.filter(function (x) { return x.sku === arg.sku; })[0] || m.colors[0];
-      var gallery = c.images.length ? '<div class="gallery">' + c.images.map(function (u) { return img(u, m.title + " · " + c.name); }).join("") + "</div>" : "";
+      var gallery = c.images.length ? '<div class="gallery">' + c.images.map(function (u) { return img(u, m.title + " · " + c.label); }).join("") + "</div>" : "";
       var html = gallery +
         '<h2 class="title">' + esc(m.title) + "</h2>" +
         '<div class="price">' + uah(c.price) + (c.oldPrice ? "<s>" + uah(c.oldPrice) + "</s>" : "") + "</div>" +
         '<div class="stock' + (c.inStock ? "" : " stock--no") + '">' + esc(c.inStock ? L.inStock : L.out) + (m.subtitle ? " · " + esc(m.subtitle) : "") + "</div>";
       if (m.colors.length > 1) {
-        html += '<div class="section-title">' + esc(L.color) + " · " + esc(c.name) + '</div><div class="chips">' + m.colors.map(function (x) {
+        html += '<div class="section-title">' + esc(L.color) + " · " + esc(c.label) + '</div><div class="chips">' + m.colors.map(function (x) {
           return '<button type="button" class="chip' + (x.inStock ? "" : " chip--out") + '" aria-pressed="' + (x.sku === c.sku) + '" data-sku="' + esc(x.sku) + '">' +
-            (x.images[0] ? img(x.images[0], "") : "<i></i>") + "<span>" + esc(x.name) + (x.inStock ? "" : " <small>· " + esc(L.out.toLowerCase()) + "</small>") + "</span></button>";
+            (x.images[0] ? img(x.images[0], "") : "<i></i>") + "<span>" + esc(x.label) + (x.inStock ? "" : " <small>· " + esc(L.out.toLowerCase()) + "</small>") + "</span></button>";
         }).join("") + "</div>";
       }
       if (c.inStock) {
-        html += '<div class="section-title">' + esc(L.qty) + '</div><div class="group"><div class="row"><div class="row__main">' + esc(c.name) + '</div>' +
+        html += '<div class="section-title">' + esc(L.qty) + '</div><div class="group"><div class="row"><div class="row__main">' + esc(c.label) + '</div>' +
           '<div class="stepper"><button type="button" data-q="-1" aria-label="−"' + (arg.qty <= 1 ? " disabled" : "") + '>−</button><output>' + arg.qty + '</output><button type="button" data-q="1" aria-label="+"' + (arg.qty >= 10 ? " disabled" : "") + ">+</button></div></div></div>" +
           '<button type="button" class="btn-secondary" id="addMore">' + esc(L.addMore) + "</button>";
       } else {
@@ -274,7 +274,7 @@
         return;
       }
       var html = '<h2 class="title">' + esc(L.cart) + '</h2><div class="section-title"></div><div class="group">' + lines.map(function (l) {
-        return '<div class="row">' + img(l.color.images[0], "", "thumb") + '<div class="row__main"><div class="row__title">' + esc(l.model.title) + '</div><div class="row__sub">' + esc(l.color.name) + " · " + uah(l.color.price) + "</div>" +
+        return '<div class="row">' + img(l.color.images[0], "", "thumb") + '<div class="row__main"><div class="row__title">' + esc(l.model.title) + '</div><div class="row__sub">' + esc(l.color.label) + " · " + uah(l.color.price) + "</div>" +
           '<button type="button" class="link link--danger" data-rm="' + esc(l.sku) + '">' + esc(L.remove) + "</button></div>" +
           '<div class="stepper"><button type="button" data-sku="' + esc(l.sku) + '" data-q="-1" aria-label="−"' + (l.qty <= 1 ? " disabled" : "") + '>−</button><output>' + l.qty + '</output><button type="button" data-sku="' + esc(l.sku) + '" data-q="1" aria-label="+"' + (l.qty >= 10 ? " disabled" : "") + ">+</button></div></div>";
       }).join("") + '<div class="row"><div class="row__main total"><span>' + esc(L.total) + "</span><span>" + uah(cartTotal()) + "</span></div></div></div>" +
@@ -327,7 +327,7 @@
         '<label class="pay"><input type="radio" name="pay" value="cod"' + (form.pay === "cod" ? " checked" : "") + '><span><b>' + esc(L.cod) + "</b><small>" + esc(L.codSub(uah(terms.prepay), feeText)) + "</small></span></label>" +
         '<label class="pay"><input type="radio" name="pay" value="prepaid"' + (form.pay === "prepaid" ? " checked" : "") + '><span><b>' + esc(L.full) + "</b><small>" + esc(L.fullSub) + "</small></span></label></div>" +
         '<div class="section-title"></div><div class="group">' +
-        cartLines().map(function (l) { return '<div class="row"><div class="row__main">' + esc(l.model.title) + '<div class="row__sub">' + esc(l.color.name) + " × " + l.qty + '</div></div><div class="row__end">' + uah(l.color.price * l.qty) + "</div></div>"; }).join("") +
+        cartLines().map(function (l) { return '<div class="row"><div class="row__main">' + esc(l.model.title) + '<div class="row__sub">' + esc(l.color.label) + " × " + l.qty + '</div></div><div class="row__end">' + uah(l.color.price * l.qty) + "</div></div>"; }).join("") +
         (form.pay === "cod"
           ? '<div class="row"><div class="row__main">' + esc(L.nowPay) + '</div><div class="row__end">' + uah(prepay) + '</div></div><div class="row"><div class="row__main">' + esc(L.atPost) + '</div><div class="row__end">' + uah(cod) + " + ~" + uah(fee) + "</div></div>"
           : "") +
@@ -508,7 +508,7 @@
       order: {
         id: id,
         mode: "order",
-        items: lines.map(function (l) { return { id: l.sku, color: l.color.name, qty: l.qty, name: l.model.title, price: l.color.price }; }),
+        items: lines.map(function (l) { return { id: l.sku, color: l.color.name, qty: l.qty, name: l.model.orderName, price: l.color.price }; }),
         contact: { phone: phone },
         shipping: { method: form.wh === "locker" ? "np-locker" : "np-branch", firstName: name, lastName: last, city: String(form.city).trim(), locker: String(form.whText).trim() },
         payment: form.pay === "prepaid" ? "prepaid" : "cod",

@@ -9,44 +9,40 @@
 <meta property="og:title" content="Контакти — StanSmay">
 <meta property="og:image" content="https://stanleybrand.com.ua/og-image.png">
 <script src="site-config.js"></script>
-<style>
-  :root{--bg:#F5F0E8;--ink:#1F1F1F;--muted:#6B6359;--accent:#1C3A2E;--line:rgba(28,58,46,.14)}
-  *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
-  .wrap{max-width:560px;margin:0 auto;padding:32px 20px 48px}
-  .logo{display:inline-flex;align-items:center;gap:10px;color:var(--accent);text-decoration:none;font-weight:700;margin-bottom:28px}
-  .logo b{display:inline-grid;place-items:center;width:34px;height:34px;background:var(--accent);color:var(--bg);font:600 18px/1 "Playfair Display",Georgia,serif}
-  h1{font:600 clamp(28px,7vw,38px)/1.2 "Playfair Display",Georgia,serif;color:var(--accent);margin:0 0 8px}
-  h2{font-size:18px;margin:28px 0 8px;color:var(--accent)}
-  p{color:var(--muted);margin:0 0 12px}
-  .list{list-style:none;margin:20px 0 0;padding:0;border-top:1px solid var(--line)}
-  .list a{display:flex;justify-content:space-between;align-items:center;min-height:56px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
-  .list a span{color:var(--muted);font-weight:400}
-  .btn{display:inline-block;background:var(--accent);color:var(--bg);text-decoration:none;padding:14px 28px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin-top:24px}
-  ul.plain{color:var(--muted);padding-left:20px;margin:0}
-</style>
+<link rel="stylesheet" href="pages.css">
 </head>
 <body>
-<main class="wrap">
-  <a class="logo" href="/"><b>S</b><span data-brand-name>StanSmay</span></a>
+<header class="hdr">
+  <div class="wrap hdr__in">
+    <a class="logo" href="/"><span class="logo__mark" aria-hidden="true">S</span><span data-brand-name>StanSmay</span></a>
+    <nav class="nav" aria-label="Головне меню"><a href="/#shop">Каталог</a><a href="/#shipping">Доставка</a><a class="nav__wide" href="/#returns">Повернення</a><a href="/contacts.html" aria-current="page">Контакти</a></nav>
+  </div>
+</header>
+<main class="wrap page"><div class="page__in">
   <h1>Контакти</h1>
-  <p>Пишіть — підкажемо колір, наявність і оформимо замовлення.</p>
-  <ul class="list">
+  <p class="muted">Пишіть — підкажемо колір, наявність і оформимо замовлення.</p>
+  <ul class="links">
     <li><a id="tg" href="https://t.me/StanSmayBot" target="_blank" rel="noopener">Telegram <span id="tgName">@StanSmayBot</span></a></li>
     <li><a id="ig" href="https://www.instagram.com/stansmay.ua/" target="_blank" rel="noopener">Instagram <span id="igName">@stansmay.ua</span></a></li>
     <li hidden><a id="viber" href="#">Viber <span id="viberName"></span></a></li>
     <li hidden><a id="tel" href="#">Телефон <span id="telName"></span></a></li>
   </ul>
   <h2>Доставка й оплата</h2>
-  <ul class="plain">
+  <ul>
     <li>Відправка з Одеси Новою Поштою за 1–2 дні.</li>
     <li>Накладений платіж з передоплатою 200 грн або повна оплата — карткою онлайн (Apple Pay, Google Pay, картка).</li>
     <li>Доставку оплачуєте Новій Пошті за її тарифами.</li>
   </ul>
   <h2>Опт і подарунки для компаній</h2>
-  <p>Напишіть у Telegram модель, кольори й кількість. <a href="b2b.html">Детальніше</a></p>
-  <a class="btn" href="/#shop">До каталогу</a>
-</main>
+  <p>Напишіть у Telegram модель, кольори й кількість.</p>
+  <div class="btns"><a class="btn btn--primary" href="/#shop">До каталогу</a><a class="btn btn--ghost" href="b2b.html">Умови для опту</a></div>
+</div></main>
+<footer class="ftr">
+  <div class="wrap">
+    <nav aria-label="Розділи сайту"><a href="/#shop">Каталог</a><a href="/#shipping">Доставка й оплата</a><a href="/#returns">Повернення</a><a href="/#faq">Питання й відповіді</a><a href="/#contact">Контакти</a><a href="/privacy.html">Конфіденційність</a></nav>
+    <p>© 2026 <span data-brand-name>StanSmay</span> — незалежний магазин-реселер. Не пов'язаний зі Stanley / PMI і не є їхнім офіційним представником.</p>
+  </div>
+</footer>
 <script>
 (function () {
   var B = window.SITE_BRAND || {};

@@ -8,6 +8,7 @@
  * Умови оплати й доставки — з shop-rules.ts (як в Instagram).
  */
 import { isThermo, safeDesc, shownOldPrice, thermoSpec } from "./product-specs.js";
+import { colorLabel, titleLabel } from "./product-labels.js";
 import { PREPAY_MIN, SHIP_DAYS, orderTerms, type OrderMoney } from "./shop-rules.js";
 
 export type MiniLang = "uk" | "ru" | "en";
@@ -40,7 +41,10 @@ export type CatalogItem = {
 
 export type MiniColor = {
   sku: string;
+  /** Колір, як у CRM, — іде в замовлення. */
   name: string;
+  /** Колір для покупця: «Попелястий (Ash)», як на сайті. */
+  label: string;
   price: number;
   oldPrice: number | null;
   inStock: boolean;
@@ -50,7 +54,10 @@ export type MiniColor = {
 
 export type MiniModel = {
   id: string;
+  /** Назва для покупця (аксесуари — як на сайті). */
   title: string;
+  /** Назва, як у CRM, — іде в замовлення. */
+  orderName: string;
   /** Короткий рядок під назвою: «1180 мл · холод до 11 год». */
   subtitle: string;
   thermo: boolean;
@@ -107,6 +114,7 @@ export function groupCatalog(items: readonly CatalogItem[], siteBase: string): M
       .map((i) => ({
         sku: i.sku,
         name: i.color || titleOf(i),
+        label: i.color ? colorLabel(i.color) : titleLabel(titleOf(i)),
         price: i.price,
         oldPrice: shownOldPrice({ price: i.price, oldPrice: i.oldPrice ?? null, oldPriceVerified: i.oldPriceVerified ?? false }),
         inStock: i.inStock,
@@ -125,7 +133,8 @@ export function groupCatalog(items: readonly CatalogItem[], siteBase: string): M
     const prefix = first.sku.split("-")[0] || first.sku;
     models.push({
       id: thermo ? `${prefix}-${o ?? "x"}`.replace(/[^a-z0-9-]/gi, "").toLowerCase() : first.sku,
-      title: thermo ? titleOf(first) : titleOf(first),
+      title: titleLabel(titleOf(first)),
+      orderName: titleOf(first),
       subtitle: sub || first.category || "",
       thermo,
       priceFrom: Math.min(...colors.map((c) => c.price)),

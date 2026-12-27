@@ -69,7 +69,9 @@
   function srcIcon(s) { return '<span class="srow__src" title="' + esc(SOURCE[s] || s) + '">' + icon(SRC_ICO[s] || "globe") + "</span>"; }
   function initials(name) {
     var p = String(name || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
-    return ((p[0] || "?").charAt(0) + (p[1] ? p[1].charAt(0) : "")).toUpperCase();
+    // Array.from, а не charAt: «красиві» літери й символи з ніків займають два знаки — половина показувалась як «�».
+    var first = function (w) { return w ? Array.from(w)[0] : ""; };
+    return (first(p[0] || "?") + first(p[1])).toUpperCase();
   }
   /** Рядок згрупованого списку. o = { icon, tone, title, sub, value, chev, attrs, tag, cls } */
   function cell(o) {
@@ -1279,7 +1281,7 @@
       '<td><span class="crow__who"><span class="ava ava--sm" aria-hidden="true">' + esc(initials(name)) + '</span><span><b>' + esc(name) + "</b>" + (ig ? '<span class="sub">' + esc(ig) + "</span>" : "") + "</span></span></td>" +
       '<td class="num">' + esc(c.phone || "—") + "</td>" +
       "<td>" + esc(c.cityName || "—") + "</td>" +
-      '<td class="sub">' + esc(c.source || "—") + "</td>" +
+      '<td class="sub crow__src" title="' + esc(c.source || "") + '">' + esc(c.source || "—") + "</td>" +
       '<td class="r num">' + esc(c.orders || 0) + "</td>" +
       '<td class="r num">' + (c.totalSpent ? uah(c.totalSpent) : "—") + "</td>" +
       '<td class="sub num">' + esc(c.lastOrderAt ? shortTime(c.lastOrderAt) : "—") + "</td>" +
@@ -2085,7 +2087,9 @@
     }).join("");
     var low = P.lowStock.map(function (p) {
       var tone = p.free <= 0 ? "tag--bad" : "tag--warn";
-      return cell({ icon: "stock", tone: p.free <= 0 ? "red" : "orange", title: p.name,
+      // Колір — першим: довга назва моделі обрізається, і не було видно, який саме колір закінчився.
+      var nm = String(p.name || "").split(" · ");
+      return cell({ icon: "stock", tone: p.free <= 0 ? "red" : "orange", title: nm[1] ? nm.slice(1).join(" · ") + " · " + nm[0].replace(/^Stanley /, "") : p.name,
         sub: "склад " + p.stock + " · резерв " + p.reserved + (p.threshold != null ? " · поріг " + p.threshold : ""),
         value: '<span class="tag ' + tone + '">' + (p.free <= 0 ? "немає" : "вільно " + p.free) + "</span>", attrs: ' data-go="products:stock"' });
     }).join("");
@@ -2996,7 +3000,7 @@
     return api("/settings/requisites").then(function (d) {
       if ($("#reqText")) $("#reqText").value = d.text || "";
       if ($("#reqState")) $("#reqState").textContent = d.unreadable ? "⚠ Не вдалося розшифрувати збережені реквізити (змінився ключ шифрування) — введіть їх знову."
-        : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано. Бот, магазин у Telegram і сайт реквізити не надсилають у жодному разі — їх надсилають менеджери в Instagram.";
+        : d.set ? "✓ Задано (" + d.lines + " рядк.), змінено " + dt(d.updatedAt) : "Не задано. Бот, ШІ, магазин у Telegram і сайт реквізити не надсилають у жодному разі — клієнти платять за посиланням Mono.";
     }).catch(function () {});
   }
   function loadMono() {
@@ -3091,7 +3095,7 @@
 
       // Етап 10: реквізити ФОП — лише тут (шифруються на сервері). 19.12.2026: бот / Mini App / сайт їх НЕ надсилають (лише оплата карткою Mono); в Instagram їх надсилають менеджери вручну.
       '<section data-set-sec="requisites" hidden><form class="box" id="reqForm">' +
-        '<p class="sub">Бот, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — там оплата карткою за посиланням monobank (налаштування нижче). В Instagram клієнти платять переказом на ці реквізити (з 19.12.2026) — такі перекази сервер бачить через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається: бот не дасть ШІ написати клієнту реквізити.</p>' +
+        '<p class="sub">Бот, ШІ, Telegram-магазин і сайт реквізити ФОП клієнтам НЕ надсилають — у всіх каналах оплата карткою за посиланням monobank (налаштування нижче). Якщо клієнт усе ж заплатить переказом на рахунок ФОП, сервер побачить це через «monobank — виписка ФОП» (Інтеграції). Текст тут лише зберігається.</p>' +
         '<textarea class="inp" name="text" id="reqText" rows="6" maxlength="2000" placeholder="ФОП Прізвище Ім\u0027я\nIBAN UA…\nЄДРПОУ …\nПризначення платежу: оплата за товар"></textarea>' +
         '<p class="sub" id="reqState"></p>' +
         '<div style="margin-top:8px"><button class="btn btn--primary btn--sm" type="submit">Зберегти реквізити</button></div></form>' +
@@ -4379,7 +4383,7 @@
         (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button>' : "") +
       "</form>" +
       '<section class="box"><h3>Згенерувати зараз</h3>' +
-        '<p class="sub">ШІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація чекатиме вашого підтвердження.</p>' +
+        '<p class="sub">ШІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація з\'явиться в черзі нижче й чекатиме вашого «Підтвердити».</p>' +
         '<label class="field">Товар<select class="inp" id="genSku"><option value="">Автоматично</option></select></label>' +
         '<details class="gen-own"' + (mk.genMedia ? " open" : "") + '><summary>Свій текст / фото з медіатеки</summary>' +
           '<label class="field">Свій підпис (ШІ не переписує)<textarea class="inp" id="genText" rows="3" maxlength="2200" placeholder="Ваш текст поста. Порожньо — текст напише ШІ."></textarea></label>' +
@@ -4387,7 +4391,10 @@
           '<label class="switch"><input type="checkbox" id="genThreads"> Лише Threads (без фото — пост лише з текстом)</label>' +
         "</details>" +
         '<div class="row-inline" data-write><button class="btn btn--primary btn--sm" data-gen="STORY">+ Сторіс</button><button class="btn btn--primary btn--sm" data-gen="POST">+ Пост</button></div>' +
-        '<p class="sub">Сторіс 1080×1920, пост 1080×1350. Кнопки ✅ / 🔄 / ❌ приходять у Telegram-групи з галочкою «Контент» (якщо таких немає — адмінам в особисті; у Posta — ніколи).</p>' +
+        '<p class="sub">Сторіс 1080×1920, пост 1080×1350.</p>' +
+        '<p class="sub">' + (s["autopilot.mode"] === "auto"
+          ? "Режим «Повністю сам»: автопілот публікує без запитань, кнопки підтвердження в Telegram не надсилає."
+          : "Кнопки ✅ / 🔄 / ❌ для публікацій автопілота приходять у Telegram-групи з галочкою «Контент» (якщо таких немає — адмінам в особисті; у Posta — ніколи).") + "</p>" +
       "</section></div>" +
       '<h2 class="h">Черга</h2>' + (queue ? '<div class="cps">' + queue + "</div>" : '<p class="sub">Черга порожня. Увімкніть автопілот або натисніть «+ Сторіс».</p>') +
       '<h2 class="h">Історія</h2>' + (hist ? '<div class="cps">' + hist + "</div>" : '<p class="sub">Ще нічого не опубліковано.</p>');

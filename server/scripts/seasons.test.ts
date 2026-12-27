@@ -134,9 +134,7 @@ assert(/Math\.min\(lowEnd\(\) \? 1 : 2, root\.devicePixelRatio/.test(seasonsJs),
 const css = read("app.css");
 const layer = /\.seasons \{([^}]*)\}/.exec(css)?.[1] || "";
 assert(/pointer-events:\s*none/.test(layer) && /position:\s*fixed/.test(layer), "шар ефекту не ловить кліки", layer);
-const zOver = Number(/\.seasons--over \{ z-index: (\d+)/.exec(css)?.[1]);
-const zNav = Number(/position: fixed; z-index: (\d+); top: 0; left: 0; right: 0;/.exec(css)?.[1]);
-assert(zOver > 0 && zOver < zNav, "верхній шар — під панелями, аркушами й тостами", { zOver, zNav });
+assert(/\.seasons--behind \{ z-index: -1; \}/.test(css) && !/seasons--over/.test(css + seasonsJs), "ефект лише за картками — поверх цифр нічого не літає");
 
 console.log(`\n${failed ? "❌" : "✅"} Сезонний ефект: ${passed} пройдено, ${failed} не пройдено`);
 process.exit(failed ? 1 : 0);

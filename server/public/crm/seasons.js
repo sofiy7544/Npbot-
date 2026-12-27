@@ -9,7 +9,7 @@
  * насіння кульбаби; листя клена, дуба, берези й гінкго (градієнт, жилки, зворотний бік). 3 шари глибини (далекий — дрібний
  * і трохи розмитий, близький — великий і не у фокусі), вітер = бриз + рідкі пориви фронтом + завихрення (simplex/curl noise).
  * Цей самий файл запускається як Web Worker і малює в OffscreenCanvas (CSP: воркер із нашого ж адреса, без blob:);
- * без OffscreenCanvas — у основному потоці. Шар «за картками» + «ледь помітно поверх» (лише різкі шари, 35 %), кліки не ловить.
+ * без OffscreenCanvas — у основному потоці. Шар лише за картками, кліки не ловить.
  * Пауза: прихована вкладка, на телефоні — відкрита нижня панель. prefers-reduced-motion — вимкнено. Слабкий пристрій
  * (< 40 кадрів/с у перші секунди) — удвічі менше, далі вимкнено до кінця сесії. Екран входу (swarm.js) не чіпає.
  */
@@ -572,7 +572,6 @@
 
   function RendererA(canvas, opts, report) {
     this.cv = canvas; this.ctx = canvas.getContext("2d");
-    this.ghost = opts.ghostCanvas || null; this.gctx = this.ghost ? this.ghost.getContext("2d") : null; this.ghostA = opts.ghost || 0;
     this.o = opts; this.report = report || function () {};
     this.sim = new C.Sim({ season: opts.season, count: opts.count, W: opts.W, H: opts.H, dark: opts.dark, dpr: opts.dpr, seed: opts.seed });
     this.buf = new Float32Array((opts.count + 1) * C.STRIDE);
@@ -586,7 +585,6 @@
   RendererA.prototype.size = function (W, H, dpr) {
     this.W = W; this.H = H; this.dpr = Math.min(2, dpr || 1);
     this.cv.width = Math.round(W * this.dpr); this.cv.height = Math.round(H * this.dpr);
-    if (this.ghost) { this.ghost.width = this.cv.width; this.ghost.height = this.cv.height; }
     this.sim.resize(W, H);
   };
   RendererA.prototype.start = function () { if (this.running) return; this.running = true; this.last = 0; this.id = this.raf(this.tick); };
@@ -618,21 +616,10 @@
       ctx.setTransform(cs * sx, sn * sx, -sn * sy, cs * sy, x * D, y * D);
       ctx.drawImage(s.canvas, -d / 2, -d / 2, d, d);
     }
-    if (this.gctx) { // «ледь помітно поверх»: лише різкі далекий і середній шари, без розмитих ближніх плям
-      var g = this.gctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.ghost.width, this.ghost.height);
-      for (var k = 0; k < n; k++) {
-        var o2 = k * C.STRIDE; if (b[o2 + 6] > 1) continue;
-        var s2 = winter ? sp[b[o2 + 6]][b[o2 + 7]] : sp[b[o2 + 6]][b[o2 + 7]][b[o2 + 8] ? "back" : "front"];
-        var d2 = b[o2 + 9] * s2.size, c2 = Math.cos(b[o2 + 2]) * D, n2 = Math.sin(b[o2 + 2]) * D;
-        g.globalAlpha = b[o2 + 5] * this.ghostA;
-        g.setTransform(c2 * b[o2 + 3], n2 * b[o2 + 3], -n2 * b[o2 + 4], c2 * b[o2 + 4], b[o2] * D, b[o2 + 1] * D);
-        g.drawImage(s2.canvas, -d2 / 2, -d2 / 2, d2, d2);
-      }
-    }
   };
   RendererA.prototype.destroy = function () {
     this.stop(); this.sim = null; this.buf = null;
-    this.cv.width = 1; this.cv.height = 1; if (this.ghost) { this.ghost.width = 1; this.ghost.height = 1; }
+    this.cv.width = 1; this.cv.height = 1;
   };
 
   // ══ У Web Worker: малює в OffscreenCanvas, основний потік (замовлення, прокрутка) вільний ══
@@ -641,7 +628,7 @@
     root.onmessage = function (e) {
       var m = e.data;
       if (m.type === "init") {
-        var o = m.opts; o.ghostCanvas = m.ghost || null;
+        var o = m.opts;
         R = new RendererA(m.canvas, o, function (s) { root.postMessage({ type: "stats", s: s }); });
         R.start();
         return;
@@ -664,7 +651,6 @@
   var reduce = mq("(prefers-reduced-motion: reduce)"), darkMq = mq("(prefers-color-scheme: dark)");
   var WEAK = "stanley_crm_seasons_weak"; // слабкий пристрій у цій сесії: "half" — удвічі менше, "off" — вимкнено
   var MAIN = "stanley_crm_seasons_main"; // "1" — малювати в основному потоці (для запису відео й перевірок), лише на цю сесію
-  var GHOST = 0.35; // «ледь помітно поверх» карток: лише різкі шари, 35 %
   var cur = null;
 
   function session(k, v) {
@@ -701,16 +687,16 @@
   }
 
   function start(s, forceMain) {
-    var behind = canvas("seasons--behind"), over = canvas("seasons--over");
-    var run = { s: s, key: key(s), cvs: [behind, over], worker: null, R: null, mode: "", reports: 0, low: 0, fps: 0, paused: false };
+    var behind = canvas("seasons--behind"); // лише за картками: поверх цифр і тексту нічого не літає (28.12.2026)
+    var run = { s: s, key: key(s), cvs: [behind], worker: null, R: null, mode: "", reports: 0, low: 0, fps: 0, paused: false };
     var opts = {
       season: s.season, count: s.count, W: root.innerWidth, H: root.innerHeight, dark: s.dark,
-      dpr: Math.min(lowEnd() ? 1 : 2, root.devicePixelRatio || 1), seed: (Math.random() * 1e9) | 0, ghost: GHOST,
+      dpr: Math.min(lowEnd() ? 1 : 2, root.devicePixelRatio || 1), seed: (Math.random() * 1e9) | 0,
     };
     var onStats = function (st) { if (cur === run) checkSpeed(run, st); };
     if (!forceMain && behind.transferControlToOffscreen && root.Worker && root.OffscreenCanvas) {
       try {
-        var ob = behind.transferControlToOffscreen(), oo = over.transferControlToOffscreen();
+        var ob = behind.transferControlToOffscreen();
         var w = new Worker(SRC);
         w.onmessage = function (e) { if (e.data && e.data.type === "stats") onStats(e.data.s); };
         w.onerror = function (e) { // напр., немає 2D в OffscreenCanvas — малюємо в основному потоці
@@ -718,12 +704,11 @@
           if (cur !== run) return;
           drop(run, true); cur = null; start(s, true);
         };
-        w.postMessage({ type: "init", canvas: ob, ghost: oo, opts: opts }, [ob, oo]);
+        w.postMessage({ type: "init", canvas: ob, opts: opts }, [ob]);
         run.worker = w; run.mode = "worker";
       } catch (e) { drop(run, true); return start(s, true); } // полотна вже передані — потрібні нові
     } else {
       try {
-        opts.ghostCanvas = over;
         run.R = new RendererA(behind, opts, onStats); run.R.start(); run.mode = "main";
       } catch (e2) { drop(run, true); return; }
     }

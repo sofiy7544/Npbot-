@@ -23,3 +23,10 @@ its entry stays in `go/config.js` — add the SKUs and it is back; `?model=q30` 
 - NP hints down → visible message, 30 s pause; the branch must have a number or be picked from the list.
 - Accessories by size: 40oz → ornament only, ProTour 30 → carry-all only, ProTour 20 → none (same rule 3 in `SalesAgent.ts`).
 - Test with the DB: `npm run test:site-buyer`.
+
+**28.12.2026 (design audit):**
+- `docs/pages.css` = shared look (tokens, header, footer, buttons — same values as the inline CSS of `index.html`) for the separate pages
+  `contacts.html`, `b2b.html`, `privacy.html`, `404.html`. Change a colour in `index.html` → change it there too.
+- The checkout button shows what is paid by card NOW (`dueNowText` in `app.js`): COD → «зараз 200 ₴», full payment → the whole sum.
+- Colour and accessory names in the Mini App come from `server/src/domain/product-labels.ts`; its test compares them with `docs/app.js` and
+  `docs/catalog-map.js`. Orders keep the CRM names.

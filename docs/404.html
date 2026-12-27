@@ -18,31 +18,27 @@
     else if (p.indexOf("/product") === 0) location.replace("/#shop");
   })();
 </script>
-<style>
-  :root{--bg:#F5F0E8;--ink:#1F1F1F;--muted:#6B6359;--accent:#1C3A2E}
-  *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
-  .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px}
-  .card{max-width:520px;width:100%;text-align:center}
-  .logo{display:inline-flex;align-items:center;gap:10px;color:var(--accent);text-decoration:none;font-weight:700;margin-bottom:28px}
-  .logo b{display:inline-grid;place-items:center;width:34px;height:34px;background:var(--accent);color:var(--bg);font:600 18px/1 "Playfair Display",Georgia,serif}
-  .code{font:600 72px/1 "Playfair Display",Georgia,serif;color:var(--accent);opacity:.25;margin-bottom:8px}
-  h1{font:600 clamp(26px,6vw,36px)/1.2 "Playfair Display",Georgia,serif;color:var(--accent);margin:0 0 12px;font-style:italic}
-  p{color:var(--muted);margin:0 0 24px}
-  .btn{display:inline-block;background:var(--accent);color:var(--bg);text-decoration:none;padding:14px 28px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:13px}
-  .links{margin-top:22px;font-size:14px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
-  .links a{color:var(--accent)}
-</style>
+<link rel="stylesheet" href="/pages.css">
 </head>
 <body>
-<div class="wrap"><div class="card">
-  <a class="logo" href="/"><b>S</b><span data-brand-name>StanSmay</span></a>
-  <div class="code">404</div>
+<header class="hdr">
+  <div class="wrap hdr__in">
+    <a class="logo" href="/"><span class="logo__mark" aria-hidden="true">S</span><span data-brand-name>StanSmay</span></a>
+    <nav class="nav" aria-label="Головне меню"><a href="/#shop">Каталог</a><a href="/#shipping">Доставка</a><a class="nav__wide" href="/#returns">Повернення</a><a href="/#contact">Контакти</a></nav>
+  </div>
+</header>
+<main class="wrap page nf">
+  <p class="nf__code" aria-hidden="true">404</p>
   <h1>Сторінку не знайдено</h1>
-  <p>Можливо, посилання застаріло. Усі термокухлі Stanley — у нашому каталозі.</p>
-  <a class="btn" href="/#shop">До каталогу</a>
-  <div class="links"><a href="/">Головна</a><a href="/#shipping">Доставка</a><a href="/#contact">Контакти</a></div>
-</div></div>
+  <p class="muted">Можливо, посилання застаріло. Усі термокухлі Stanley — у нашому каталозі.</p>
+  <a class="btn btn--primary" href="/#shop">До каталогу</a>
+</main>
+<footer class="ftr">
+  <div class="wrap">
+    <nav aria-label="Розділи сайту"><a href="/#shop">Каталог</a><a href="/#shipping">Доставка й оплата</a><a href="/#returns">Повернення</a><a href="/#faq">Питання й відповіді</a><a href="/#contact">Контакти</a><a href="/privacy.html">Конфіденційність</a></nav>
+    <p>© 2026 <span data-brand-name>StanSmay</span> — незалежний магазин-реселер. Не пов'язаний зі Stanley / PMI і не є їхнім офіційним представником.</p>
+  </div>
+</footer>
 <script>
   (function () {
     var b = window.SITE_BRAND && window.SITE_BRAND.name;
