@@ -52,3 +52,11 @@ pure `domain/feed-layout.ts`): near-identical shots far apart in the Instagram g
 only photo is kept for the feed. These are preferences (never a reason to skip); the 14-day photo rest stays hard. Optional photo tags in
 CRM → Медіа: «сцена:крісло» (one shoot / look-alikes), «лише сторіс», «кадр:верх|центр|низ» (which part of a tall photo stays in a 4:5 post).
 Test: `npx tsx src/domain/feed-layout.test.ts`.
+
+**28.12.2026 (owner: hooks in design and texts, «Да, делай»):** AI posts on a live photo now carry a phrase + price: every STORY, every third
+feed POST (`domain/photo-text.ts` `wantsText`, neighbours by slot time). Drawn by `photoTextCard` (DejaVu Sans Condensed from the Docker image;
+phrase goes on top of a story only when there is no skin tone there, else at the bottom). Photo tags: «текст:верх|низ|ні». The file name keeps the look:
+`t-story-…` / `t-post-…` = with text, `c-…` = clean (no DB column) — `ensureImage` redraws `t-` files with the current price before publishing.
+Posts with the owner's own text stay clean. Captions: first line = situation/question, never the product name (`nameInsteadOfHook`); clock and hour
+promises ≤ the model's hours (`timeClaimProblem`). The generator gets the photo's «сцена:» tag and today's date. To preview with the server font on a Mac:
+`PANGOCAIRO_BACKEND=fontconfig` + a `FONTCONFIG_FILE` that lists the DejaVu folder. Test: `npx tsx src/domain/photo-text.test.ts`.

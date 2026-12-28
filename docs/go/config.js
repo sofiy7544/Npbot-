@@ -47,21 +47,22 @@ window.LANDING_CONFIG = {
   /* ---------- Моделі ----------
      Порядок у списку = порядок кнопок вибору моделі.
      oldPrice — стара (закреслена) ціна; null — без знижки.
-     colors: перший колір — за замовчуванням; images: перше фото — головне. */
+     colors: перший колір — за замовчуванням; images: перше фото — головне.
+     livePhoto — живе фото цього кольору (квадрат) для першого екрана; немає — показуємо images[0]. */
   products: [
     {
       slug: "q40",
       id: "stanley-quencher-40",
       name: "Stanley Quencher 40 oz",
       short: "Quencher 40 oz",
-      tagline: "Термокухоль на цілий день: 1180 мл, холод до 11 годин.",
+      tagline: "Кава о 8:00 ще тепла о 15:00. Холод тримає до 11 годин.",
       description: "Лінія 2.0 — оновлена палітра й покриття. Кришка FlowState з трьома позиціями, ручка, трубочка. Поміщається у підстаканник авто.",
       price: 2200,
       oldPrice: null,
       badge: "Подарунок, який зігріває",
       colors: [
-        { id: "cream", sku: "q40-cream", name: "Ваніль", hex: "#EFE9DA", images: ["../img/q40-cream-front.webp", "../img/q40-cream-back.webp", "../img/q40-cream-lid.webp"] },
-        { id: "black", sku: "q40-black", name: "Чорний", hex: "#2B2B2B", images: ["../img/q40-black-front.webp", "../img/q40-black-back.webp", "../img/q40-black-lid.webp"] },
+        { id: "cream", sku: "q40-cream", name: "Ваніль", hex: "#EFE9DA", livePhoto: "../img/live-q40-cream.webp", images: ["../img/q40-cream-front.webp", "../img/q40-cream-back.webp", "../img/q40-cream-lid.webp"] },
+        { id: "black", sku: "q40-black", name: "Чорний", hex: "#2B2B2B", livePhoto: "../img/live-q40-black.webp", images: ["../img/q40-black-front.webp", "../img/q40-black-back.webp", "../img/q40-black-lid.webp"] },
         { id: "rose", sku: "q40-rose", name: "Рожевий кварц", hex: "#D8A5A0", images: ["../img/q40-rose-front.webp", "../img/q40-rose-back.webp"] },
         { id: "ash", sku: "q40-ash", name: "Попелястий", hex: "#B7B2A8", images: ["../img/q40-ash-front.webp", "../img/q40-ash-back.webp", "../img/q40-ash-lid.webp"] },
         { id: "frost", sku: "q40-frost", name: "Іній", hex: "#CFD9D8", images: ["../img/q40-frost-front.webp", "../img/q40-frost-back.webp", "../img/q40-frost-lid.webp"] },
@@ -260,6 +261,9 @@ window.LANDING_CONFIG = {
   /* ---------- Тексти інтерфейсу ---------- */
   texts: {
     buy: "Купити",
+    buyFor: "Купити за {price}",
+    buyNote: "Передоплата {prepay}, решта після огляду у відділенні",
+    livePhoto: "Живе фото",
     telegramBuy: "Замовити в Telegram",
     submit: "Оформити замовлення",
     sending: "Надсилаємо…",

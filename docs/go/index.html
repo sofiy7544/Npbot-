@@ -32,15 +32,15 @@
      Міняєте перший колір моделі в config.js — змініть і тут. -->
 <script>
 (function () {
-  var first = { q40: "q40-cream", q30: "q30-black", pt30: "pt30-cream", pt20: "pt20-cream" }, k = "";
+  var first = { q40: "live-q40-cream", q30: "q30-black-front", pt30: "pt30-cream-front", pt20: "pt20-cream-front" }, k = "";
   try { k = (new URLSearchParams(location.search).get("model") || "").toLowerCase(); } catch (e) {}
-  window.__GO_HERO = "../img/" + (first[k] || first.q40) + "-front.webp";
+  window.__GO_HERO = "../img/" + (first[k] || first.q40) + ".webp";
   var l = document.createElement("link");
   l.rel = "preload"; l.as = "image"; l.href = window.__GO_HERO; l.setAttribute("fetchpriority", "high");
   document.head.appendChild(l);
 })();
 </script>
-<link rel="stylesheet" href="assets/landing.css?v=20261228">
+<link rel="stylesheet" href="assets/landing.css?v=20261229">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
       <div class="hero__media" id="heroMedia">
         <div class="hero__tags"><span class="tag tag--dark" id="heroOff" hidden></span><span class="tag" id="badge" hidden></span></div>
         <img id="heroImg" alt="Stanley" width="640" height="640" fetchpriority="high">
-        <script>document.getElementById("heroImg").src = window.__GO_HERO;</script>
+        <script>document.getElementById("heroImg").src = window.__GO_HERO; if (/\/live-/.test(window.__GO_HERO)) document.getElementById("heroMedia").classList.add("is-live");</script>
       </div>
 
       <div class="hero__info">
@@ -78,6 +78,7 @@
         </div>
 
         <a class="btn btn--primary btn--xl" href="#order" data-buy id="heroBuy">Купити</a>
+        <p class="buy-note" id="buyNote" hidden></p>
         <a class="btn btn--tg btn--xl" id="heroTg" href="https://t.me/StanSmayBot" target="_blank" rel="noopener" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M21.9 4.3 18.7 19.4c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.2-8.3c.4-.4-.1-.6-.6-.2L6.2 13 1.3 11.5c-1-.3-1-1 .2-1.5L20.6 2.8c.9-.3 1.6.2 1.3 1.5z"/></svg>
           <span id="heroTgLabel">Замовити в Telegram</span></a>
@@ -270,9 +271,9 @@
 <noscript><p style="padding:16px;text-align:center">Увімкніть JavaScript, щоб оформити замовлення.</p></noscript>
 
 <script src="../site-config.js"></script>
-<script src="config.js?v=20261228"></script>
+<script src="config.js?v=20261229"></script>
 <script src="../np-number.js"></script>
 <script src="../track.js" defer></script>
-<script src="assets/landing.js?v=20261226" defer></script>
+<script src="assets/landing.js?v=20261229" defer></script>
 </body>
 </html>

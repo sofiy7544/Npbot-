@@ -5,8 +5,11 @@
  * Підказки — звичайні теги фото в медіатеці (необов'язкові; без них усе працює, як раніше):
  *   «сцена:крісло»  — кадри однієї зйомки / двійники: у стрічці тримаємо їх якнайдалі одне від одного;
  *   «лише сторіс»   — фото не для стрічки (погано ріжеться до 4:5);
- *   «кадр:низ»      — яку частину вертикального фото лишити в пості (верх | центр | низ).
+ *   «кадр:низ»      — яку частину вертикального фото лишити в пості (верх | центр | низ);
+ *   «текст:верх»    — куди ставити фразу на фото (верх | низ | ні), див. photo-text.ts.
  */
+import { textPlaceOf } from "./photo-text.js";
+
 export type Crop = "top" | "center" | "bottom";
 
 const DAY_MS = 86_400_000;
@@ -26,7 +29,7 @@ export const sceneOf = (tags: readonly string[]): string | null => first(tags, S
 export const cropOf = (tags: readonly string[]): Crop | null => CROP_OF[first(tags, CROP) ?? ""] ?? null;
 export const storiesOnly = (tags: readonly string[]): boolean => tags.some((t) => /^(?:лише|тільки)\s+сторіс$|^stories[ -]only$/iu.test(t.trim()));
 /** Службовий тег розкладки — не показуємо в описах фото. */
-export const isLayoutTag = (tag: string): boolean => sceneOf([tag]) !== null || cropOf([tag]) !== null || storiesOnly([tag]);
+export const isLayoutTag = (tag: string): boolean => sceneOf([tag]) !== null || cropOf([tag]) !== null || storiesOnly([tag]) || textPlaceOf([tag]) !== null;
 
 export type LayoutPhoto = { id: bigint; tags: readonly string[]; lastUsedAt: Date | null; color: string | null };
 /** Вже опублікована або запланована публікація Instagram / Facebook. */

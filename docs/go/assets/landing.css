@@ -482,6 +482,9 @@ button,input{font:inherit;color:inherit}
 .btn{font-weight:600}
 .btn--tg{border-width:1px}
 .tag{border:0;border-radius:4px}
+.hero__media.is-live{padding:0}
+.hero__media.is-live img{width:100%;height:100%;object-fit:cover}
+.buy-note{width:100%;margin:8px 0 2px;font-size:14px;line-height:1.35;font-weight:600;text-align:center;text-wrap:balance;color:#2E6B3F}
 .trust li::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231F4032' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.2 4.2L19 7'/%3E%3C/svg%3E")}
 .hl svg{color:#1F4032}
 .np{border-style:solid;border-width:1px;border-color:var(--line)}

@@ -242,12 +242,12 @@ async function main() {
 
   // ── 5. Автопілот контенту — той самий провайдер ───────────
   console.log("\n— Тексти автопілота через GPT");
-  const s12 = scripted([() => json(200, completion({ content: JSON.stringify({ headline: "Quencher у рожевому", subline: "1.18 л · тримає холод 11 год", caption: "Пишіть в Direct #stanley" }) }))]);
+  const s12 = scripted([() => json(200, completion({ content: JSON.stringify({ headline: "Рожевий ранок із чаєм", subline: "1.18 л · тримає холод 11 год", caption: "Пишіть в Direct #stanley" }) }))]);
   const gen = new ContentGenerator(() => ({ client: new OpenAIClient({ apiKey: OAI_KEY, fetch: s12.f, sleep: noSleep }), model: "gpt-5.4-mini" }));
   const product = { sku: "Q40-ROSE", name: "Stanley Quencher", model: "Quencher", volume: "1.18 л", color: "Rose", category: "cups", price: 2200, oldPrice: null, desc: "", image: null } as never;
   const g = await gen.generate({ kind: "POST", product, notes: "", avoid: [] });
   const gb = s12.reqs[0]!.body;
-  assert(g.by === "ai" && g.text.headline === "Quencher у рожевому", "текст від GPT розібрано", g);
+  assert(g.by === "ai" && g.text.headline === "Рожевий ранок із чаєм", "текст від GPT розібрано", g);
   assert(gb.model === "gpt-5.4-mini" && gb.response_format?.type === "json_schema" && gb.response_format.json_schema.strict === true && !gb.tools, "response_format: json_schema (strict), без інструментів");
 
   // ── 6. Перемикання провайдера ─────────────────────────────

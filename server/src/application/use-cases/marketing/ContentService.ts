@@ -10,8 +10,9 @@ import type { ContentKind, ContentPost, ContentStatus, Prisma, PrismaClient, Pro
 import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
 import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../infrastructure/meta/ContentPublisher.js";
-import { MediaStore, photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
-import { chooseLayoutPhoto, cropOf, sceneKey, type LayoutPost } from "../../../domain/feed-layout.js";
+import { MediaStore, photoCard, photoTextCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { chooseLayoutPhoto, cropOf, sceneKey, sceneOf, type LayoutPost } from "../../../domain/feed-layout.js";
+import { hasPhotoText, imagePrefix, photoTextLines, textPlaceOf, wantsText } from "../../../domain/photo-text.js";
 import { cardFooter, safeDesc, shownOldPrice } from "../../../domain/product-specs.js";
 import { nextThreadsFormat, templateText, type ThreadsFormat } from "./ContentGenerator.js";
 import { contentProblems, threadsLength, THREADS_LIMIT } from "../../../domain/content-quality.js";
@@ -276,15 +277,17 @@ export class ContentService {
     product: Product | null,
   ): Promise<string[]> {
     const generated = isGenerated(post.createdBy);
+    const onPhoto = hasPhotoText(post.imageFile);
     const threads = post.kind === "POST" && post.channels.includes("THREADS");
     return contentProblems({
       kind: post.kind,
       channels: post.channels,
       caption: post.caption,
-      headline: generated && !post.mediaId ? post.headline : undefined,
+      headline: onPhoto || (generated && !post.mediaId) ? post.headline : undefined,
       // Картка товару (не фото з медіатеки): заголовок і підзаголовок намальовані поруч із ціною.
       // imageFile === null — пост Threads лише з текстом: картки немає, звіряти нічого.
-      card: product && post.imageFile !== null && usesProductCard(post) ? { headline: post.headline, subline: post.subline } : null,
+      // Фото з фразою: намальовано лише заголовок і ціну.
+      card: product && onPhoto ? { headline: post.headline, subline: "" } : product && post.imageFile !== null && usesProductCard(post) ? { headline: post.headline, subline: post.subline } : null,
       threadsCaption: threads ? (post.threadsCaption ?? post.caption) : null,
       product: product ? { price: product.price, oldPrice: shownOldPrice(product) } : null,
       generated,
@@ -398,9 +401,33 @@ export class ContentService {
   }
 
   /** Фото з медіатеки → картинка публікації; тег «кадр:низ» каже, яку частину лишити. */
-  private async libraryCard(kind: ContentKind, photo: { id: bigint; data: Buffer }): Promise<Buffer> {
-    const tags = (await this.d.library?.tagsOf?.([photo.id]).catch(() => null))?.get(String(photo.id)) ?? [];
-    return photoCard(kind, photo.data, cropOf(tags));
+  private async libraryCard(kind: ContentKind, photo: { id: bigint; data: Buffer }, text: { headline: string; product: Product } | null = null): Promise<Buffer> {
+    const tags = await this.photoTags(photo.id);
+    if (!text) return photoCard(kind, photo.data, cropOf(tags));
+    const place = textPlaceOf(tags);
+    return photoTextCard(kind, photo.data, cropOf(tags), {
+      headline: text.headline,
+      price: text.product.price,
+      lines: photoTextLines(kind, text.product),
+      place: place === "none" ? null : place,
+    });
+  }
+
+  private async photoTags(id: bigint): Promise<string[]> {
+    return (await this.d.library?.tagsOf?.([id]).catch(() => null))?.get(String(id)) ?? [];
+  }
+
+  /** Фраза й ціна на живому фото: кожна сторіс і кожен третій пост стрічки (domain/photo-text.ts). */
+  private async textTurn(kind: ContentKind, at: Date, tags: readonly string[], exclude?: bigint): Promise<boolean> {
+    const rows =
+      kind === "POST"
+        ? await this.d.prisma.contentPost.findMany({
+            where: { kind, status: { not: "REJECTED" }, imageFile: { not: null }, createdAt: { gte: new Date(this.now().getTime() - 45 * 86_400_000) }, ...(exclude ? { id: { not: exclude } } : {}) },
+            select: { imageFile: true, channels: true, scheduledAt: true, publishedAt: true, createdAt: true },
+          })
+        : [];
+    const feed = rows.filter((x) => x.channels.some((c) => c !== "THREADS")).map((x) => ({ at: x.publishedAt ?? x.scheduledAt ?? x.createdAt, text: hasPhotoText(x.imageFile) }));
+    return wantsText(kind, at, feed, tags);
   }
 
   // ── Створення ─────────────────────────────────────────────
@@ -460,6 +487,9 @@ export class ContentService {
     // «Повністю сам» нікого не питає: текст із проблемою автопілот пише ще раз, а не шле людині на ✅.
     const tries = input.by === "autopilot" && input.status === "SCHEDULED" && !ownText ? AUTO_TEXT_TRIES : 1;
     const hasImage = !!photo || (!!product && !textOnly);
+    const tags = photo ? await this.photoTags(photo.id) : [];
+    const onPhoto = !!photo && !!product && !ownText && (await this.textTurn(input.kind, input.scheduledAt ?? this.now(), tags));
+    const prefix = imagePrefix(input.kind, onPhoto);
     for (let i = 0; i < tries; i++) {
       if (ownText) {
         const t = product ? templateText(input.kind, lite(product)) : null;
@@ -475,19 +505,19 @@ export class ContentService {
         text = { headline: clipLine(th.text.split("\n")[0] ?? "", 40), subline: "", caption: th.text };
       } else {
         const avoid = await this.recentHeadlines();
-        const g = await this.d.generator.generate({ kind: input.kind, product: lite(product!), notes: s["autopilot.notes"], avoid });
+        const g = await this.d.generator.generate({ kind: input.kind, product: lite(product!), notes: s["autopilot.notes"], avoid, scene: sceneOf(tags) });
         text = g.text;
         by = input.by.startsWith("manager:") ? input.by : g.by;
         if (channels.includes("THREADS")) ({ text: threadsCaption, format: threadsFormat } = await this.makeThreadsText(product!, s["autopilot.notes"]));
       }
       createdBy = ownText ? input.by : by;
-      problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption, threadsFormat, mediaId: photo?.id ?? null, createdBy, imageFile: hasImage ? "pending" : null }, product);
+      problems = await this.qualityProblems({ id: 0n, kind: input.kind, channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption, threadsFormat, mediaId: photo?.id ?? null, createdBy, imageFile: hasImage ? `${prefix}-pending` : null }, product);
       if (!problems.length) break;
     }
     const imageFile = photo
-      ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await this.libraryCard(input.kind, photo))
+      ? await this.d.media.save(prefix, await this.libraryCard(input.kind, photo, onPhoto ? { headline: text.headline, product: product! } : null))
       : product && !textOnly
-        ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels, cardPhoto)
+        ? await this.renderImage(input.kind, product, text.headline, text.subline, prefix, channels, cardPhoto)
         : null; // Threads без фото — лише текст
     // Усі спроби з проблемою — не публікуємо: чернетка лишається в CRM (без запиту в Telegram).
     let status = input.status ?? "DRAFT";
@@ -518,8 +548,9 @@ export class ContentService {
   }
 
   private async recentHeadlines(): Promise<string[]> {
-    const rows = await this.d.prisma.contentPost.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { headline: true } });
-    return rows.map((r) => r.headline).filter(Boolean);
+    const rows = await this.d.prisma.contentPost.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { headline: true, caption: true } });
+    // Перший рядок підпису теж не повторюємо: саме його видно в стрічці до «… ще».
+    return [...rows.map((r) => r.headline), ...rows.map((r) => clipLine(r.caption?.split("\n")[0] ?? "", 90))].filter(Boolean);
   }
 
   private async renderImage(kind: ContentKind, product: Product, headline: string, subline: string, prefix: string, channels: readonly string[], photo?: Buffer | null): Promise<string> {
@@ -606,16 +637,18 @@ export class ContentService {
   private async ensureImage(post: ContentPost, fresh?: Product | null): Promise<ContentPost> {
     if (!post.imageFile && !post.mediaId) return post; // Threads-пост лише з текстом
     // Перед публікацією картку товару малюємо знову з ПОТОЧНОЮ ціною й акцією: її готували заздалегідь
-    // (до 48 год), а ціну могли змінити. Фото з медіатеки цін не містить — його не чіпаємо.
-    const redraw = usesProductCard(post) && !!fresh && fresh.sku === post.productSku;
+    // (до 48 год), а ціну могли змінити. Те саме — живе фото з фразою й ціною; чисте фото не чіпаємо.
+    const onPhoto = hasPhotoText(post.imageFile);
+    const redraw = (usesProductCard(post) || onPhoto) && !!fresh && fresh.sku === post.productSku;
     if (!redraw && (await this.d.media.exists(post.imageFile))) return post;
+    const product = redraw ? fresh : post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
     let jpg: Buffer;
     if (post.mediaId) {
+      if (onPhoto && !product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
       const data = this.d.library ? await this.d.library.bytes(post.mediaId) : null;
       if (!data) throw new ContentError("Фото цієї публікації видалено з медіатеки — оберіть інше", 422);
-      jpg = await this.libraryCard(post.kind, { id: post.mediaId, data });
+      jpg = await this.libraryCard(post.kind, { id: post.mediaId, data }, onPhoto ? { headline: post.headline, product: product! } : null);
     } else {
-      const product = redraw ? fresh : post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
       if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
       jpg = await this.renderJpg(post.kind, product, post.headline, post.subline, post.channels);
     }
@@ -626,7 +659,7 @@ export class ContentService {
       const old = await this.d.media.read(oldFile);
       if (old && old.equals(jpg)) return post;
       if (old) {
-        const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, jpg);
+        const imageFile = await this.d.media.save(imagePrefix(post.kind, onPhoto), jpg);
         const updated = await this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
         await this.d.media.remove(oldFile);
         log.info({ id: String(post.id), file: imageFile }, "content.image_redrawn");
@@ -638,7 +671,7 @@ export class ContentService {
       log.info({ id: String(post.id), file: post.imageFile }, redraw ? "content.image_redrawn" : "content.image_restored");
       return post;
     }
-    const imageFile = await this.d.media.save(`c-${post.kind.toLowerCase()}`, jpg);
+    const imageFile = await this.d.media.save(imagePrefix(post.kind, onPhoto), jpg);
     return this.d.prisma.contentPost.update({ where: { id: post.id }, data: { imageFile } });
   }
 
@@ -740,12 +773,15 @@ export class ContentService {
     if (liveOnly && !photo) throw new ContentError(NO_LIVE_PHOTO, 422);
     const cardPhoto = photo ? null : await this.productPhoto(product);
     const avoid = [p.headline, ...(await this.recentHeadlines())];
-    const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid });
+    const tags = photo ? await this.photoTags(photo.id) : [];
+    const onPhoto = !!photo && (await this.textTurn(p.kind, p.scheduledAt ?? this.now(), tags, p.id));
+    const prefix = imagePrefix(p.kind, onPhoto);
+    const { text, by } = await this.d.generator.generate({ kind: p.kind, product: lite(product), notes: s["autopilot.notes"], avoid, scene: sceneOf(tags) });
     const th = p.channels.includes("THREADS") ? await this.makeThreadsText(product, s["autopilot.notes"]) : null;
-    const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption: th?.text ?? null, threadsFormat: th?.format ?? null, mediaId: photo?.id ?? null, createdBy: by }, product);
+    const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption: th?.text ?? null, threadsFormat: th?.format ?? null, mediaId: photo?.id ?? null, createdBy: by, imageFile: `${prefix}-pending` }, product);
     const imageFile = photo
-      ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await this.libraryCard(p.kind, photo))
-      : await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`, p.channels, cardPhoto);
+      ? await this.d.media.save(prefix, await this.libraryCard(p.kind, photo, onPhoto ? { headline: text.headline, product } : null))
+      : await this.renderImage(p.kind, product, text.headline, text.subline, prefix, p.channels, cardPhoto);
     if (photo) await this.d.library?.markUsed(photo.id);
     await this.d.media.remove(p.imageFile);
     let post = await this.d.prisma.contentPost.update({

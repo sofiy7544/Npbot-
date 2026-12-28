@@ -235,7 +235,6 @@
 
     setText("productName", String(p.name).replace(/(\d+)\s+oz/gi, "$1 oz"));
     setText("tagline", p.tagline);
-    $("badge").hidden = !p.badge; setText("badge", p.badge || "");
 
     var hl = (p.highlights || []).filter(function (h) { return h && h.value; });
     $("highlights").innerHTML = hl.map(function (h) {
@@ -310,14 +309,18 @@
     $("formColorName").innerHTML = nameHtml;
     document.documentElement.style.setProperty("--tint", softTint(c.hex));
 
-    var hero = $("heroImg");
-    if (imgs[0] && hero.getAttribute("src") !== imgs[0]) {
+    /* 28.12.2026: на першому екрані — живе фото кольору, якщо воно є; студійні лишаються в галереї. */
+    var hero = $("heroImg"), shot = c.livePhoto || imgs[0], badge = c.livePhoto ? T.livePhoto : p.badge;
+    var look = function () { $("heroMedia").classList.toggle("is-live", !!c.livePhoto); };
+    $("badge").hidden = !badge; setText("badge", badge || "");
+    if (!shot || hero.getAttribute("src") === shot) { look(); hero.classList.remove("is-fading"); }
+    else {
       if (animate) {
         hero.classList.add("is-fading");
         var next = new Image();
-        next.onload = next.onerror = function () { hero.src = imgs[0]; hero.classList.remove("is-fading"); };
-        next.src = imgs[0];
-      } else { hero.src = imgs[0]; }
+        next.onload = next.onerror = function () { if (C() !== c) return; hero.src = shot; look(); hero.classList.remove("is-fading"); };
+        next.src = shot;
+      } else { hero.src = shot; look(); }
     }
     hero.alt = p.name + " — " + c.name;
     $("formImg").src = imgs[0] || "";
@@ -350,7 +353,9 @@
     $("formPrice").innerHTML = esc(money(now)) + (old ? "  ·  <s>" + esc(money(old)) + "</s>" : "");
 
     var buyText = out ? (T.outOfStock || "Немає в наявності") : (T.buy || "КУПИТИ");
-    setText("heroBuy", buyText);
+    setText("heroBuy", !out && T.buyFor ? T.buyFor.replace("{price}", money(now)) : buyText);
+    setText("buyNote", String(T.buyNote || "").replace("{prepay}", money((cfg.shipping || {}).prepay || 0)));
+    $("buyNote").hidden = out || !T.buyNote;
     setText("stickyBuy", buyText);
     $("heroBuy").classList.toggle("is-out", out);
     $("stickyBuy").classList.toggle("is-out", out);

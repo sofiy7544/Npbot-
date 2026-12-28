@@ -581,7 +581,7 @@ async function main() {
       lib[1]!.lastUsedAt = now;
       // Історія стрічки (запит за mediaId) — підробна база її не фільтрує, віддаємо пости з фото.
       const find = db.contentPost.findMany;
-      db.contentPost.findMany = async (q: Row) => (q.where?.mediaId ? posts.filter((p) => p.mediaId) : find(q));
+      db.contentPost.findMany = async (q: Row) => (q.where?.mediaId ? posts.filter((p) => p.mediaId) : q.where?.imageFile ? posts.filter((p) => p.kind === q.where.kind && p.imageFile) : find(q));
       const svc = new ContentService({
         prisma: db as never,
         settings: settingsOf({ "autopilot.enabled": true, "autopilot.mode": "auto", "autopilot.threads": false }) as never,
@@ -609,6 +609,59 @@ async function main() {
       check("«кадр:низ» лишає низ фото", px[2]! > 200 && px[0]! < 60, [...px]);
       const err = await svc.create({ kind: "POST", by: "autopilot", channels: ["INSTAGRAM"] }).catch((e) => String(e));
       check("усі фото відпочивають → публікації немає", /живого фото/.test(String(err)), err);
+    }
+    // ── 28.12.2026: фраза й ціна на живому фото — сторіс завжди, у стрічці кожен третій пост ──
+    {
+      const flat = await sharp({ create: { width: 90, height: 160, channels: 3, background: "#456" } }).jpeg().toBuffer();
+      const lib = [1n, 2n, 3n, 4n, 5n, 6n].map((id) => ({ id, tags: ["cream-1", `сцена:с${id}`, ...(id === 6n ? ["текст:ні", "лише сторіс"] : [])], lastUsedAt: null as Date | null }));
+      const goods = [product({ sku: "cream-1", color: "Cream", model: "Quencher", volume: "40oz", price: 2200 })];
+      const posts: Row[] = [];
+      const db = fakeDb(goods, posts);
+      const find = db.contentPost.findMany;
+      db.contentPost.findMany = async (q: Row) => (q.where?.imageFile ? posts.filter((p) => p.kind === q.where.kind && p.imageFile) : q.where?.mediaId ? posts : find(q));
+      db.contentPost.findFirst = async ({ where }: Row) => posts.find((p) => p.imageFile === where.imageFile) ?? null;
+      const asked: Row[] = [];
+      const sent: string[] = [];
+      const svc = new ContentService({
+        prisma: db as never,
+        settings: settingsOf({ "autopilot.enabled": true, "autopilot.mode": "auto", "autopilot.threads": false }) as never,
+        generator: { generate: async (q: Row) => (asked.push(q), { text: { headline: "Скільки кави сюди влізе?", subline: "", caption: "Скільки кави ви п'єте? 2200 ₴. Пишіть в Direct" }, by: "ai" as const }) } as never,
+        publisher: { isMock: true, publish: async (v: Row) => (sent.push(v.imageUrl), { results: { INSTAGRAM: { id: "1", permalink: null, mock: true } }, errors: {} }) } as never,
+        media,
+        loadPhoto: async () => null,
+        publicUrl: () => "https://hub.example.com",
+        notifier: null,
+        livePhotoOnly: true,
+        library: {
+          pickForAutopilot: async () => null,
+          bytes: async () => flat,
+          markUsed: async (id) => void (lib.find((x) => x.id === id)!.lastUsedAt = now),
+          autopilotPhotos: async (ps) => lib.map((x) => ({ ...x, skus: ps.map((p) => p.sku).filter((k) => x.tags.includes(k)) })),
+          tagsOf: async (ids) => new Map(lib.filter((x) => ids.includes(x.id)).map((x) => [String(x.id), x.tags])),
+        },
+        now: () => now,
+      });
+      const make = (kind: "STORY" | "POST", h: number) => svc.create({ kind, by: "autopilot", status: "SCHEDULED", scheduledAt: new Date(now.getTime() + h * 3_600_000), channels: ["INSTAGRAM"] });
+      const feed = [await make("POST", 1), await make("POST", 25), await make("POST", 49), await make("POST", 73)];
+      check("у стрічці з текстом — кожен третій пост", feed.map((p) => p.imageFile!.slice(0, 2)).join() === "t-,c-,c-,t-", feed.map((p) => p.imageFile));
+      check("ШІ знає, що на фото", /^с\d$/.test(asked[0]!.scene), asked[0]?.scene);
+      const clean = await make("STORY", 2);
+      const story = lib.find((x) => x.id === clean.mediaId)!.tags.includes("текст:ні") ? await make("STORY", 26) : clean;
+      const silent = story === clean ? await make("STORY", 26) : clean;
+      check("сторіс — з фразою; фото з «текст:ні» — без неї", story.imageFile!.startsWith("t-story-") && silent.imageFile!.startsWith("c-story-") && silent.mediaId === 6n, [story.imageFile, silent.imageFile]);
+      const px = async (f: string) => (await sharp((await media.read(f))!).extract({ left: 84, top: 1490, width: 1, height: 1 }).raw().toBuffer())[0]!;
+      check("… ціна на білій плашці, чисте фото — чисте", (await px(story.imageFile!)) > 240 && (await px(silent.imageFile!)) < 120);
+      // Диск очистився після перезапуску → та сама картинка під тим самим ім'ям.
+      const before = (await media.read(story.imageFile!))!;
+      await media.remove(story.imageFile);
+      const back = await svc.restoreImage(story.imageFile!);
+      check("після перезапуску фото з фразою відновлюється таким самим", !!back && back.equals(before));
+      // Ціну змінили, поки сторіс чекала → на картинці нова ціна під новим ім'ям; текст зі старою ціною не виходить.
+      goods[0]!.price = 2300;
+      story.caption = "Скільки кави ви п'єте? Пишіть в Direct";
+      const old = story.imageFile!;
+      const out = await svc.publishNow(story.id, "crm:test");
+      check("ціну змінили → картинку перемальовано перед виходом", out.status === "PUBLISHED" && out.imageFile !== old && out.imageFile!.startsWith("t-story-") && sent.at(-1)!.endsWith(out.imageFile!), [out.status, out.error, old, out.imageFile, sent]);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

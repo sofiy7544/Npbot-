@@ -12,9 +12,12 @@ const COLOR_UK: Record<string, string> = {
   milky: "Молочна", white: "Біла", neutral: "Нейтральні", green: "Зелені", gold: "Золото", pomegranate: "Гранат", celadon: "Селадон",
 };
 
+/** «Ash» → «Попелястий»; null — українською не знаємо. */
+export const colorUk = (color: string): string | null => COLOR_UK[color.trim().toLowerCase()] ?? null;
+
 /** «Ash» → «Попелястий (Ash)», як на сайті. Невідомий колір лишається, як у CRM. */
 export function colorLabel(color: string): string {
-  const uk = COLOR_UK[color.trim().toLowerCase()];
+  const uk = colorUk(color);
   return uk ? `${uk} (${color.trim()})` : color;
 }
 

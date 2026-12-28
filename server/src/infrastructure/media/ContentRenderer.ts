@@ -160,6 +160,125 @@ export async function photoCard(kind: "STORY" | "POST", photo: Buffer, crop: "to
   return sharp(photo).rotate().resize(w, h, { fit: "cover", position: crop && kind === "POST" ? CROP_POSITION[crop] : "attention" }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
 }
 
+/** Скільки пікселів смуги (0..1 по висоті) схожі на шкіру — щоб фраза не лягла на обличчя. */
+async function skinShare(photo: Buffer, from: number, to: number): Promise<number> {
+  const W = 108;
+  const { data, info } = await sharp(photo).resize({ width: W }).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+  let skin = 0;
+  let all = 0;
+  for (let y = Math.round(info.height * from); y < Math.round(info.height * to); y++) {
+    for (let x = 6; x < W - 6; x++) {
+      const i = (y * W + x) * info.channels;
+      const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const cb = 128 - 0.169 * r - 0.331 * g + 0.5 * b;
+      const cr = 128 + 0.5 * r - 0.419 * g - 0.081 * b;
+      all++;
+      if (luma > 70 && cr > 138 && cr < 170 && cb > 95 && cb < 122 && r > g) skin++;
+    }
+  }
+  return all ? skin / all : 0;
+}
+
+/** Обличчя у верхній третині дає 6–13% «шкіри» (перевірено на фото магазину); менше — верх вільний. */
+const SKIN_LIMIT = 0.05;
+
+const PHOTO_FONT = "DejaVu Sans Condensed, DejaVu Sans, Arial, sans-serif";
+
+/** Справжня ширина жирного рядка в пікселях — той самий шрифт і рушій (Pango), що малює SVG. */
+async function textWidth(text: string, size: number): Promise<number> {
+  const { info } = await sharp({ text: { text: `<b>${xml(text)}</b>`, font: `${PHOTO_FONT} ${size}`, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });
+  return info.width;
+}
+
+/** Найбільший розмір, за якого рядок влазить у ширину. */
+async function fitSize(text: string, size: number, max: number): Promise<number> {
+  const w = await textWidth(text, size);
+  return w > max ? Math.floor((size * max) / w) : size;
+}
+
+/** Рядки приблизно однакової довжини: найвужча колонка, у якій фраза ще займає мінімум рядків. */
+async function balance(text: string, sizes: readonly number[], max: number, maxLines: number): Promise<{ size: number; lines: string[] }> {
+  const words = text.replace(/\s+/g, " ").trim().split(" ");
+  const base = sizes[0]!;
+  const widths = await Promise.all(words.map((w) => textWidth(w, base)));
+  const flow = (limit: number, k: number) => {
+    const lines: { text: string; w: number }[] = [];
+    words.forEach((word, i) => {
+      const w = widths[i]! * k;
+      const last = lines.at(-1);
+      const gap = base * k * 0.31;
+      if (last && last.w + gap + w <= limit) Object.assign(last, { text: `${last.text} ${word}`, w: last.w + gap + w });
+      else lines.push({ text: word, w });
+    });
+    return lines;
+  };
+  for (const size of sizes) {
+    const k = size / base;
+    const lines = flow(max, k);
+    const last = size === sizes.at(-1);
+    if (!last && (lines.length > maxLines || lines.some((l) => l.w > max))) continue;
+    let limit = max;
+    while (limit > max * 0.4 && flow(limit - 20, k).length === lines.length) limit -= 20;
+    return { size, lines: flow(limit, k).map((l) => l.text) };
+  }
+  return { size: base, lines: [text] };
+}
+
+export type PhotoText = {
+  headline: string;
+  price: number;
+  /** Рядки поруч із ціною: що це і що зробити (domain/photo-text.ts). */
+  lines: readonly string[];
+  /** Куди ставити фразу; null — обрати самим (у сторіс зверху, якщо там немає обличчя). */
+  place: "top" | "bottom" | null;
+};
+
+/**
+ * Живе фото з фразою, ціною й дією. Верх і низ сторіс лишаємо вільними — там інтерфейс Instagram (250 і 340 px).
+ */
+export async function photoTextCard(kind: "STORY" | "POST", photo: Buffer, crop: "top" | "center" | "bottom" | null, t: PhotoText): Promise<Buffer> {
+  const { w, h } = CARD_SIZE[kind];
+  const story = kind === "STORY";
+  const base = await photoCard(kind, photo, crop);
+  const place = t.place ?? (story && (await skinShare(base, 0.11, 0.38)) < SKIN_LIMIT ? "top" : "bottom");
+  const pad = 72;
+  const max = w - pad * 2;
+  const { size, lines } = await balance(t.headline, story ? [104, 94, 84, 74] : [94, 84, 74, 66], max, 3);
+  const step = Math.round(size * 1.12);
+  const price = uah(t.price).replace("₴", "грн");
+
+  const foot = h - (story ? 372 : 84);
+  const pillH = story ? 104 : 88;
+  const pillSize = story ? 54 : 46;
+  const pillW = (await textWidth(price, pillSize)) + 64;
+  const sideX = pad + pillW + 26;
+  const sideSize = Math.min(...(await Promise.all(t.lines.map((l) => fitSize(l, 42, w - pad - sideX)))));
+  const pillY = foot - pillH;
+  // Перший рядок фрази: зверху — під інтерфейсом сторіс, знизу — над ціною.
+  const first = place === "top" ? (story ? 262 : 84) + Math.round(size * 0.8) : pillY - 52 - step * (lines.length - 1);
+  const text = (x: number, y: number, s: number, fill: string, v: string) =>
+    `<text x="${x}" y="${y}" font-family="${PHOTO_FONT}" font-weight="700" font-size="${s}" fill="${fill}">${xml(v)}</text>`;
+  const sideStep = Math.round(sideSize * 1.28);
+  const sideY = pillY + pillH / 2 + sideSize * 0.36 - ((t.lines.length - 1) * sideStep) / 2;
+
+  const topShade = place === "top" ? first + step * lines.length + 200 : 0;
+  const bottomShade = h - (place === "top" ? pillY - 200 : first - step - 260);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".6"/><stop offset=".5" stop-color="#000" stop-opacity=".4"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".45" stop-color="#000" stop-opacity=".48"/><stop offset="1" stop-color="#000" stop-opacity=".72"/></linearGradient>
+  </defs>
+  ${topShade ? `<rect width="${w}" height="${topShade}" fill="url(#t)"/>` : ""}
+  <rect y="${h - bottomShade}" width="${w}" height="${bottomShade}" fill="url(#b)"/>
+  ${lines.map((l, i) => text(pad, first + step * i, size, "#fff", l)).join("\n  ")}
+  <rect x="${pad}" y="${pillY}" width="${pillW}" height="${pillH}" rx="14" fill="#fff"/>
+  ${text(pad + 32, pillY + pillH / 2 + Math.round(pillSize * 0.36), pillSize, "#1C1A18", price)}
+  ${t.lines.map((l, i) => text(sideX, Math.round(sideY + sideStep * i), sideSize, "#fff", l)).join("\n  ")}
+</svg>`;
+  return sharp(base).composite([{ input: Buffer.from(svg) }]).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+}
+
 // ── Файли картинок ──────────────────────────────────────────
 
 /** server/ — однаково з src/ (tsx) і dist/ (node). */

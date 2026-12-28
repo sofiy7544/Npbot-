@@ -7,7 +7,9 @@ import { z } from "zod";
 import type { LlmClient } from "../../ports/llm.js";
 import { AnthropicClient, type LlmCreate } from "../../../infrastructure/ai/AnthropicClient.js";
 import { makeLogger } from "../../../shared/logger.js";
-import { stripThermoClaims, thermoText } from "../../../domain/product-specs.js";
+import { nameInsteadOfHook, timeClaimProblem } from "../../../domain/photo-text.js";
+import { colorLabel, colorUk } from "../../../domain/product-labels.js";
+import { stripThermoClaims, thermoSpec, thermoText } from "../../../domain/product-specs.js";
 import { contentProblems, HEADLINE_LIMIT, mentionedAmounts, threadsLength } from "../../../domain/content-quality.js";
 import { nearDuplicate } from "../threads/observer-rules.js";
 
@@ -73,20 +75,27 @@ const JSON_SCHEMA = {
   additionalProperties: false,
   required: ["headline", "subline", "caption"],
   properties: {
-    headline: { type: "string", description: `Заголовок на картинку, до ${HEADLINE_LIMIT} символів` },
+    headline: { type: "string", description: `Фраза на фото, до ${HEADLINE_LIMIT} символів: ситуація, питання або обіцянка, без назви товару` },
     subline: { type: "string", description: "Підзаголовок на картинку, до 70 символів" },
-    caption: { type: "string", description: "Підпис до публікації з хештегами і закликом «Пишіть в Direct»" },
+    caption: { type: "string", description: "Підпис: перший рядок — ситуація або питання; далі товар, ціна, доставка, «Пишіть в Direct» і хештеги" },
   },
 } as const;
 
 const SYSTEM = `Ти — SMM-менеджер інтернет-магазину оригінальних термокухлів і термосів Stanley (stanleybrand.com.ua). Пишеш українською.
 
-Що потрібно: текст для однієї публікації про конкретний товар.
-- headline: коротко й чіпко, до 40 символів, без лапок і хештегів. Це великий текст на картинці.
+Що потрібно: текст для однієї публікації про конкретний товар. Людина гортає стрічку й спиняється не на характеристиках, а на собі: на своєму ранку, дорозі, залі, звичці.
+- headline: фраза великими літерами на фото, до 40 символів, без лапок і хештегів. Одна думка: ситуація, питання або обіцянка, яку видно з картки товару. НЕ назва товару, НЕ модель, НЕ перелік характеристик. Добре: «О 8:00 налили чай. О 15:00 ще теплий», «Скільки кави сюди влізе?», «Лід зранку, холодно ввечері», «Один на весь день». Погано: «Stanley Quencher 40oz», «40oz · холод до 11 год», «Black для твого ритму».
 - subline: до 70 символів — вигода або деталь (об'єм, колір, скільки тримає тепло/холод — лише з рядка «Температура», акція).
-- caption: 2–5 коротких рядків для підпису. Ціна (стару ціну — лише якщо вона є в картці). Доставка Новою Поштою, відправка з Одеси 1–2 дні; оплата — накладений платіж з передоплатою 200 грн або повна оплата, карткою онлайн (не пиши про переказ на рахунок ФОП). Закінчи закликом «Пишіть в Direct» і 4–7 доречними хештегами (#stanley #stanleyukraine …). Для сторіс caption коротший (1–2 рядки).
+- caption: 3–6 коротких рядків.
+  1) Перший рядок — гачок до 90 символів: впізнавана ситуація або питання. Його видно в стрічці до «… ще», тому не починай із назви товару, об'єму чи ціни й не повторюй headline дослівно.
+  2) Одна вигода простими словами: чому з цим товаром та ситуація краща.
+  3) Товар, об'єм, колір і ціна одним рядком (стару ціну — лише якщо вона є в картці).
+  4) Доставка Новою Поштою, відправка з Одеси 1–2 дні; оплата — накладений платіж з передоплатою 200 грн або повна оплата, карткою онлайн (не пиши про переказ на рахунок ФОП).
+  5) Одна дія: «Пишіть в Direct» і що саме написати (напр. колір). Колір називай українською, як у картці до дужок: «ваніль», а не «Cream». Потім 4–7 доречних хештегів (#stanley #stanleyukraine …).
+  Для сторіс caption коротший: 1–2 рядки, гачок і ціна.
+Якщо в завданні є рядок «На фото» — фраза має пасувати до цієї сцени (кава — про каву, прогулянка — про дорогу). Чого на фото не видно, не стверджуй. Не пиши про іншу пору року, ніж у рядку «Зараз» (бузок на фото взимку — не «весна»), і про свята, які вже минули. Якщо в тексті є час («о 8:00 … о 15:00»), проміжок не більший за години з рядка «Температура».
 
-Правила: лише факти з картки товару (ціна, об'єм, колір, опис). Години тепла/холоду — тільки з рядка «Температура» картки, інших цифр не пиши. Не пиши «оплата після огляду без передоплати» і «безкоштовна доставка». Не вигадуй знижок, подарунків, гарантій, термінів доставки. Без канцеляриту, максимум 2 емодзі. Якщо є додаткові вказівки власника — врахуй їх, якщо вони не суперечать правилам.`;
+Правила: лише факти з картки товару (ціна, об'єм, колір, опис). Години тепла/холоду — тільки з рядка «Температура» картки, інших цифр не пиши. Не пиши «оплата після огляду без передоплати» і «безкоштовна доставка». Не вигадуй знижок, подарунків, гарантій, термінів доставки. Без канцеляриту, без «новий фаворит», «культовий», «твій ритм», «твій стиль»; звертайся на «ви»; максимум 2 емодзі. Якщо є додаткові вказівки власника — врахуй їх, якщо вони не суперечать правилам.`;
 
 /** client — будь-який провайдер; create — сирий Claude (сумісність і тести). */
 export type GeneratorLlm = { client: LlmClient; model: string } | { create: LlmCreate; model: string };
@@ -102,7 +111,7 @@ export class ContentGenerator {
    * Текст від ШІ з перевіркою якості (мова, заглушки, ціна, довжина). Не пройшов — ще одна спроба,
    * потім шаблон. Нічого не обрізаємо мовчки: задовгий заголовок — це теж «не пройшов».
    */
-  async generate(input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }): Promise<{ text: ContentText; by: "ai" | "template" }> {
+  async generate(input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[]; scene?: string | null }): Promise<{ text: ContentText; by: "ai" | "template" }> {
     const raw = this.llm();
     if (raw) {
       const ai = "client" in raw ? raw : { client: new AnthropicClient(raw.create), model: raw.model };
@@ -120,6 +129,11 @@ export class ContentGenerator {
             product: { price: input.product.price, oldPrice: input.product.oldPrice },
             generated: true,
           });
+          for (const [label, t] of [["Фраза на фото", text.headline], ["Підпис", text.caption]] as const) {
+            if (nameInsteadOfHook(t)) problems.push(`${label}: починається з назви товару — почни із ситуації або питання`);
+            const claim = timeClaimProblem(t, input.product);
+            if (claim) problems.push(`${label}: ${claim}`);
+          }
           if (text.subline.length > 70) problems.push(`Підзаголовок задовгий (${text.subline.length} > 70)`);
           if (!problems.length) return { text, by: "ai" };
           fix = problems;
@@ -130,7 +144,7 @@ export class ContentGenerator {
       }
       log.warn({ sku: input.product.sku }, "content.gen_fallback_template");
     }
-    return { text: templateText(input.kind, input.product, input.avoid.length), by: "template" };
+    return { text: templateText(input.kind, input.product, input.avoid.length, input.avoid), by: "template" };
   }
 
   /**
@@ -194,13 +208,13 @@ export class ContentGenerator {
     return { text: format === "sell" ? threadsTemplate(input.product) : usefulTemplate(format, recent), by: "template", format };
   }
 
-  private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[] }, fix: string[] = []): Promise<ContentText> {
+  private async viaModel(ai: { client: LlmClient; model: string }, input: { kind: ContentKindT; product: ProductLite; notes: string; avoid: string[]; scene?: string | null }, fix: string[] = []): Promise<ContentText> {
     const p = input.product;
     const card = [
       `Товар: ${p.name}`,
       p.model && `Модель: ${p.model}`,
       p.volume && `Об'єм: ${p.volume}`,
-      p.color && `Колір: ${p.color}`,
+      p.color && `Колір: ${colorLabel(p.color)}`,
       `Ціна: ${p.price} грн${p.oldPrice && p.oldPrice > p.price ? ` (стара ціна ${p.oldPrice} грн — акція)` : ""}`,
       thermoText(p) && `Температура: ${thermoText(p)}`,
       p.desc && `Опис: ${stripThermoClaims(p.desc).slice(0, 600)}`,
@@ -210,8 +224,10 @@ export class ContentGenerator {
     const ask = [
       `Формат: ${input.kind === "STORY" ? "сторіс (вертикальна картинка 9:16)" : "пост у стрічку (картинка 4:5)"}.`,
       card,
+      input.scene && `На фото: ${input.scene}`,
+      `Зараз: ${new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", day: "numeric", month: "long" }).format(new Date())}`,
       input.notes.trim() && `Вказівки власника: ${input.notes.trim()}`,
-      input.avoid.length ? `Не повторюй ці заголовки: ${input.avoid.slice(0, 10).join(" | ")}` : "",
+      input.avoid.length ? `Не повторюй ці фрази й початки: ${input.avoid.slice(0, 20).join(" | ")}` : "",
       fix.length ? `Минулий варіант не пройшов перевірку: ${fix.join("; ")}. Виправ.` : "",
     ]
       .filter(Boolean)
@@ -332,27 +348,35 @@ function clip(s: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
-const HEADLINES = [
-  (p: ProductLite) => `${p.model || "Stanley"} ${p.volume}`.trim(),
-  (p: ProductLite) => (p.color ? `${p.color} — новий фаворит` : "Новий фаворит"),
-  () => "Тримає температуру годинами",
-  () => "Оригінальний Stanley",
-];
+/** Запасні фрази на фото — лише те, що правда для цього товару (години — з product-specs). */
+function hooks(p: ProductLite): { headline: string; opening: string }[] {
+  const t = thermoSpec(p);
+  if (!t) return thermoText(p) ? [{ headline: "Скільки кави сюди влізе?", opening: "Скільки кави ви п'єте за день насправді?" }] : [{ headline: "Дрібниця до вашого Stanley", opening: "Є дрібниці, з якими термокухоль зручніший щодня." }];
+  const uk = p.color ? colorUk(p.color) : null;
+  return [
+    { headline: `О 8:00 налили чай. О ${8 + t.warm}:00 ще теплий`, opening: "Знайомо: налили чай, відволіклися, а він уже холодний?" },
+    { headline: "Скільки кави сюди влізе?", opening: "Скільки кави ви п'єте за день насправді?" },
+    { headline: t.cold >= 10 ? "Лід зранку, холодно ввечері" : "Лід зранку. В обід ще холодно", opening: "Дорога, зал, справи — а вода у вас досі холодна." },
+    ...(uk ? [{ headline: `${uk} чи інший колір?`, opening: "Який колір пасує саме вам?" }] : []),
+  ];
+}
 
-/** Запасний текст без ШІ — коректний, хоч і простіший. */
-export function templateText(kind: ContentKindT, p: ProductLite, variant = 0): ContentText {
+/** Запасний текст без ШІ — коректний, хоч і простіший. avoid — недавні фрази: беремо ту, якої ще не було. */
+export function templateText(kind: ContentKindT, p: ProductLite, variant = 0, avoid: readonly string[] = []): ContentText {
   const sale = p.oldPrice && p.oldPrice > p.price;
-  const headline = clip(sale ? `Акція: −${Math.round((1 - p.price / p.oldPrice!) * 100)}%` : HEADLINES[variant % HEADLINES.length]!(p), 40);
+  const all = hooks(p);
+  const hook = all.find((h) => avoid.length > 0 && !avoid.includes(h.headline)) ?? all[variant % all.length]!;
+  const headline = clip(sale ? `Акція: −${Math.round((1 - p.price / p.oldPrice!) * 100)}%` : hook.headline, 40);
   const subline = clip([p.model, p.volume, p.color].filter(Boolean).join(" · ") || p.name, 70);
   const price = sale ? `${p.price} ₴ замість ${p.oldPrice} ₴` : `${p.price} ₴`;
   const tags = "#stanley #stanleyukraine #термокухоль #stanleyquencher #оригінал";
   const caption =
     kind === "STORY"
-      ? `${p.name} — ${price}. Пишіть в Direct 💬`
+      ? `${hook.opening} ${p.name} — ${price}. Пишіть в Direct 💬`
       : [
-          `${p.name}`,
-          `Ціна: ${price}.`,
+          hook.opening,
           ...(thermoText(p) ? [`Тримає ${thermoText(p)}.`] : []),
+          `${p.name} — ${price}.`,
           "Доставка Новою Поштою з Одеси за 1–2 дні. Наложка з передоплатою 200 грн або повна оплата — карткою онлайн.",
           "Пишіть в Direct — підберемо колір і оформимо замовлення 💬",
           "",
