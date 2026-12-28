@@ -21,6 +21,12 @@ const log = makeLogger("tg");
 /** Скільки останніх update_id пам'ятати на кожного бота (захист від повторної обробки). */
 const SEEN_UPDATES_LIMIT = 1000;
 
+/** Одна відповідь Telegram під час запуску; увесь запуск; прощальний запит під час зупинки. */
+const GET_ME_MS = 15_000;
+const START_LIMIT_MS = 60_000;
+const STOP_LIMIT_MS = 10_000;
+const STOPPED_WHILE_STARTING = "Бота зупинено під час запуску";
+
 export class TelegramBot {
   /**
    * Уже оброблені update_id — спільні для всіх екземплярів у процесі (ключ — id бота з токена).
@@ -32,14 +38,28 @@ export class TelegramBot {
 
   public readonly bot: Bot;
   private isShuttingDown = false;
+  private readonly startAbort = new AbortController();
+  private pollSince: number | null = null;
 
   constructor(
     token: string,
     private readonly rateLimiter: RedisRateLimiter,
     /** Етап 5: режими чатів — «Спостереження» перехоплює оновлення ще до ліміту запитів і команд. */
     gate?: MiddlewareFn<Context>,
+    /** Лише для тестів: адреса підробленого Bot API. */
+    apiRoot?: string,
   ) {
-    this.bot = new Bot(token);
+    this.bot = new Bot(token, apiRoot ? { client: { apiRoot } } : undefined);
+
+    // 28.12.2026: відколи чекаємо на вдалий getUpdates. Звичайне очікування — до 30 с; якщо запити падають
+    // або зависли, час росте, і CRM показує попередження (domain/bot-health.ts).
+    this.bot.api.config.use(async (prev, method, payload, signal) => {
+      if (method !== "getUpdates") return prev(method, payload, signal);
+      this.pollSince ??= Date.now();
+      const r = await prev(method, payload, signal);
+      if (r.ok) this.pollSince = null;
+      return r;
+    });
 
     // Захист від дублів — ПЕРШИЙ middleware і без await до перевірки: grammY запам'ятовує
     // update_id і синхронно доходить сюди, тож stop() підтверджує рівно те, що ми вже взяли в роботу.
@@ -141,10 +161,27 @@ export class TelegramBot {
       );
     }
     log.info("tg.polling_mode");
+    // 28.12.2026: getMe — самі й один раз. grammY повторює його мовчки, з паузами до 20 хв і без можливості
+    // зупинити: коли зв'язку з Telegram не було, запуск «висів» годинами без жодної помилки в CRM.
+    // Тепер помилка йде супервізору, а він пробує знову (5 с → … → 5 хв).
+    const call = new AbortController();
+    const abort = () => call.abort();
+    const timer = setTimeout(abort, GET_ME_MS);
+    this.startAbort.signal.addEventListener("abort", abort, { once: true });
+    try {
+      if (this.isShuttingDown) throw new Error(STOPPED_WHILE_STARTING);
+      this.bot.botInfo = await this.bot.api.getMe(call.signal as Parameters<typeof this.bot.api.getMe>[0]);
+    } finally {
+      clearTimeout(timer);
+      this.startAbort.signal.removeEventListener("abort", abort);
+    }
+    if (this.isShuttingDown) throw new Error(STOPPED_WHILE_STARTING);
     // Чекаємо, доки polling справді стартує (або впаде на невірному токені), — щоб зупинка під час
     // перепідключення з CRM не залишила другий polling (409 Conflict від Telegram).
     await new Promise<void>((resolveStart, rejectStart) => {
       let started = false;
+      // Після відмови супервізор викликає stop() — цей екземпляр polling уже не почне.
+      const limit = setTimeout(() => rejectStart(new Error("Telegram не відповідає")), START_LIMIT_MS);
       this.bot
         .start({
           // false: повідомлення клієнтів, надіслані під час деплою / перезапуску / паузи після 409,
@@ -153,6 +190,8 @@ export class TelegramBot {
           drop_pending_updates: false,
           allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member"],
           onStart: (me) => {
+            clearTimeout(limit);
+            if (this.isShuttingDown) return rejectStart(new Error(STOPPED_WHILE_STARTING));
             started = true;
             this.me = { id: me.id, username: me.username };
             log.info({ username: me.username, id: me.id }, "tg.started");
@@ -160,9 +199,11 @@ export class TelegramBot {
           },
         })
         .then(() => {
-          if (!started) resolveStart(); // зупинили ще до старту
+          clearTimeout(limit);
+          if (!started) rejectStart(new Error(STOPPED_WHILE_STARTING));
         })
         .catch((e) => {
+          clearTimeout(limit);
           if (!started) rejectStart(e);
           else {
             log.error({ err: String(e) }, "tg.polling_crashed");
@@ -178,9 +219,20 @@ export class TelegramBot {
   /** Бот, під яким працює polling (після start). */
   me: { id: number; username: string } | null = null;
 
+  /** Відколи триває запит повідомлень, що ще не вдався; null — останній вдався. */
+  get waitingSince(): number | null {
+    return this.pollSince;
+  }
+
   async stop(): Promise<void> {
     this.isShuttingDown = true;
+    this.startAbort.abort();
     log.info("tg.stopping");
-    await this.bot.stop();
+    // grammY наостанок підтверджує прочитане ще одним запитом; без зв'язку він може висіти хвилинами.
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((done) => {
+      timer = setTimeout(done, STOP_LIMIT_MS);
+    });
+    await Promise.race([this.bot.stop(), limit]).finally(() => clearTimeout(timer));
   }
 }

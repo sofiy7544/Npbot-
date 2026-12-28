@@ -66,6 +66,11 @@ Production runs Node 22 (Dockerfile); env.sh gives Node 20. To check on 22: `exp
   = no service reads Config as Code). Real settings live in the Railway service (root `/server`, Dockerfile, 1 replica,
   restart ON_FAILURE×10, no Railway healthcheck). Start = Dockerfile `CMD` (prisma migrate deploy && node dist/main.js).
 - **Exactly one instance** (Telegram polling 409; in-process locks). Webhook mode is not implemented (`TG_WEBHOOK_URL` aborts start).
+- **Bot start never blocks the server** (28.12.2026): `main.ts` does not await `supervisor.sync()` — it used to, and 9 h without a
+  route to Telegram also stopped autopilot, Mono reconcile, NP sync and reminders. `TelegramBot.start()` calls `getMe` itself once
+  (grammY retries silently, up to 20 min apart); failures go to `BotSupervisor` (error + retry 5 s → 5 min). No link for ≥ 3 min →
+  red banner on CRM «Огляд» (`domain/bot-health.ts`, `botDown` in `/dashboard`). `patientConnect()` gives every TCP connect 4 s
+  instead of Node's 250 ms. Test: `scripts/bot-link.test.ts` (in `test:stage5`).
 - DB schema & migrations → `prisma/CLAUDE.md`.
 - NP mock mode (empty `NP_API_KEY` / `NP_MOCK_MODE=true`): fake TTNs `9999…`, never in production.
 - Courier address goes as text (`RecipientAddressName`) — not verified against live NP.

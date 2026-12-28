@@ -18,6 +18,13 @@
 
   var K = {
     "common.loading": ["Завантажую…", "Загружаю…", "Loading…"],
+    // 28.12.2026: «Огляд» — Telegram-бот не отримує повідомлень
+    "ov.bot.title": ["Telegram-бот не працює вже {time}", "Telegram-бот не работает уже {time}", "The Telegram bot has been down for {time}"],
+    "ov.bot.body": ["Покупці пишуть у бот, але відповіді не отримують. Сповіщення про замовлення в Telegram теж можуть не приходити — дивіться замовлення тут, у CRM.", "Покупатели пишут в бот, но ответа не получают. Уведомления о заказах в Telegram тоже могут не приходить — смотрите заказы здесь, в CRM.", "Customers write to the bot but get no reply. Order notifications in Telegram may not arrive either — check the orders here in the CRM."],
+    "ov.bot.min": ["{m} хв", "{m} мин", "{m} min"],
+    "ov.bot.hours": ["{h} год {m} хв", "{h} ч {m} мин", "{h} h {m} min"],
+    "ov.bot.open": ["Відкрити інтеграції", "Открыть интеграции", "Open integrations"],
+    "ov.bot.tellOwner": ["Повідомте власника магазину", "Сообщите владельцу магазина", "Tell the shop owner"],
     // 19.12.2026: monobank — виписка ФОП
     "mst.title": ["monobank — виписка ФОП", "monobank — выписка ФОП", "monobank — FOP statement"],
     "mst.sub": ["Сервер раз на 5 хвилин читає виписку рахунку ФОП і сам записує оплату переказом за реквізитами, коли впевнений: лише одне замовлення чекає рівно таку суму і в платежі є номер замовлення або прізвище клієнта. Інакше менеджери отримають у Telegram повідомлення «схоже на SB-…, перевірте». Оплати карткою за посиланням Mono (еквайринг) тут не дублюються.", "Сервер раз в 5 минут читает выписку счёта ФОП и сам записывает оплату переводом по реквизитам, когда уверен: только один заказ ждёт ровно такую сумму и в платеже есть номер заказа или фамилия клиента. Иначе менеджеры получат в Telegram сообщение «похоже на SB-…, проверьте». Оплаты картой по ссылке Mono (эквайринг) здесь не дублируются.", "Every 5 minutes the server reads the FOP account statement and records a bank-transfer payment by itself only when it is sure: exactly one order awaits exactly this amount and the payment mentions the order number or the customer's last name. Otherwise managers get a Telegram message «looks like SB-…, please check». Mono link (acquiring) payments are not duplicated here."],
@@ -417,6 +424,7 @@
     ["жодна група не отримує сповіщень", "ни одна группа не получает уведомлений", "no group receives notifications"], ["{} груп отримують сповіщення", "{} групп получают уведомления", "{} groups receive notifications"], ["{} група отримує сповіщення", "{} группа получает уведомления", "{} group receives notifications"], ["{} групи отримують сповіщення", "{} группы получают уведомления", "{} groups receive notifications"],
     ["сторінка {}", "страница {}", "page {}"], ["акаунт {}", "аккаунт {}", "account {}"], ["привʼязаний до сторінки (знайдеться сам)", "привязан к странице (найдётся сам)", "linked to the page (detected automatically)"],
     ["Вставте токен бота з @BotFather", "Вставьте токен бота из @BotFather", "Paste the bot token from @BotFather"], ["Бот запускається…", "Бот запускается…", "Bot is starting…"],
+    ["Немає зв'язку з Telegram — сервер сам пробує ще раз", "Нет связи с Telegram — сервер сам пробует снова", "No connection to Telegram — the server keeps retrying"],
     ["TG_BOT_DISABLED=true — бот не приймає повідомлень, лише надсилає сповіщення", "TG_BOT_DISABLED=true — бот не принимает сообщения, только отправляет уведомления", "TG_BOT_DISABLED=true — the bot doesn't receive messages, it only sends notifications"],
     ["Натисніть «Підключити через Facebook» або вставте токен сторінки", "Нажмите «Подключить через Facebook» или вставьте токен страницы", "Click «Connect with Facebook» or paste a page token"],
     ["Вкажіть App ID і App Secret застосунку Meta, потім «Підключити через Facebook»", "Укажите App ID и App Secret приложения Meta, затем «Подключить через Facebook»", "Enter the Meta app's App ID and App Secret, then «Connect with Facebook»"],

@@ -302,6 +302,7 @@ export async function registerCrmRoutes(app: FastifyInstance, deps: HttpDeps): P
       return {
         ok: true,
         ...base,
+        botDown: deps.stage5?.integration.integrations.botOutage() ?? null,
         // Етап 11: без підключеного рекламного акаунта — «Реклама не підключена», жодних демо-цифр.
         marketing: m ? { adsToday, content, adsDemo: m.ads.isDemo, adsConnected: !m.ads.isDemo } : null,
         site: site ? { funnel, online, ordersToday: siteOrders?.count ?? 0, lastOrderAt: siteOrders?.lastAt ?? null } : null,

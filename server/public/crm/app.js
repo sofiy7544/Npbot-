@@ -2060,6 +2060,14 @@
     var h = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Kyiv" }));
     return h < 5 ? "Доброї ночі" : h < 12 ? "Доброго ранку" : h < 18 ? "Добрий день" : "Добрий вечір";
   }
+  /** 28.12.2026: бот мовчить довше 3 хв (domain/bot-health.ts). Сповіщення йдуть у той самий Telegram, тож кажемо тут. */
+  function botDownBanner(b) {
+    if (!b) return "";
+    var h = Math.floor(b.minutes / 60), m = b.minutes % 60;
+    return '<div class="banner banner--bad banner--bot" role="status"><div><b>' + esc(t("ov.bot.title", { time: h ? t("ov.bot.hours", { h: h, m: m }) : t("ov.bot.min", { m: m }) })) + "</b>" +
+      "<p>" + esc(t("ov.bot.body")) + '</p><p class="sub">' + esc(b.reason) + "</p></div>" +
+      (isOwner() ? '<button type="button" class="btn btn--sm" data-go="settings:integrations">' + esc(t("ov.bot.open")) + "</button>" : '<span class="sub">' + esc(t("ov.bot.tellOwner")) + "</span>") + "</div>";
+  }
   function renderOverview(d) {
     var a = d.attention, P = ov.per, days = ov.period;
     var cur = P.cur, prev = P.prev, dl = P.delta;
@@ -2100,6 +2108,7 @@
         '<form class="dh__search" id="ovSearch" role="search"><svg class="ico"><use href="#i-search"/></svg><input type="search" name="q" placeholder="Знайти замовлення: №, телефон, прізвище, ТТН" aria-label="Знайти замовлення"></form>' +
         '<button type="button" class="dh__bell" data-scroll="ovAttn" title="Потрібна дія" aria-label="Потрібна дія"><svg class="ico"><use href="#i-bell"/></svg>' + (attnTotal ? '<i class="count">' + attnTotal + "</i>" : "") + "</button>" +
       "</div>" +
+      botDownBanner(d.botDown) +
       '<div class="toolbar dh__period"><div class="seg" role="group" aria-label="Період" id="ovPeriod">' + OV_PERIOD.map(function (p) {
         var on = days === p[0];
         return '<button type="button" class="' + (on ? "is-active" : "") + '" aria-pressed="' + on + '" data-period="' + p[0] + '">' + esc(p[1]) + "</button>";

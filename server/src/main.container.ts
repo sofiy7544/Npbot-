@@ -752,7 +752,7 @@ export async function buildContainer() {
   const metaConnect = new MetaConnect({ graph, redis, runtime, publicUrl: () => config.PUBLIC_URL, graphVersion: () => config.META_GRAPH_VERSION });
   /** Керування Telegram-ботом підставляє main.ts (BotSupervisor). */
   const botControl: { state: () => BotState; sync: () => Promise<void> } = {
-    state: () => ({ running: false, username: null, error: null, since: null }),
+    state: () => ({ running: false, username: null, error: null, since: null, silentSince: null }),
     sync: async () => undefined,
   };
   const integrations = new IntegrationService({

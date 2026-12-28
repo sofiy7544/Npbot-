@@ -17,6 +17,7 @@
  */
 import { loadConfig } from "./shared/config.js";
 import { log } from "./shared/logger.js";
+import { patientConnect } from "./shared/net-patience.js";
 import { buildContainer } from "./main.container.js";
 import { TelegramBot } from "./infrastructure/telegram/TelegramBot.js";
 import { registerHandlers } from "./presentation/bot/handlers.js";
@@ -34,6 +35,7 @@ import { LiveTokens } from "./presentation/http/live-routes.js";
 import type { IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
 
 async function main() {
+  patientConnect();
   const cfg = loadConfig();
   log.info({
     nodeEnv: cfg.NODE_ENV,
@@ -225,7 +227,9 @@ async function main() {
   });
   // Робочі чати магазину (Posta, Чеки, ПОСТАВКИ) — у режимі «Спостереження», якщо запису ще немає.
   await container.telegramChats.ensureDefaults().catch((e) => log.warn({ err: String(e) }, "tg.chats.ensure_failed"));
-  await supervisor.sync();
+  // Не чекаємо на бота: 28.12.2026 без зв'язку з Telegram запуск зупинився тут на 9 годин, і не працювало
+  // все нижче — автопілот, звірка оплат, статуси НП, нагадування. Повтори й помилку веде супервізор.
+  void supervisor.sync().catch((e) => log.error({ err: String(e) }, "tg.sync_failed"));
 
   // ── NP status sync ─────────────────────────────────────────
   let syncTimer: NodeJS.Timeout | null = null;

@@ -6,9 +6,12 @@
  *     усі запуски/зупинки йдуть строго по черзі, старий бот повністю зупиняється до старту нового;
  *   - невірний токен не валить сервер — помилка видна в CRM (lastError);
  *   - 409 Conflict (на мить працюють дві копії під час деплою) або падіння polling — повтор із
- *     наростаючою паузою (5 с → 10 с → … → 5 хв), поки токен той самий.
+ *     наростаючою паузою (5 с → 10 с → … → 5 хв), поки токен той самий;
+ *   - 28.12.2026: немає зв'язку з Telegram — так само помилка й повтор, а не вічне «запускається»;
+ *     зупинка чи новий токен під час запуску переривають його, а не чекають.
  */
 import { makeLogger } from "../../shared/logger.js";
+import { BOT_NO_LINK } from "../../domain/bot-health.js";
 
 const log = makeLogger("tg.supervisor");
 
@@ -16,6 +19,8 @@ export interface SupervisedBot {
   start(): Promise<void>;
   stop(): Promise<void>;
   readonly me?: { id: number; username: string } | null;
+  /** Відколи запит повідомлень не вдається (мс); null — зв'язок є. */
+  readonly waitingSince?: number | null;
   onPollingError?: (e: unknown) => void;
 }
 
@@ -30,10 +35,14 @@ export type BotState = {
   username: string | null;
   error: string | null;
   since: string | null;
+  /** Відколи бот не отримує повідомлень: не запущений або запити до Telegram не проходять. */
+  silentSince: string | null;
 };
 
 export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
   private current: { token: string; bot: B } | null = null;
+  private starting: { token: string; bot: B } | null = null;
+  private downSince: number | null = null;
   private chain: Promise<void> = Promise.resolve();
   private lastError: string | null = null;
   private since: Date | null = null;
@@ -58,6 +67,7 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
 
   /** Привести стан до потрібного токена (запустити / перезапустити / зупинити). Виклики стають у чергу. */
   sync(): Promise<void> {
+    if (this.starting && this.starting.token !== this.wantedToken().trim()) this.abortStarting();
     const run = this.chain.then(() => this.apply());
     this.chain = run.catch(() => undefined);
     return run;
@@ -66,6 +76,7 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
   stop(): Promise<void> {
     this.stopped = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.abortStarting();
     const run = this.chain.then(() => this.halt());
     this.chain = run.catch(() => undefined);
     return run;
@@ -75,12 +86,18 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
     return this.current?.bot ?? null;
   }
 
+  private abortStarting(): void {
+    void this.starting?.bot.stop().catch((e) => log.warn({ err: String(e) }, "tg.stop_failed"));
+  }
+
   state(): BotState {
+    const silent = this.current ? (this.current.bot.waitingSince ?? null) : this.downSince;
     return {
       running: !!this.current,
       username: this.current?.bot.me?.username ?? null,
       error: this.lastError,
       since: this.since?.toISOString() ?? null,
+      silentSince: silent == null ? null : new Date(silent).toISOString(),
     };
   }
 
@@ -97,9 +114,12 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
     if (!want) {
       this.lastError = null;
       this.retries = 0;
+      this.downSince = null;
       return;
     }
+    this.downSince ??= Date.now();
     const bot = this.factory(want);
+    this.starting = { token: want, bot };
     try {
       await bot.start();
     } catch (e) {
@@ -108,6 +128,8 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
       await bot.stop().catch(() => undefined);
       if (retryable(e)) this.scheduleRetry(want);
       return;
+    } finally {
+      this.starting = null;
     }
     bot.onPollingError = (e) => {
       this.lastError = describe(e);
@@ -124,6 +146,7 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
     this.active++;
     this.maxActive = Math.max(this.maxActive, this.active);
     this.lastError = null;
+    this.downSince = null;
     this.since = new Date();
     log.info({ username: bot.me?.username }, "tg.bot_running");
     await Promise.resolve(this.onStarted?.(bot)).catch((e) => log.warn({ err: String(e) }, "tg.on_started_failed"));
@@ -143,6 +166,7 @@ export class BotSupervisor<B extends SupervisedBot = SupervisedBot> {
   private async halt(): Promise<void> {
     const cur = this.current;
     if (!cur) return;
+    this.downSince ??= cur.bot.waitingSince ?? Date.now();
     this.current = null;
     try {
       await cur.bot.stop();
@@ -164,5 +188,6 @@ function describe(e: unknown): string {
   const s = e instanceof Error ? e.message : String(e);
   if (/401|Unauthorized/i.test(s)) return "Telegram не прийняв токен (401) — перевірте токен у @BotFather";
   if (/409|Conflict/i.test(s)) return "Цей бот уже запущений деінде (409) — зупиніть іншу копію";
+  if (/Network request|не відповідає|aborted|ETIMEDOUT|ENETUNREACH|ECONN|EAI_AGAIN/i.test(s)) return BOT_NO_LINK;
   return s.slice(0, 300);
 }

@@ -18,6 +18,7 @@ import type { SiteService } from "../site/SiteService.js";
 import { OpenAIClient, OpenAIError } from "../../../infrastructure/ai/OpenAIClient.js";
 import { aiState } from "../../../infrastructure/ai/provider.js";
 import { pluralUk } from "../../../shared/plural.js";
+import { BOT_NO_LINK, botOutage, type BotOutage } from "../../../domain/bot-health.js";
 
 export type CardId = "telegram" | "instagram" | "facebook" | "threads" | "ads" | "np" | "ai" | "site" | "groups";
 export const CARD_IDS: CardId[] = ["telegram", "instagram", "facebook", "threads", "ads", "np", "ai", "site", "groups"];
@@ -117,16 +118,17 @@ export class IntegrationService {
 
     // Telegram
     const bot = this.d.botState();
+    const silent = this.botOutage() !== null;
     const tgSet = !!rt.get("TG_BOT_TOKEN");
     cards.push({
       id: "telegram",
-      state: !tgSet ? "off" : this.d.botDisabled() ? "warn" : bot.running ? "ok" : bot.error ? "bad" : "warn",
+      state: !tgSet ? "off" : this.d.botDisabled() ? "warn" : silent ? "bad" : bot.running ? "ok" : bot.error ? "bad" : "warn",
       summary: bot.username ? `@${bot.username}` : tgSet ? "токен задано" : "не підключено",
       hint: !tgSet
         ? "Вставте токен бота з @BotFather"
         : this.d.botDisabled()
           ? "TG_BOT_DISABLED=true — бот не приймає повідомлень, лише надсилає сповіщення"
-          : bot.error ?? (bot.running ? null : "Бот запускається…"),
+          : bot.error ?? (silent ? BOT_NO_LINK : bot.running ? null : "Бот запускається…"),
       fields: this.fields("telegram"),
       extra: { running: bot.running, since: bot.since, admins: this.d.adminIds.length },
     });
@@ -333,6 +335,13 @@ export class IntegrationService {
     await this.set({ TG_BOT_TOKEN: t }, actor);
     await this.d.syncBot();
     return { username: me.username };
+  }
+
+  /** 28.12.2026: для «Огляду» — бот не отримує повідомлень довше кількох хвилин (null — усе гаразд). */
+  botOutage(now = Date.now()): (BotOutage & { reason: string }) | null {
+    const st = this.d.botState();
+    const out = botOutage({ wanted: !!this.d.runtime.get("TG_BOT_TOKEN") && !this.d.botDisabled(), silentSince: st.silentSince }, now);
+    return out && { ...out, reason: st.error ?? BOT_NO_LINK };
   }
 
   async testTelegram(): Promise<TestResult> {
