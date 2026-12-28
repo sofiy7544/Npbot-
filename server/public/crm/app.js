@@ -4271,7 +4271,7 @@
       '<form class="box" id="thObsForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
         '<label class="switch full"><input type="checkbox" name="enabled"' + (s.enabled ? " checked" : "") + dis + "> Спостерігач увімкнено — шукає пости на наші теми й готує коментарі</label>" +
         '<div class="grid2">' +
-          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s.mode === "approve" ? " selected" : "") + ">З підтвердженням (✅ тут і в Telegram)</option>" +
+          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s.mode === "approve" ? " selected" : "") + ">З підтвердженням</option>" +
             '<option value="auto"' + (s.mode === "auto" ? " selected" : "") + ">Авто — публікує сам (обережно)</option></select></label>" +
           '<label class="field">Коментарів на день (макс. 50)<input class="inp inp--num" type="number" min="1" max="50" name="dailyCap" value="' + s.dailyCap + '"' + dis + "></label>" +
           '<label class="field">Шукати кожні, хв<input class="inp inp--num" type="number" min="15" max="240" name="everyMin" value="' + s.everyMin + '"' + dis + "></label>" +
@@ -4370,7 +4370,7 @@
       '<form class="box" id="apForm"><h3>Налаштування' + (owner ? "" : " · змінює власник") + "</h3>" +
         '<label class="switch full"><input type="checkbox" name="enabled"' + (s["autopilot.enabled"] ? " checked" : "") + dis + "> Автопілот увімкнено — сам готує сторіс і пости на 2 дні вперед</label>" +
         '<div class="grid2">' +
-          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s["autopilot.mode"] === "approve" ? " selected" : "") + ">З підтвердженням (кнопки в Telegram і тут)</option>" +
+          '<label class="field">Режим<select class="inp" name="mode"' + dis + '><option value="approve"' + (s["autopilot.mode"] === "approve" ? " selected" : "") + ">З підтвердженням</option>" +
             '<option value="auto"' + (s["autopilot.mode"] === "auto" ? " selected" : "") + ">Повністю сам</option></select></label>" +
           '<label class="field">Сторіс на день<input class="inp inp--num" type="number" min="0" max="10" name="spd" value="' + s["autopilot.storiesPerDay"] + '"' + dis + "></label>" +
           '<label class="field">Постів на тиждень<input class="inp inp--num" type="number" min="0" max="21" name="ppw" value="' + s["autopilot.postsPerWeek"] + '"' + dis + "></label>" +

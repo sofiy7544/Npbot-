@@ -30,3 +30,13 @@ its entry stays in `go/config.js` — add the SKUs and it is back; `?model=q30` 
 - The checkout button shows what is paid by card NOW (`dueNowText` in `app.js`): COD → «зараз 200 ₴», full payment → the whole sum.
 - Colour and accessory names in the Mini App come from `server/src/domain/product-labels.ts`; its test compares them with `docs/app.js` and
   `docs/catalog-map.js`. Orders keep the CRM names.
+
+## Вид 28.12.2026 (один стиль на сайті, лендингу й окремих сторінках)
+
+- Спільні правила: біле тло, товар на `#F5F5F3`, акцент — зелений `#1F4032` (логотип, верхня смуга, підвал, іконки), кути 8px,
+  головна кнопка чорна, системний шрифт. Токени повторено в `index.html`, `pages.css` і в кінці `go/assets/landing.css` — міняти разом.
+- Головна: темна сцена з новорічним роликом (на комп'ютері — `cinema/assets/hero-ny-film.mp4`, на телефоні — `img/hero/ny-hero.mp4`).
+  Після свят: замінити кадри `img/hero/ny-*-wide.webp`, `ny-start/ny-end.webp` і ролики; у `cinema/assets` є несезонний `hero-film.mp4`.
+- Термокухлі й аксесуари — окремі ряди (`gridHtml(list, true)` = рядок, що на телефоні гортається вбік). `pickSection` — порівняння моделей.
+- `IG_PHOTOS` — лише знімки без старого водяного знака.
+- Сторінка товару: ліворуч фото, опис і питання, праворуч блок покупки (липкий); аксесуар, що підходить, — одразу під кнопкою.

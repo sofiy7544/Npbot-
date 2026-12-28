@@ -457,3 +457,51 @@ button,input{font:inherit;color:inherit}
 .sticky__price small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sticky .btn{flex:none;padding:0 26px}
 .dots i.on{background:#1C1A18}
+
+/* =====================================================================
+   28.12.2026 — один вигляд із сайтом (index.html): системний шрифт, зелений акцент бренду,
+   кути 8px, заголовки ліворуч, щільніший ритм. Змінюєте тут — перевірте й index.html.
+   ===================================================================== */
+:root{
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --muted:#5F5A54;--line:#E6E6E3;--bg-2:#F5F5F3;--r-lg:8px;--r-md:8px;--r-sm:8px;--ok:#11683F;
+}
+.wrap{max-width:1240px}
+.wrap--narrow{max-width:1240px}
+.promo{background:#1F4032}
+.topbar{background:#fff}
+.topbar__in{height:56px}
+.logo{color:#1F4032;font-weight:750;font-size:21px;letter-spacing:-.02em}
+.hero{padding-top:12px}
+.hero__media,.hl,.gallery figure,.inbox li,.order-product,.sticky__img{background:#F5F5F3}
+.hero__title{font-weight:700;letter-spacing:-.028em;line-height:1.08;font-size:clamp(28px,7.4vw,46px)}
+.price__now{font-weight:650}
+.stock{background:#E3F2E8}
+.h2{font-weight:650;letter-spacing:-.022em;text-align:left}
+.btn,.model,.input,.pay__opt,.np,.stepper,.np-list{border-radius:8px}
+.btn{font-weight:600}
+.btn--tg{border-width:1px}
+.tag{border:0;border-radius:4px}
+.trust li::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231F4032' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.2 4.2L19 7'/%3E%3C/svg%3E")}
+.hl svg{color:#1F4032}
+.np{border-style:solid;border-width:1px;border-color:var(--line)}
+.order{background:#F5F5F3;padding-top:48px}
+.order .card{border:0;max-width:680px;margin:0 auto}
+.footer{border-top:0;background:#1F4032;color:#BFCEC6;padding-top:32px}
+.footer__links a{color:#fff}
+.section{padding:40px 0}
+@media (min-width:900px){
+  .section{padding:44px 0}
+  .hero{padding:32px 0 56px}
+  .hero__grid{align-items:start;grid-template-columns:1.15fr .85fr;gap:64px}
+  .hero__media{max-height:620px}
+  .hero__info{padding-top:12px}
+  .hero__info .btn--xl{max-width:none}
+  .h2{text-align:left;margin-bottom:26px}
+  .desc{text-align:left;margin:22px 0 0}
+  .lifestyle{aspect-ratio:21/8}
+  .specs{display:grid;grid-template-columns:1fr 1fr;column-gap:64px}
+  .specs__row:nth-last-child(2):nth-child(odd){border-bottom:0}
+  .order{padding:72px 0}
+  .card{padding:40px}
+}

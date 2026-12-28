@@ -406,13 +406,13 @@ function sortList(list, sort) {
   if (sort === "price-desc") return arr.sort((a, b) => inStockFirst(a, b) || b.price - a.price);
   return arr.sort(inStockFirst); // порядок каталогу CRM, наявні спочатку (стабільне сортування)
 }
-function gridHtml(list) {
+function gridHtml(list, row) {
   if (!stockReady()) {
     return '<div class="grid" aria-busy="true">' + Array.from({ length: 4 }, () =>
       '<div class="card"><div class="card__media skel" style="border-radius:0"></div><div class="card__body"><span class="skel" style="width:80%">.</span><span class="skel" style="width:40%">.</span></div></div>').join("") + "</div>";
   }
   if (!list.length) return '<p class="muted">Тут поки нічого немає.</p>';
-  return '<div class="grid">' + list.map(p => cardHtml(p)).join("") + "</div>";
+  return '<div class="grid' + (row ? ' grid--row" style="--n:' + Math.min(5, Math.max(3, list.length)) : "") + '">' + list.map(p => cardHtml(p)).join("") + "</div>";
 }
 
 function faqItems(extra) {
@@ -428,24 +428,37 @@ function faqItems(extra) {
   return '<div class="faq">' + (extra || []).concat(items).map(([q, a]) => "<details><summary>" + esc(q) + '</summary><div class="faq__a">' + a + "</div></details>").join("") + "</div>";
 }
 
-function contactBlock() {
-  return '<section class="contact" aria-labelledby="contactTitle"><div><h2 id="contactTitle">Пишіть нам у Telegram або Instagram — відповімо за кілька хвилин</h2>' +
-    "<p>Допоможемо обрати колір чи модель, перевіримо наявність, оформимо замовлення за вас.</p></div>" +
-    '<div class="contact__btns"><a class="btn" href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a>' +
-    '<a class="btn" href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' +
-    (LINKS.viber ? '<a class="btn" href="' + LINKS.viber + '">Viber</a>' : "") + (LINKS.tel ? '<a class="btn" href="' + LINKS.tel + '">Подзвонити</a>' : "") + "</div></section>";
+/* Питання й відповіді + зв'язок одним блоком */
+function helpSection() {
+  return '<section class="sec sec--sand" aria-labelledby="faqTitle"><div class="wrap help"><div class="help__side"><h2 id="faqTitle">Питання й відповіді</h2>' +
+    "<p>Не знайшли свого? Напишіть нам — допоможемо обрати колір чи модель, перевіримо наявність і оформимо замовлення за вас.</p>" +
+    '<div class="help__btns"><a class="btn btn--primary" href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a>' +
+    '<a class="btn btn--ghost" href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' +
+    (LINKS.viber ? '<a class="btn btn--ghost" href="' + LINKS.viber + '">Viber</a>' : "") + (LINKS.tel ? '<a class="btn btn--ghost" href="' + LINKS.tel + '">Подзвонити</a>' : "") + "</div></div>" + faqItems() + "</div></section>";
+}
+/* «Який термокухоль обрати»: лише моделі, що є в каталозі, ціни — з CRM */
+const PICK_NOTES = {
+  "stanley-quencher-40": "1,18 л · трубочка й ручка · на цілий день",
+  "stanley-protour-30": "0,88 л · відкидна трубочка з фіксатором · у дорогу",
+  "stanley-protour-20": "0,59 л · найлегший · щодня із собою",
+};
+function pickSection() {
+  const list = Object.keys(PICK_NOTES).map(byId).filter(visible);
+  if (!stockReady() || list.length < 2) return "";
+  return '<section class="sec sec--sand" aria-labelledby="pickTitle"><div class="wrap pickm">' +
+    '<img class="pickm__img" src="img/hero/pastel.webp" width="900" height="1350" loading="lazy" decoding="async" alt="Термокухлі Stanley Quencher пастельних кольорів">' +
+    '<div><h2 id="pickTitle">Який термокухоль обрати</h2><p class="muted">Різниця — в об\'ємі та кришці.</p><ul class="pickm__list">' +
+    list.map(p => '<li><a href="' + productUrl(p.id) + '"><b>' + esc(p.short) + "</b><i>" + (isOut(p.id, null) ? "Немає в наявності" : fmt(p.price)) + "</i><span>" + esc(PICK_NOTES[p.id]) + "</span></a></li>").join("") +
+    "</ul></div></div></section>";
 }
 
 /* ── Головна ──────────────────────────────────────────────── */
+// Лише знімки без старого водяного знака (28.12.2026).
 const IG_PHOTOS = [
-  ["g09", "Кілька термокухлів Stanley Quencher на підставці поруч із коробками"],
-  ["g01", "Рожевий Stanley Quencher на столі"],
+  ["g11", "Каву наливають у ванільний Stanley Quencher"],
+  ["g10", "Чотири термокухлі Stanley Quencher поруч із коробками"],
   ["g13", "Зелений Stanley Quencher на білому столі"],
-  ["g22", "Ванільний Stanley Quencher у руках поруч із коробкою"],
-  ["g02", "Бузковий Stanley Quencher"],
-  ["g26", "Зелений Stanley Quencher у руці"],
-  ["g18", "Рожевий Stanley Quencher біля вази з квітами"],
-  ["g24", "Коробка з термокухлем Stanley перед відправкою"],
+  ["g18", "Рожевий Stanley Quencher на білому столі"],
 ];
 function viewHome() {
   const q = byId("stanley-quencher-40");
@@ -461,14 +474,15 @@ function viewHome() {
       }).join("") + "</div></div></section>";
   }
   const list = sortList(PRODUCTS.filter(visible), "default");
+  const cups = list.filter(p => p.cat === "tumbler"), accs = list.filter(p => p.cat === "acc");
   return rail +
-    '<section class="sec" aria-labelledby="allTitle"><div class="wrap"><div class="sec__head"><h2 id="allTitle">Каталог</h2><a href="#shop">Відкрити каталог</a></div>' + gridHtml(list) + "</div></section>" +
-    '<section class="sec sec--sand" aria-labelledby="howTitle"><div class="wrap"><h2 id="howTitle">Як ми працюємо</h2>' +
-    '<ol class="steps"><li><h3>Оформлюєте за хвилину</h3><p>Без реєстрації: телефон, ім\'я, прізвище та відділення Нової Пошти. Або просто напишіть нам у Telegram.</p></li>' +
-    "<li><h3>Передоплата або повна оплата</h3><p>Оплачуєте карткою онлайн одразу після оформлення: " + RULES.PREPAY_MIN + " грн передоплати для накладеного платежу або вся сума. Apple Pay · Google Pay · картка.</p></li>" +
-    "<li><h3>Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + "</h3><p>Новою Поштою по всій Україні. Номер ТТН прийде в SMS від Нової Пошти.</p></li></ol>" +
-    '<ul class="costs" aria-label="Умови"><li><b>' + RULES.PREPAY_MIN + " ₴</b>передоплата для накладеного платежу</li><li><b>0 ₴</b>комісії при повній оплаті</li>" +
-    "<li><b>" + RULES.NP_COD_FEE + "</b>комісія НП за накладений платіж</li><li><b>НП</b>доставка за тарифами перевізника</li></ul></div></section>" +
+    '<section class="sec" aria-labelledby="allTitle"><div class="wrap"><div class="sec__head"><h2 id="allTitle">Термокухлі</h2><a href="#shop">Увесь каталог</a></div>' + gridHtml(cups) + "</div></section>" +
+    pickSection() +
+    (accs.length ? '<section class="sec" aria-labelledby="accsTitle"><div class="wrap"><div class="sec__head"><h2 id="accsTitle">Аксесуари</h2><a href="#shop?cat=acc">Усі аксесуари</a></div>' + gridHtml(accs, true) + "</div></section>" : "") +
+    '<section class="sec sec--sand" aria-labelledby="howTitle"><div class="wrap"><h2 id="howTitle">Як замовити</h2>' +
+    '<ol class="steps"><li><h3>Оформлюєте за хвилину</h3><p>Без реєстрації: телефон, ім\'я, прізвище та відділення Нової Пошти.</p></li>' +
+    "<li><h3>Платите карткою онлайн</h3><p>Передоплата " + RULES.PREPAY_MIN + " грн, решта на пошті (НП бере " + RULES.NP_COD_FEE + "), або вся сума без комісії. Apple Pay, Google Pay, картка.</p></li>" +
+    "<li><h3>Отримуєте Новою Поштою</h3><p>Відправляємо з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + ", доставка за тарифами НП. Номер ТТН прийде в SMS.</p></li></ol></div></section>" +
     '<section class="sec" aria-labelledby="igTitle"><div class="wrap"><div class="sec__head"><div><h2 id="igTitle">З нашого Instagram</h2><p class="muted">Справжні фото товару з нашої сторінки @' + esc(BRAND.instagram) + "</p></div>" +
     '<a href="' + LINKS.ig + '" target="_blank" rel="noopener">Відкрити Instagram</a></div><div class="ig">' +
     IG_PHOTOS.map(([f, alt]) => '<img src="img/gallery/' + f + '.webp" width="724" height="1086" loading="lazy" decoding="async" alt="' + esc(alt) + ' — фото з нашого Instagram">').join("") + "</div></div></section>" +
@@ -476,8 +490,7 @@ function viewHome() {
     /* Місце для СПРАВЖНІХ відгуків (з дозволу покупців). Приховано, доки власник їх не додасть:
        заповніть .reviews__list і приберіть атрибут hidden. Не вигадувати відгуки й оцінки. */
     '<section class="sec" id="reviews" data-reviews-slot hidden aria-labelledby="revTitle"><div class="wrap"><h2 id="revTitle">Відгуки покупців</h2><div class="reviews__list"></div></div></section>' +
-    '<section class="sec" aria-labelledby="faqTitle"><div class="wrap"><h2 id="faqTitle">Питання й відповіді</h2>' + faqItems() + "</div></section>" +
-    '<section class="sec"><div class="wrap">' + contactBlock() + "</div></section>";
+    helpSection();
 }
 
 /* ── «Реальні фото від StanSmay»: медіатека CRM (позначка «сайт») ──
@@ -574,7 +587,9 @@ function viewShop(params) {
     '<label class="small"><span class="sr-only">Сортування</span><select class="select" data-sort>' +
     [["default", "Спочатку наявні"], ["price-asc", "Дешевші спочатку"], ["price-desc", "Дорожчі спочатку"]]
       .map(([v, l]) => '<option value="' + v + '"' + (v === sort ? " selected" : "") + ">" + l + "</option>").join("") +
-    "</select></label></div>" + gridHtml(list) + "</section></div>";
+    "</select></label></div>" +
+    (cat || !stockReady() ? gridHtml(list)
+      : '<h2 class="shop__h">Термокухлі</h2>' + gridHtml(list.filter(p => p.cat === "tumbler")) + '<h2 class="shop__h">Аксесуари</h2>' + gridHtml(list.filter(p => p.cat === "acc"), true)) + "</section></div>";
 }
 
 /* ── Сторінка товару ─────────────────────────────────────── */
@@ -599,6 +614,7 @@ function viewProduct(params) {
   const facts = p.cat === "tumbler" ? (p._facts || []) : (p.features || []);
   const desc = p.cat === "tumbler" ? (p._desc || p.lead) : p.lead;
   const accs = (p.accessories || []).map(byId).filter(a => visible(a));
+  const others = sortList(PRODUCTS.filter(o => visible(o) && o.cat === p.cat && o.id !== p.id), "default").slice(0, 4);
   const catLabel = p.cat === "acc" ? "Аксесуари" : "Термокухлі";
   const productFaq = [
     ["Що буде, якщо колір на фото відрізняється?", "<p>Фото — товару, який ми продаємо, але відтінок на екрані може трохи відрізнятися. Якщо колір не той, що ви чекали, і товар не був у використанні — обміняємо протягом 14 днів. Перед відправкою можемо надіслати фото саме вашого кухля.</p>"],
@@ -627,6 +643,11 @@ function viewProduct(params) {
       ? waitlistHtml(p, c)
       : '<button type="button" class="btn btn--primary btn--block" id="addBtn" data-add="' + esc(p.id) + '" data-color="' + esc(c) + '">' + ICON.bag + "Додати в кошик" + (x ? " · " + fmt(x.price) : "") + "</button>") +
     '<button type="button" class="fav" data-fav="' + esc(p.id) + '" aria-pressed="' + Favs.has(p.id) + '" aria-label="' + (Favs.has(p.id) ? "Прибрати з обраного" : "Додати в обране") + '">' + ICON.heart + "</button></div>" +
+    accs.filter(a => !isOut(a.id, null)).map(a => {
+      const ac = a.colors.find(k => !isOut(a.id, k)) || firstColor(a), ax = priceFor(a.id, ac);
+      return '<div class="fits"><img src="' + esc(imgFor(a, ac)) + '" width="64" height="64" loading="lazy" decoding="async" alt=""><a href="' + productUrl(a.id, ac) + '">' + esc(a.short) +
+        "<small>Додайте до замовлення" + (ax ? " · " + fmt(ax.price) : "") + '</small></a><button type="button" class="btn btn--ghost btn--sm" data-add="' + esc(a.id) + '" data-color="' + esc(ac) + '" aria-label="Додати в кошик: ' + esc(a.short + ", " + colorLabel(ac)) + '">Додати</button></div>';
+    }).join("") +
     '<p class="help-line">Є питання? <a href="' + LINKS.tg + '" target="_blank" rel="noopener">Telegram</a> · <a href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a>' + optContacts(" · ") + "</p>" +
     '<ul class="assure">' +
     "<li>" + ICON.truck + "<span><b>Відправка з " + RULES.SHIP_FROM + " за " + RULES.SHIP_DAYS + " Новою Поштою.</b> Доставку оплачуєте " + RULES.SHIP_NOTE + ".</span></li>" +
@@ -634,12 +655,13 @@ function viewProduct(params) {
     "<li>" + ICON.back + '<span><b>Обмін, якщо не у використанні; брак — обмін.</b> <a href="#returns">Умови обміну</a></span></li>' +
     "<li>" + ICON.shield + "<span>Оригінальна продукція Stanley.</span></li>" +
     "</ul>" +
+    '</div><div class="pdp__more">' +
     '<section class="pdp-sec" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Про товар</h2><p>' + esc(desc) + "</p>" +
     (facts.length ? '<ul class="facts">' + facts.map(f => "<li>" + esc(f) + "</li>").join("") + "</ul>" : "") + "</section>" +
     (p.inBox && p.inBox.length ? '<section class="pdp-sec" aria-labelledby="boxTitle"><h2 id="boxTitle">Що в коробці</h2><ul class="facts">' + p.inBox.map(f => "<li>" + esc(f) + "</li>").join("") + "</ul></section>" : "") +
     '<section class="pdp-sec" aria-labelledby="pfaqTitle"><h2 id="pfaqTitle">Питання й відповіді</h2>' + faqItems(productFaq) + "</section>" +
     "</div></div>" +
-    (accs.length ? '<section class="sec" aria-labelledby="accTitle" style="padding-top:8px"><div class="sec__head"><h2 id="accTitle">Додати до замовлення</h2></div><div class="grid">' + accs.map(a => cardHtml(a)).join("") + "</div></section>" : "") +
+    (others.length ? '<section class="sec" aria-labelledby="accTitle" style="padding-top:8px"><div class="sec__head"><h2 id="accTitle">' + (p.cat === "acc" ? "Інші аксесуари" : "Інші термокухлі") + '</h2><a href="#shop">Увесь каталог</a></div>' + gridHtml(others, true) + "</section>" : "") +
     "</div>";
 }
 function productLd(p, c) {
@@ -1128,7 +1150,7 @@ const DOCS = {
     "<li>Instagram: <a href=\"" + LINKS.ig + "\" target=\"_blank\" rel=\"noopener\">@" + esc(BRAND.instagram) + "</a></li>" +
     (LINKS.tel ? "<li>" + (LINKS.viber ? "Viber / телефон" : "Телефон") + ": <a href=\"" + LINKS.tel + "\">" + esc(BRAND.phone) + "</a></li>" : "") + "</ul>" +
     "<h2>Опт / співпраця</h2><p>Оптові ціни, корпоративні подарунки — напишіть нам у <a href=\"" + LINKS.tg + "\" target=\"_blank\" rel=\"noopener\">Telegram</a>: модель, кольори й кількість. <a href=\"b2b.html\">Детальніше про опт</a>.</p>" +
-    contactBlock()],
+    '<div class="help__btns"><a class="btn btn--primary" href="' + LINKS.tg + '" target="_blank" rel="noopener">Написати в Telegram</a><a class="btn btn--ghost" href="' + LINKS.ig + '" target="_blank" rel="noopener">Instagram</a></div>'],
   faq: ["Питання й відповіді", "Оригінальність, доставка, оплата й обмін.", () => faqItems()],
   privacy: ["Конфіденційність", "Які дані збирає магазин StanSmay і як їх використовує.", () =>
     "<h2>Які дані ми отримуємо</h2><ul><li>Ім'я, прізвище, телефон, місто та відділення / адресу — щоб оформити й доставити замовлення.</li><li>Коментар до замовлення, якщо ви його залишили.</li></ul>" +

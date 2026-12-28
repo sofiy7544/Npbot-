@@ -935,7 +935,8 @@ textarea.cp__cap { resize: vertical; }
 /* Головна: шапка */
 .dh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 2px 0 14px; }
 .dh__hi { flex: 1 1 220px; min-width: 0; }
-.dh__date { margin: 0; color: var(--muted); font-size: 13px; text-transform: capitalize; }
+.dh__date { margin: 0; color: var(--muted); font-size: 13px; }
+.dh__date::first-letter { text-transform: uppercase; }
 .dh__greet { margin: 2px 0 0; font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
 .dh__search {
   flex: 1 1 280px; max-width: 420px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px;
@@ -1333,3 +1334,7 @@ body:has(#drawer:not([hidden])) .bulkbar { display: none; }
 .seasons.is-on { opacity: 1; }
 .seasons--behind { z-index: -1; }
 @media print { .seasons { display: none; } }
+
+/* ── 28.12.2026: довгі підписи станів переносяться, а не розсувають екран телефона ── */
+.sub > .tag { white-space: normal; max-width: 100%; }
+@media (max-width: 767px) { .stat--big b { font-size: clamp(20px, 6vw, 28px); } }

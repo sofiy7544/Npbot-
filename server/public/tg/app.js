@@ -18,7 +18,8 @@
   // ── Тексти ─────────────────────────────────────────────────
   var L = {
     uk: {
-      hello: "Оригінальні Stanley", helloSub: "Відправка з Одеси Новою Поштою 1–2 дні 🇺🇦📦",
+      hello: "Оригінальні Stanley", helloSub: "Відправка з Одеси Новою Поштою за 1–2 дні",
+      cups: "Термокухлі", accs: "Аксесуари",
       colors: function (n) { return n + " " + plural(n, "колір", "кольори", "кольорів"); },
       from: "від", out: "Немає в наявності", inStock: "В наявності", color: "Колір", qty: "Кількість",
       specs: "Характеристики", buy: "Купити", addMore: "Додати й обрати ще", added: "Додано в кошик",
@@ -32,7 +33,7 @@
       payment: "Оплата", cod: "Накладений платіж", codSub: function (p, f) { return "Передоплата " + p + " карткою онлайн, решта — на пошті. НП бере за наложку " + f + "."; },
       full: "Повна оплата карткою онлайн", fullSub: "Без комісії за наложку. Посилання на оплату надішлемо в чат.",
       comment: "Коментар", commentPh: "Необовʼязково",
-      nowPay: "Зараз карткою онлайн", atPost: "На пошті", confirmBtn: function (s) { return "Підтвердити замовлення · " + s; },
+      nowPay: "Зараз карткою онлайн", atPost: "На пошті", confirmBtn: function (s) { return "Підтвердити замовлення · " + s; }, confirmNow: function (s) { return "Підтвердити · зараз " + s; },
       sending: "Надсилаємо…",
       errName: "Вкажіть імʼя", errLast: "Вкажіть прізвище", errPhone: "Номер повністю: +380 XX XXX XX XX", errCity: "Вкажіть місто", errWh: "Вкажіть відділення",
       errNet: "Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.", errSrv: "Замовлення не надіслано. Спробуйте ще раз або напишіть нам у чат.",
@@ -203,7 +204,8 @@
     catalog: function () {
       var html = '<header class="hello"><h1>' + esc(L.hello) + "</h1><p>" + esc(L.helloSub) + "</p></header>";
       if (!inTelegram) html += '<div class="banner">' + esc(L.onlyTg) + "</div>";
-      html += '<div class="grid">' + models.map(function (m) {
+      var accs = models.filter(function (m) { return m.subtitle === L.accs; }), cups = models.filter(function (m) { return m.subtitle !== L.accs; });
+      var grid = function (list) { return '<div class="grid">' + list.map(function (m) {
         var inStockColors = m.colors.filter(function (c) { return c.inStock; });
         var dots = m.colors.length > 1
           ? '<div class="dots">' + m.colors.slice(0, 5).map(function (c) { return "<span>" + img(c.images[0], "") + "</span>"; }).join("") + (m.colors.length > 5 ? "<em>+" + (m.colors.length - 5) + "</em>" : "") + "</div>"
@@ -211,9 +213,10 @@
         return '<button type="button" class="card' + (m.inStock ? "" : " card--out") + '" data-model="' + esc(m.id) + '">' +
           '<div class="card__img">' + img(mainImage(m), m.title) + "</div>" +
           '<div class="card__body"><div class="card__name">' + esc(m.title) + "</div>" +
-          '<div class="card__meta">' + esc(m.inStock ? (m.colors.length > 1 ? L.colors(inStockColors.length) + " · " + L.inStock.toLowerCase() : m.subtitle || L.inStock) : L.out) + "</div>" + dots +
+          '<div class="card__meta">' + esc(m.inStock ? (m.colors.length > 1 ? L.colors(inStockColors.length) : m.subtitle !== L.accs && m.subtitle || L.inStock) : L.out) + "</div>" + dots +
           '<div class="card__price">' + (m.colors.length > 1 && hasPriceRange(m) ? esc(L.from) + " " : "") + uah(m.priceFrom) + "</div></div></button>";
-      }).join("") + "</div>";
+      }).join("") + "</div>"; };
+      html += accs.length && cups.length ? '<h2 class="shelf">' + esc(L.cups) + "</h2>" + grid(cups) + '<h2 class="shelf">' + esc(L.accs) + "</h2>" + grid(accs) : grid(models);
       app.innerHTML = html;
       app.querySelectorAll("[data-model]").forEach(function (b) {
         b.addEventListener("click", function () { haptic("light"); go("product", { id: b.getAttribute("data-model") }); });
@@ -353,7 +356,8 @@
       });
       var share = $("#share");
       if (share) share.addEventListener("click", requestPhone);
-      mainButton(L.confirmBtn(uah(total)), submit, { disabled: !inTelegram });
+      // Як на сайті: при накладеному платежі на кнопці — сума, яку платять зараз.
+      mainButton(form.pay === "cod" && prepay < total ? L.confirmNow(uah(prepay)) : L.confirmBtn(uah(total)), submit, { disabled: !inTelegram });
     },
 
     done: function (arg) {
