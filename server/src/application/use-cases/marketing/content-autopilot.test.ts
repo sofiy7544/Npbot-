@@ -568,6 +568,48 @@ async function main() {
       await svc.plan();
       check("… усі спроби з помилкою → чернетка в CRM, не публікуємо й не питаємо", llm === 3 && posts[1]!.status === "DRAFT" && asked.length === 0 && alerts.length === 1, [llm, posts[1]?.status, alerts.length]);
     }
+    // ── 28.12.2026: розкладка стрічки — двійник і той самий колір не стають поруч, «кадр:…» керує обрізкою ──
+    {
+      const tall = await sharp({ create: { width: 90, height: 160, channels: 3, background: "#f00" } }).composite([{ input: await sharp({ create: { width: 90, height: 60, channels: 3, background: "#00f" } }).png().toBuffer(), left: 0, top: 100 }]).jpeg().toBuffer();
+      const lib = [
+        { id: 1n, tags: ["cream-1", "сцена:крісло", "кадр:низ"], lastUsedAt: null as Date | null },
+        { id: 2n, tags: ["cream-1", "сцена:крісло"], lastUsedAt: null as Date | null },
+        { id: 3n, tags: ["black-1", "сцена:вогонь"], lastUsedAt: null as Date | null },
+      ];
+      const posts: Row[] = [post({ id: 60n, kind: "POST", productSku: "cream-1", mediaId: 2n, status: "PUBLISHED", publishedAt: new Date(now.getTime() - 86_400_000), createdAt: new Date(now.getTime() - 2 * 86_400_000) })];
+      const db = fakeDb([product({ sku: "cream-1", color: "Cream" }), product({ sku: "black-1", color: "Black" })], posts);
+      lib[1]!.lastUsedAt = now;
+      // Історія стрічки (запит за mediaId) — підробна база її не фільтрує, віддаємо пости з фото.
+      const find = db.contentPost.findMany;
+      db.contentPost.findMany = async (q: Row) => (q.where?.mediaId ? posts.filter((p) => p.mediaId) : find(q));
+      const svc = new ContentService({
+        prisma: db as never,
+        settings: settingsOf({ "autopilot.enabled": true, "autopilot.mode": "auto", "autopilot.threads": false }) as never,
+        generator: { generate: async () => ({ text: { headline: "Тримає холод", subline: "", caption: "Stanley Quencher — 1199 ₴. Пишіть в Direct" }, by: "ai" as const }) } as never,
+        publisher: { isMock: true } as never,
+        media,
+        loadPhoto: async () => Buffer.from([1, 2, 3]),
+        publicUrl: () => "https://hub.example.com",
+        notifier: null,
+        livePhotoOnly: true,
+        library: {
+          pickForAutopilot: async () => null,
+          bytes: async () => tall,
+          markUsed: async (id) => void (lib.find((x) => x.id === id)!.lastUsedAt = now),
+          autopilotPhotos: async (ps) => lib.map((x) => ({ ...x, skus: ps.map((p) => p.sku).filter((k) => x.tags.includes(k)) })),
+          tagsOf: async (ids) => new Map(lib.filter((x) => ids.includes(x.id)).map((x) => [String(x.id), x.tags])),
+        },
+        now: () => now,
+      });
+      const a = await svc.create({ kind: "POST", by: "autopilot", status: "SCHEDULED", scheduledAt: new Date(now.getTime() + 3_600_000), channels: ["INSTAGRAM"] });
+      check("після кремового крісла автопілот ставить чорний, а не двійника", a.mediaId === 3n && a.productSku === "black-1", [a.mediaId, a.productSku]);
+      const b = await svc.create({ kind: "POST", by: "autopilot", status: "SCHEDULED", scheduledAt: new Date(now.getTime() + 90_000_000), channels: ["INSTAGRAM"] });
+      check("… далі — кремовий; товар відповідає фото", b.mediaId === 1n && b.productSku === "cream-1", [b.mediaId, b.productSku]);
+      const px = await sharp((await media.read(b.imageFile!))!).extract({ left: 500, top: 1340, width: 1, height: 1 }).raw().toBuffer();
+      check("«кадр:низ» лишає низ фото", px[2]! > 200 && px[0]! < 60, [...px]);
+      const err = await svc.create({ kind: "POST", by: "autopilot", channels: ["INSTAGRAM"] }).catch((e) => String(e));
+      check("усі фото відпочивають → публікації немає", /живого фото/.test(String(err)), err);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

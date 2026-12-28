@@ -46,3 +46,9 @@ admins once a day (`remindLivePhotos`). Failed-publish DMs stay.
 **26.12.2026 (owner: «видаляй після закінчення дня все»):** every ✅-request message is remembered in Setting `content.tg_cleanup`
 and deleted from Telegram on the first tick after its Kyiv day ends (`cleanupApprovals`), answered or not. Posts stay in CRM; other bot
 messages are never touched. Telegram lets a bot delete only messages younger than 48 h.
+
+**28.12.2026 (owner: «щоб усі фото лягли акуратно»):** an autopilot slot picks product + photo together (`ContentService.pickLayout` →
+pure `domain/feed-layout.ts`): near-identical shots far apart in the Instagram grid, no same colour next to / above each other, a scene's
+only photo is kept for the feed. These are preferences (never a reason to skip); the 14-day photo rest stays hard. Optional photo tags in
+CRM → Медіа: «сцена:крісло» (one shoot / look-alikes), «лише сторіс», «кадр:верх|центр|низ» (which part of a tall photo stays in a 4:5 post).
+Test: `npx tsx src/domain/feed-layout.test.ts`.

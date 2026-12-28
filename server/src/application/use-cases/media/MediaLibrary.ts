@@ -11,6 +11,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import sharp, { type Metadata } from "sharp";
+import { isLayoutTag } from "../../../domain/feed-layout.js";
 import type { MediaItem, PrismaClient } from "@prisma/client";
 import { COLOR_UK } from "../../../domain/sales-playbook.js";
 
@@ -270,6 +271,17 @@ export class MediaLibrary {
     return out;
   }
 
+  /** Усі фото «для автопілота» і артикули, до яких кожне підходить (розкладка стрічки, domain/feed-layout.ts). */
+  async autopilotPhotos(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<{ id: bigint; tags: string[]; lastUsedAt: Date | null; skus: string[] }[]> {
+    const rows = await this.d.prisma.mediaItem.findMany({ where: { autopilot: true }, select: { id: true, tags: true, lastUsedAt: true }, take: 1000 });
+    return rows.map((r) => ({ ...r, skus: products.filter((p) => photoMatchesProduct(r.tags, p)).map((p) => p.sku) }));
+  }
+
+  async tagsOf(ids: readonly bigint[]): Promise<Map<string, string[]>> {
+    const rows = ids.length ? await this.d.prisma.mediaItem.findMany({ where: { id: { in: [...ids] } }, select: { id: true, tags: true } }) : [];
+    return new Map(rows.map((r) => [String(r.id), r.tags]));
+  }
+
   async markUsed(id: bigint): Promise<void> {
     await this.d.prisma.mediaItem.update({ where: { id }, data: { usedCount: { increment: 1 }, lastUsedAt: this.now() } }).catch(() => undefined);
   }
@@ -349,6 +361,6 @@ export function photoMatchesProduct(tags: readonly string[], p: { sku?: string |
 }
 
 function altText(tags: string[]): string {
-  const t = tags.filter((x) => !["site", "сайт", "автопілот", "autopilot"].includes(x)).slice(0, 3).join(", ");
+  const t = tags.filter((x) => !["site", "сайт", "автопілот", "autopilot"].includes(x) && !isLayoutTag(x)).slice(0, 3).join(", ");
   return t ? `Stanley від StanSmay — ${t}` : "Справжнє фото Stanley від StanSmay";
 }

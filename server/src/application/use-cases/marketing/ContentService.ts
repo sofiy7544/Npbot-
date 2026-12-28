@@ -11,6 +11,7 @@ import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
 import type { ContentPublisher, PublishChannel, PublishedRef } from "../../../infrastructure/meta/ContentPublisher.js";
 import { MediaStore, photoCard, renderCard } from "../../../infrastructure/media/ContentRenderer.js";
+import { chooseLayoutPhoto, cropOf, sceneKey, type LayoutPost } from "../../../domain/feed-layout.js";
 import { cardFooter, safeDesc, shownOldPrice } from "../../../domain/product-specs.js";
 import { nextThreadsFormat, templateText, type ThreadsFormat } from "./ContentGenerator.js";
 import { contentProblems, threadsLength, THREADS_LIMIT } from "../../../domain/content-quality.js";
@@ -202,6 +203,10 @@ export type ContentLibraryPort = {
   skusWithPhoto?(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Set<string>>;
   /** Те саме + коли востаннє виходило фото, яке автопілот візьме для товару наступним (null — ще ні разу). */
   photoFreshness?(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<Map<string, Date | null>>;
+  /** 28.12.2026: усі фото «для автопілота» з товарами, до яких вони підходять — для розкладки стрічки (domain/feed-layout.ts). */
+  autopilotPhotos?(products: readonly { sku: string; model?: string | null; volume?: string | null; color?: string | null; name?: string | null }[]): Promise<{ id: bigint; tags: string[]; lastUsedAt: Date | null; skus: string[] }[]>;
+  /** Теги фото за id (сцена, кадрування). */
+  tagsOf?(ids: readonly bigint[]): Promise<Map<string, string[]>>;
 };
 
 export class ContentError extends Error {
@@ -296,16 +301,7 @@ export class ContentService {
       if (!p) throw new ContentError(`Товар ${opts.sku} не знайдено`, 404);
       return p;
     }
-    const chosen = await this.d.settings.get("autopilot.skus");
-    const sellable = (
-      await this.d.prisma.product.findMany({
-        where: { isActive: true, inStock: true, ...(chosen.length ? { sku: { in: chosen } } : {}) },
-      })
-    ).filter((p) => isSellable(p));
-    if (!sellable.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
-    // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ШІ кожні 5 хв).
-    let candidates = sellable.filter((p) => !this.photoFailedRecently(p.sku));
-    if (!candidates.length) throw new ContentError("Немає товарів у наявності з фото для публікації — додайте фото в «Товари» або в медіатеку", 422);
+    let candidates = await this.candidates();
     if (opts.livePhoto) {
       const lib = this.d.library;
       const fresh = lib?.photoFreshness ? await lib.photoFreshness(candidates) : null;
@@ -345,6 +341,68 @@ export class ContentService {
     return scored[0]!.p;
   }
 
+  /** Товари в наявності, які автопілот може показати зараз. */
+  private async candidates(): Promise<Product[]> {
+    const chosen = await this.d.settings.get("autopilot.skus");
+    const sellable = (
+      await this.d.prisma.product.findMany({
+        where: { isActive: true, inStock: true, ...(chosen.length ? { sku: { in: chosen } } : {}) },
+      })
+    ).filter((p) => isSellable(p));
+    if (!sellable.length) throw new ContentError("Немає товарів у наявності для публікації — перевірте «Товари»", 422);
+    // Товари, фото яких нещодавно не завантажилось, — пропускаємо добу (не витрачаємо ШІ кожні 5 хв).
+    const candidates = sellable.filter((p) => !this.photoFailedRecently(p.sku));
+    if (!candidates.length) throw new ContentError("Немає товарів у наявності з фото для публікації — додайте фото в «Товари» або в медіатеку", 422);
+    return candidates;
+  }
+
+  /**
+   * 28.12.2026, власник: «щоб усі фото лягли акуратно». Фото й товар для слота автопілота обираємо разом —
+   * так, щоб сусіди в сітці Instagram не були однієї сцени чи одного кольору (domain/feed-layout.ts).
+   * undefined — медіатека цього не вміє (старі заглушки): працює pickProduct + pickForAutopilot.
+   */
+  private async pickLayout(kind: ContentKind, at: Date, exclude?: { postId: bigint; mediaId: bigint | null }): Promise<{ product: Product; photo: { id: bigint; data: Buffer } } | undefined> {
+    const lib = this.d.library;
+    if (!lib?.autopilotPhotos || !lib.tagsOf) return undefined;
+    const products = new Map((await this.candidates()).map((p) => [p.sku, p]));
+    const photos = (await lib.autopilotPhotos([...products.values()]))
+      .filter((x) => x.skus.length && x.id !== exclude?.mediaId)
+      .map((x) => ({ ...x, product: products.get(x.skus[Math.floor(Math.random() * x.skus.length)]!)! }))
+      .map((x) => ({ ...x, color: x.product.color }));
+    const rows = await this.d.prisma.contentPost.findMany({
+      where: {
+        status: { notIn: ["REJECTED"] },
+        mediaId: { not: null },
+        createdAt: { gte: new Date(this.now().getTime() - 45 * 86_400_000) },
+        ...(exclude ? { id: { not: exclude.postId } } : {}),
+      },
+      select: { kind: true, mediaId: true, productSku: true, scheduledAt: true, publishedAt: true, createdAt: true, channels: true },
+    });
+    const shown = rows.filter((r) => r.mediaId && r.channels.some((c) => c !== "THREADS"));
+    const tags = await lib.tagsOf([...new Set(shown.map((r) => r.mediaId!))]);
+    const skus = [...new Set(shown.map((r) => r.productSku).filter((x): x is string => !!x))];
+    const colors = new Map((skus.length ? await this.d.prisma.product.findMany({ where: { sku: { in: skus } }, select: { sku: true, color: true } }) : []).map((p) => [p.sku, p.color]));
+    const posts: LayoutPost[] = shown.map((r) => ({
+      kind: r.kind,
+      at: r.publishedAt ?? r.scheduledAt ?? r.createdAt,
+      scene: sceneKey(r.mediaId!, tags.get(String(r.mediaId)) ?? []),
+      color: r.productSku ? (colors.get(r.productSku) ?? null) : null,
+    }));
+    const best = chooseLayoutPhoto(photos, { kind, at, now: this.now(), restDays: PHOTO_REST_DAYS, posts });
+    const data = best ? await lib.bytes(best.id) : null;
+    if (!best || !data) {
+      await this.remindLivePhotos();
+      throw new ContentError(NO_LIVE_PHOTO, 422);
+    }
+    return { product: best.product, photo: { id: best.id, data } };
+  }
+
+  /** Фото з медіатеки → картинка публікації; тег «кадр:низ» каже, яку частину лишити. */
+  private async libraryCard(kind: ContentKind, photo: { id: bigint; data: Buffer }): Promise<Buffer> {
+    const tags = (await this.d.library?.tagsOf?.([photo.id]).catch(() => null))?.get(String(photo.id)) ?? [];
+    return photoCard(kind, photo.data, cropOf(tags));
+  }
+
   // ── Створення ─────────────────────────────────────────────
 
   async create(input: {
@@ -371,13 +429,16 @@ export class ContentService {
     // 22.12.2026: пост автопілота лише для Threads — тільки текст (без намальованої картки й без фото):
     // так Threads не чекає на живі фото для Instagram / Facebook.
     const textOnly = autoLive && meta0.length === 0;
-    const product = input.sku || !ownText ? await this.pickProduct({ sku: input.sku, livePhoto: liveOnly && !input.sku }) : null;
+    const layout = liveOnly && !input.sku ? await this.pickLayout(input.kind, input.scheduledAt ?? this.now()) : undefined;
+    const product = layout?.product ?? (input.sku || !ownText ? await this.pickProduct({ sku: input.sku, livePhoto: liveOnly && !input.sku }) : null);
     // Фото: обране з медіатеки → інакше «для автопілота» з медіатеки (лише коли текст пише ШІ) → картка товару.
     let photo: { id: bigint; data: Buffer } | null = null;
     if (input.mediaId) {
       const data = this.d.library ? await this.d.library.bytes(input.mediaId) : null;
       if (!data) throw new ContentError("Фото з медіатеки не знайдено", 404);
       photo = { id: input.mediaId, data };
+    } else if (layout) {
+      photo = layout.photo;
     } else if (!ownText && !textOnly && this.d.library) {
       photo = await this.d.library.pickForAutopilot(product).catch((e) => (log.warn({ err: String(e) }, "content.library_pick_failed"), null));
     }
@@ -424,7 +485,7 @@ export class ContentService {
       if (!problems.length) break;
     }
     const imageFile = photo
-      ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await photoCard(input.kind, photo.data))
+      ? await this.d.media.save(`c-${input.kind.toLowerCase()}`, await this.libraryCard(input.kind, photo))
       : product && !textOnly
         ? await this.renderImage(input.kind, product, text.headline, text.subline, `c-${input.kind.toLowerCase()}`, channels, cardPhoto)
         : null; // Threads без фото — лише текст
@@ -552,7 +613,7 @@ export class ContentService {
     if (post.mediaId) {
       const data = this.d.library ? await this.d.library.bytes(post.mediaId) : null;
       if (!data) throw new ContentError("Фото цієї публікації видалено з медіатеки — оберіть інше", 422);
-      jpg = await photoCard(post.kind, data);
+      jpg = await this.libraryCard(post.kind, { id: post.mediaId, data });
     } else {
       const product = redraw ? fresh : post.productSku ? await this.d.prisma.product.findUnique({ where: { sku: post.productSku } }) : null;
       if (!product) throw new ContentError("Товар цієї публікації видалено — створіть нову", 422);
@@ -672,9 +733,10 @@ export class ContentService {
       return post;
     }
     const liveOnly = !!this.d.livePhotoOnly && !!p.slotKey && p.channels.some((c) => c !== "THREADS");
-    const product = await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [], livePhoto: liveOnly });
+    const layout = liveOnly ? await this.pickLayout(p.kind, p.scheduledAt ?? this.now(), { postId: p.id, mediaId: p.mediaId }) : undefined;
+    const product = layout?.product ?? (await this.pickProduct({ avoid: p.productSku ? [p.productSku] : [], livePhoto: liveOnly }));
     // Фото — ДО виклику ШІ: немає ні фото з медіатеки, ні фото товару → не витрачаємо запити.
-    const photo = this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
+    const photo = layout ? layout.photo : this.d.library ? await this.d.library.pickForAutopilot(product).catch(() => null) : null;
     if (liveOnly && !photo) throw new ContentError(NO_LIVE_PHOTO, 422);
     const cardPhoto = photo ? null : await this.productPhoto(product);
     const avoid = [p.headline, ...(await this.recentHeadlines())];
@@ -682,7 +744,7 @@ export class ContentService {
     const th = p.channels.includes("THREADS") ? await this.makeThreadsText(product, s["autopilot.notes"]) : null;
     const problems = await this.qualityProblems({ id: p.id, kind: p.kind, channels: p.channels, caption: text.caption, headline: text.headline, subline: text.subline, threadsCaption: th?.text ?? null, threadsFormat: th?.format ?? null, mediaId: photo?.id ?? null, createdBy: by }, product);
     const imageFile = photo
-      ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await photoCard(p.kind, photo.data))
+      ? await this.d.media.save(`c-${p.kind.toLowerCase()}`, await this.libraryCard(p.kind, photo))
       : await this.renderImage(p.kind, product, text.headline, text.subline, `c-${p.kind.toLowerCase()}`, p.channels, cardPhoto);
     if (photo) await this.d.library?.markUsed(photo.id);
     await this.d.media.remove(p.imageFile);

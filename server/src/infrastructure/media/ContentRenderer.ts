@@ -153,9 +153,11 @@ export async function renderCard(input: CardInput): Promise<Buffer> {
  * Етап 10: справжнє фото з медіатеки як картинка публікації — без тексту поверх (нічого не стверджуємо),
  * лише обрізка під формат (сторіс 9:16, пост 4:5).
  */
-export async function photoCard(kind: "STORY" | "POST", photo: Buffer): Promise<Buffer> {
+const CROP_POSITION = { top: "north", center: "centre", bottom: "south" } as const;
+
+export async function photoCard(kind: "STORY" | "POST", photo: Buffer, crop: "top" | "center" | "bottom" | null = null): Promise<Buffer> {
   const { w, h } = CARD_SIZE[kind];
-  return sharp(photo).rotate().resize(w, h, { fit: "cover", position: "attention" }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+  return sharp(photo).rotate().resize(w, h, { fit: "cover", position: crop && kind === "POST" ? CROP_POSITION[crop] : "attention" }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
 }
 
 // ── Файли картинок ──────────────────────────────────────────
