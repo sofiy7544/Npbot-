@@ -236,7 +236,7 @@ window.LANDING_CONFIG = {
   },
 
   /* Примітка в підвалі. {brand} — назва магазину. */
-  disclaimer: "{brand} — незалежний продавець, не повʼязаний зі Stanley / PMI.",
+  disclaimer: "{brand} — незалежний продавець, не повʼязаний зі Stanley / PMI. ФОП Сміян Павло Олександрович, Україна.",
 
   /* ---------- Прийом замовлень ----------
      Замовлення йдуть на POST {STANLEY_API_BASE}/api/orders (адреса — ../site-config.js).
