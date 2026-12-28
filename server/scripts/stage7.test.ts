@@ -74,6 +74,7 @@ type ThreadsFake = {
   search: Record<string, unknown[]>;
   insights: Record<string, Record<string, number>>;
   failCreate?: boolean;
+  failTopic?: boolean;
   refreshTo?: string;
 };
 function threadsFetch(fake: ThreadsFake): typeof fetch {
@@ -97,6 +98,7 @@ function threadsFetch(fake: ThreadsFake): typeof fetch {
     }
     if (method === "POST" && /\/threads$/.test(path)) {
       if (fake.failCreate) return json(400, { error: { message: "Invalid parameter", code: 100 } });
+      if (fake.failTopic && params.topic_tag) return json(400, { error: { message: "Invalid topic_tag", code: 100 } });
       return json(200, { id: `cont${++n}` });
     }
     if (method === "POST" && /\/threads_publish$/.test(path)) return json(200, { id: `media${n}` });
@@ -315,6 +317,18 @@ async function main() {
   fake.reqs.length = 0;
   await threads.publish({ text: "Просто текст" });
   assert(fake.reqs[0]!.params.media_type === "TEXT" && !fake.reqs[0]!.params.image_url, "без картинки — TEXT-контейнер");
+  assert(!("topic_tag" in fake.reqs[0]!.params), "без теми — параметра topic_tag немає");
+  fake.reqs.length = 0;
+  await threads.publish({ text: "Кава в дорогу", topic: "Кава" });
+  assert(fake.reqs[0]!.params.topic_tag === "Кава", "тема поста → topic_tag");
+  fake.reqs.length = 0;
+  fake.failTopic = true;
+  const noTopic = await threads.publish({ text: "Кава в дорогу", topic: "Кава" });
+  const creates = fake.reqs.filter((r) => r.method === "POST" && r.path.endsWith("/threads"));
+  const published = fake.reqs.filter((r) => r.path.endsWith("/threads_publish"));
+  assert(!!noTopic.id && creates.length === 2 && !("topic_tag" in creates[1]!.params) && published.length === 1, "тему відхилено — пост виходить без неї, один раз", { creates: creates.length, published: published.length });
+  fake.failTopic = false;
+  fake.reqs.length = 0;
   fake.status.push("ERROR");
   let errMsg = "";
   await threads.publish({ text: "x", imageUrl: "https://hub.example.com/media/bad.png" }).catch((e: Error) => (errMsg = e.message));

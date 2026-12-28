@@ -6,6 +6,7 @@
  * Стан — у таблиці ContentPost (переживає перезапуски). tick() викликає планувальник у main.ts.
  */
 import { isSellable } from "../../../domain/stock.js";
+import { threadsTopic } from "../../../domain/threads-topic.js";
 import type { ContentKind, ContentPost, ContentStatus, Prisma, PrismaClient, Product } from "@prisma/client";
 import type { SettingsService, Settings } from "../admin/SettingsService.js";
 import type { ContentGenerator, ProductLite } from "./ContentGenerator.js";
@@ -74,7 +75,7 @@ export type ContentChannel = PublishChannel | "THREADS";
 /** Публікація в Threads (ThreadsService). connected=false — mock, як і Meta без токена. */
 export type ThreadsPublisherPort = {
   readonly connected: boolean;
-  publish(v: { text: string; imageUrl?: string | null }): Promise<{ id: string; permalink: string | null }>;
+  publish(v: { text: string; imageUrl?: string | null; topic?: string | null }): Promise<{ id: string; permalink: string | null }>;
   /** Перед повтором: чи вже вийшов такий пост (таймаут — Threads міг опублікувати). */
   findRecent?(text: string, since: Date): Promise<{ id: string; permalink: string | null } | null>;
   /** Перевірка після публікації: null — гаразд, інакше — що не так. */
@@ -1191,7 +1192,7 @@ export class ContentService {
             } else {
               const withImage = !post.threadsFormat || post.threadsFormat === "sell";
               if (withImage && imageUrl && !/^https:\/\//.test(base)) throw new ContentError("Задайте PUBLIC_URL (https) — Threads забирає картинку за посиланням");
-              const r = await th.publish({ text: threadsText, imageUrl: withImage ? imageUrl : null });
+              const r = await th.publish({ text: threadsText, imageUrl: withImage ? imageUrl : null, topic: threadsTopic(threadsText, post.threadsFormat) });
               results.THREADS = { id: r.id, permalink: r.permalink };
             }
           }

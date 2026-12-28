@@ -19,3 +19,6 @@ off). Hand-off → `ReplyDraft.handoff` + `TelegramAdminNotifier` (admin DMs onl
 `ThreadsLinks` — posts by link (bot `/threads`, admins in DM only; CRM «Додати пост»): oEmbed is display-only per Meta
 terms (never stored / sent to AI), text is pasted by the owner; shared memory `threads/memory.ts`.
 Migration `7_threads_auto_links`. Test: `npm run test:stage8`.
+
+**29.12.2026**: autopilot posts carry one topic (`topic_tag`) chosen by pure `domain/threads-topic.ts`; a post with its own
+#tag gets none. If Threads rejects the topic (400) the container is created again without it. Replies never carry a topic.

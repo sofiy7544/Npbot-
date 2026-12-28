@@ -484,15 +484,23 @@ export class ThreadsService {
   }
 
   /** Контейнер → (статус) → threads_publish. TEXT або IMAGE (image_url — публічна адреса /media/…). */
-  async publish(v: { text: string; imageUrl?: string | null; replyToId?: string | null }): Promise<{ id: string; permalink: string | null }> {
+  async publish(v: { text: string; imageUrl?: string | null; replyToId?: string | null; topic?: string | null }): Promise<{ id: string; permalink: string | null }> {
     const token = this.requireToken();
     const uid = this.userId();
     const text = clipThreads(v.text);
-    const containerId = await this.d.client.createContainer(uid, token, {
-      mediaType: v.imageUrl ? "IMAGE" : "TEXT",
-      text,
-      imageUrl: v.imageUrl ?? undefined,
-      replyToId: v.replyToId ?? undefined,
+    const create = (topic?: string) =>
+      this.d.client.createContainer(uid, token, {
+        mediaType: v.imageUrl ? "IMAGE" : "TEXT",
+        text,
+        imageUrl: v.imageUrl ?? undefined,
+        replyToId: v.replyToId ?? undefined,
+        topic,
+      });
+    // Контейнер — ще не публікація, тож повтор безпечний: через саму лише тему пост не має зірватися.
+    const containerId = await create(v.topic ?? undefined).catch((e: unknown) => {
+      if (!v.topic || !(e instanceof ThreadsApiError) || e.status !== 400 || e.isAuth || e.isPermission) throw e;
+      log.warn({ topic: v.topic, err: explainThreadsError(e) }, "threads.topic_rejected");
+      return create();
     });
     await this.waitReady(containerId, token, !!v.imageUrl);
     const id = await this.d.client.publishContainer(uid, token, containerId);

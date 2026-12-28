@@ -252,13 +252,14 @@ export class ThreadsClient {
   async createContainer(
     userId: string,
     token: string,
-    v: { mediaType: "TEXT" | "IMAGE"; text?: string; imageUrl?: string; replyToId?: string },
+    v: { mediaType: "TEXT" | "IMAGE"; text?: string; imageUrl?: string; replyToId?: string; topic?: string },
   ): Promise<string> {
     const r = await this.post<{ id: string }>(`${V}/${userId}/threads`, token, {
       media_type: v.mediaType,
       text: v.text,
       image_url: v.mediaType === "IMAGE" ? v.imageUrl : undefined,
       reply_to_id: v.replyToId,
+      topic_tag: v.topic,
     });
     return r.id;
   }
