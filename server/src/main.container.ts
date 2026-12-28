@@ -62,13 +62,16 @@ import { PurchaseService } from "./application/use-cases/purchases/PurchaseServi
 import { AdminReach } from "./infrastructure/telegram/AdminReach.js";
 import { DashboardService } from "./application/use-cases/admin/DashboardService.js";
 import { MetaGraphClient } from "./infrastructure/meta/MetaGraphClient.js";
+import { recentInstagramMedia } from "./infrastructure/meta/instagram-media.js";
 import { AdsService, type AdsCreds } from "./application/use-cases/marketing/AdsService.js";
 import { PagesService } from "./application/use-cases/marketing/PagesService.js";
 import { ContentGenerator } from "./application/use-cases/marketing/ContentGenerator.js";
+import { DailyTasksService } from "./application/use-cases/marketing/DailyTasksService.js";
 import { ContentService } from "./application/use-cases/marketing/ContentService.js";
 import { ContentPublisher } from "./infrastructure/meta/ContentPublisher.js";
 import { MediaStore, makePhotoLoader } from "./infrastructure/media/ContentRenderer.js";
 import { TelegramContentNotifier } from "./infrastructure/telegram/TelegramContentNotifier.js";
+import { TelegramTasksNotifier } from "./infrastructure/telegram/TelegramTasksNotifier.js";
 import { makeLogger } from "./shared/logger.js";
 import { SecretBox } from "./infrastructure/security/SecretBox.js";
 import { RuntimeConfig, type IntegrationKey } from "./infrastructure/config/RuntimeConfig.js";
@@ -743,6 +746,24 @@ export async function buildContainer() {
     },
   });
 
+  // ── 29.12.2026: «Завдання дня» ────────────────────────────
+  const dailyTasks = new DailyTasksService({
+    prisma,
+    notifier: new TelegramTasksNotifier(tgApi, () => adminNotifier.targets()),
+    enabled: () => settings.get("autopilot.tasks"),
+    media: () => recentInstagramMedia(graph, metaCreds()),
+    threads: async () => {
+      const day = (n: number) => new Date(Date.now() - n * 86_400_000);
+      const [s, found, yesterday] = await Promise.all([
+        settings.all(),
+        prisma.threadsObserved.count({ where: { kind: "POST", createdAt: { gte: day(2) } } }),
+        prisma.threadsComment.count({ where: { status: "PUBLISHED", publishedAt: { gte: day(1) } } }),
+      ]);
+      // «Сам» — лише за доказом: пошук справді знаходить чужі пости (без дозволу Meta він бачить тільки наші).
+      return { auto: s["threadsObs.enabled"] && s["threadsObs.mode"] === "auto" && found > 0, yesterday };
+    },
+  });
+
   // ── Етап 5: сайт, інтеграції, «Схема» ─────────────────────
   const site = new SiteService({ prisma, redis, siteUrl: () => config.SITE_URL, publicUrl: () => config.PUBLIC_URL });
   // Етап 9: «Аналітика» — лише власні дані (замовлення, воронка сайту, витрати на рекламу, ручні ціни конкурентів).
@@ -1097,6 +1118,7 @@ export async function buildContainer() {
     followUp,
     managerReminder,
     dailyReport,
+    dailyTasks,
     // етап 12
     miniApp,
     customerUpdates,

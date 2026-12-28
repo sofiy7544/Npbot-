@@ -17,6 +17,7 @@ import type { HandleIncomingMessageUseCase } from "../../application/use-cases/c
 import type { TelegramChatService } from "../../application/use-cases/admin/TelegramChatService.js";
 import type { ContentService } from "../../application/use-cases/marketing/ContentService.js";
 import type { ShopBotQueries } from "../../application/use-cases/bot/ShopBotQueries.js";
+import type { DailyTasksService } from "../../application/use-cases/marketing/DailyTasksService.js";
 import type { ThreadsObserver } from "../../application/use-cases/threads/ThreadsObserver.js";
 import type { InventoryService } from "../../application/use-cases/warehouse/InventoryService.js";
 import { splitLinkMessage, strongReplyText, type ThreadsLinks } from "../../application/use-cases/threads/ThreadsLinks.js";
@@ -62,6 +63,8 @@ export type Handlers = {
   chats?: TelegramChatService | null;
   /** Етап 4: кнопки автопілота ✅ / 🔄 / ❌ під сторіс і постами. */
   content?: ContentService | null;
+  /** 29.12.2026: «Завдання дня» — кнопки під списком і «Відповів» під сповіщенням про коментар (лише адміни). */
+  tasks?: Pick<DailyTasksService, "finish" | "answered"> | null;
   /** Етап 5: клієнтські команди /catalog /order /help і /stats для адмінів. */
   shop?: {
     queries: ShopBotQueries;
@@ -873,6 +876,21 @@ ${c.text}`, { reply_parameters: { message_id: ctx.message.message_id } });
     const r = await deps.content.handleTelegramAction(action, id, `telegram:${ctx.from.id}:${name}`);
     await ctx.answerCallbackQuery({ text: r.text.slice(0, 190) }).catch(() => {});
     log.info({ action, id: String(id), by: ctx.from.id }, "content.tg_action");
+  });
+
+  // ── «Завдання дня»: ✅ Зроблено / ⏭ Не сьогодні; «Відповів» під новим коментарем Instagram ──
+  bot.callbackQuery(/^(dt_ok|dt_skip|igc_ok):([\w-]{1,40})$/, async (ctx) => {
+    if (!deps.tasks || !adminDm(ctx)) {
+      await ctx.answerCallbackQuery({ text: "Немає доступу", show_alert: true });
+      return;
+    }
+    const arg = ctx.match[2]!;
+    if (ctx.match[1] === "igc_ok") {
+      await ctx.answerCallbackQuery({ text: await deps.tasks.answered(arg) }).catch(() => {});
+      await ctx.deleteMessage().catch(() => {});
+      return;
+    }
+    await ctx.answerCallbackQuery({ text: await deps.tasks.finish(arg, ctx.match[1] === "dt_ok") }).catch(() => {});
   });
 
   // ── Threads-спостерігач: ✅ / ✏️ / ❌ ───────────────────────

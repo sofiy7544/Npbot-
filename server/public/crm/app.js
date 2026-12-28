@@ -4387,6 +4387,7 @@
         "</div>" +
         '<div class="row-inline">' + ch("INSTAGRAM") + ch("FACEBOOK") +
           '<label class="switch" title="Лише пости: текст до 500 символів у стилі Threads"><input type="checkbox" name="threads"' + (s["autopilot.threads"] ? " checked" : "") + dis + "> Threads (пости)</label></div>" +
+        '<label class="switch full" title="Щодня об 11:00: де поставити лайки, готові коментарі з кнопкою «Скопіювати» і нові коментарі під нашими постами"><input type="checkbox" name="tasks"' + (s["autopilot.tasks"] ? " checked" : "") + dis + "> Завдання дня в Telegram: лайки й коментарі</label>" +
         '<label class="field">Вказівки для ШІ: тон, акції, про що писати' +
           '<textarea class="inp" name="notes" rows="3" maxlength="2000"' + dis + ' placeholder="Напр.: до неділі −10% на Quencher 40oz; більше про IceFlow; без слова «дешево».">' + esc(s["autopilot.notes"]) + "</textarea></label>" +
         (owner ? '<button class="btn btn--primary btn--sm" type="submit">Зберегти</button>' : "") +
@@ -4587,6 +4588,7 @@
       "autopilot.hourTo": Number(f.to.value),
       "autopilot.channels": chs,
       "autopilot.threads": f.threads.checked,
+      "autopilot.tasks": f.tasks.checked,
       "autopilot.notes": f.notes.value,
     } }).then(function () { toast("Збережено"); setTimeout(loadAutopilot, f.enabled.checked ? 1500 : 0); }).catch(function (ex) { toast(ex.message, true); });
   });

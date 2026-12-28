@@ -101,6 +101,25 @@ async function main() {
   }
 
   {
+    // 29.12.2026: «Завдання дня» — кнопки лише для адміна і лише в особистому чаті.
+    const did: string[] = [];
+    const tasks = { finish: async (d: string, done: boolean) => (did.push(`${d}:${done}`), "ok"), answered: async (id: string) => (did.push(id), "ok") };
+    const { bot } = make(true, undefined, { tasks });
+    const press = (from: number, data: string, chat: { id: number; type: string } = { id: from, type: "private" }): Update => ({
+      update_id: n++,
+      callback_query: { id: "cb" + n, chat_instance: "ci", from: { id: from, is_bot: false, first_name: "T" }, data, message: { message_id: 78, date: 0, chat, text: "tasks" } },
+    } as unknown as Update);
+    await bot.handleUpdate(press(CLIENT, "dt_ok:2026-12-29"));
+    await bot.handleUpdate(press(ADMIN, "igc_ok:17900000000000001", { id: -100555, type: "supergroup" }));
+    check("«Завдання дня»: клієнт або група → нічого", did.length === 0, did);
+    calls.length = 0;
+    await bot.handleUpdate(press(ADMIN, "dt_ok:2026-12-29"));
+    await bot.handleUpdate(press(ADMIN, "dt_skip:2026-12-30"));
+    await bot.handleUpdate(press(ADMIN, "igc_ok:17900000000000001"));
+    check("«Завдання дня»: адмін → зроблено / пропущено / відповів", did.join() === "2026-12-29:true,2026-12-30:false,17900000000000001" && calls.some((c) => c.method === "deleteMessage"), { did, calls });
+  }
+
+  {
     // 18.12.2026: клієнт скасовує своє неоплачене замовлення кнопкою — лише з підтвердженням, лише своє, лише в особистих.
     const cancelled: string[] = [];
     const line = (id: bigint, cancellable: boolean) => ({ id, number: `SB-${id}`, status: "CONFIRMED", total: 2999, items: ["ProTour 30oz × 1"], ttn: null, paid: !cancellable, cancellable });

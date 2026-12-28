@@ -1147,6 +1147,8 @@
     ["Ваш текст поста. Порожньо — текст напише ШІ.", "Ваш текст поста. Пусто — текст напишет ИИ.", "Your post text. Empty — the AI writes it."],
     ["напр. 12 — див. «Медіа»", "напр. 12 — см. «Медиа»", "e.g. 12 — see «Media»"],
     ["Threads (пости)", "Threads (посты)", "Threads (posts)"],
+    ["Завдання дня в Telegram: лайки й коментарі", "Задания дня в Telegram: лайки и комментарии", "Daily tasks in Telegram: likes and comments"],
+    ["Щодня об 11:00: де поставити лайки, готові коментарі з кнопкою «Скопіювати» і нові коментарі під нашими постами", "Каждый день в 11:00: где поставить лайки, готовые комментарии с кнопкой «Скопировать» и новые комментарии под нашими постами", "Every day at 11:00: where to leave likes, ready comments with a copy button, and new comments under our posts"],
     ["ШІ візьме товар (акції й хіти — першими), напише текст і зробить картинку. Публікація з'явиться в черзі нижче й чекатиме вашого «Підтвердити».", "ИИ возьмёт товар (акции и хиты — первыми), напишет текст и сделает картинку. Публикация появится в очереди ниже и будет ждать вашего «Подтвердить».", "The AI picks a product (deals and bestsellers first), writes the text and makes the image. The post appears in the queue below and waits for your «Approve»."],
     ["Автоматично", "Автоматически", "Automatic"],
     ["Свій підпис (ШІ не переписує)", "Своя подпись (ИИ не переписывает)", "Your own caption (the AI does not rewrite it)"],

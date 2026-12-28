@@ -32,6 +32,8 @@ export const SETTINGS_SCHEMA = {
   "autopilot.skus": z.array(z.string().max(80)).max(200),
   /** Етап 7: публікувати пости автопілота також у Threads (лише пости, Threads не має сторіс). */
   "autopilot.threads": z.boolean(),
+  /** 29.12.2026: «Завдання дня» — список лайків / коментарів адмінам в особисті (11:00) і нові коментарі під нашими постами Instagram. */
+  "autopilot.tasks": z.boolean(),
 
   // ── Етап 7: «Threads-спостерігач» (CRM → «Маркетинг» → «Threads») ──
   /** Головний вимикач (kill switch): false — нічого не шукає, не пише й не публікує. */
@@ -94,6 +96,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   "autopilot.notes": "",
   "autopilot.skus": [],
   "autopilot.threads": false,
+  "autopilot.tasks": true,
   "threadsObs.enabled": false,
   "threadsObs.mode": "approve",
   "threadsObs.topics": [...DEFAULT_TOPICS],

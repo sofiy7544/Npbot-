@@ -62,6 +62,7 @@ const AUTOPILOT_KEYS = [
   "autopilot.notes",
   "autopilot.skus",
   "autopilot.threads",
+  "autopilot.tasks",
 ] as const;
 
 /** Для CRM: картинка за публічним шляхом /media/<файл>. */

@@ -60,3 +60,11 @@ phrase goes on top of a story only when there is no skin tone there, else at the
 Posts with the owner's own text stay clean. Captions: first line = situation/question, never the product name (`nameInsteadOfHook`); clock and hour
 promises ≤ the model's hours (`timeClaimProblem`). The generator gets the photo's «сцена:» tag and today's date. To preview with the server font on a Mac:
 `PANGOCAIRO_BACKEND=fontconfig` + a `FONTCONFIG_FILE` that lists the DejaVu folder. Test: `npx tsx src/domain/photo-text.test.ts`.
+
+**29.12.2026 (owner: «на автопілот… на кожен день завдання»):** `DailyTasksService` + pure `domain/daily-tasks.ts`, setting `autopilot.tasks`
+(default ON, checkbox in the autopilot form). (1) Once a day from 11:00 Kyiv — a list to admin DMs: hashtags to open, 3 ready comments with a
+copy button (same text not sooner than 10 days), Threads searches; key `tasks.day:<day>`, removed from the chat at 21:00. (2) Every 20 min, 9–21:
+`comments_count` of OUR Instagram posts (needs only `instagram_basic`, webhooks not required) → DM at once; state in `tasks.ig_comments`; the count
+includes our own replies, so «✅ Відповів» re-reads it. The server NEVER likes or comments on other people's Instagram posts: there is no official
+API, and browser bots get accounts blocked. When Threads search really returns other people's posts and `threadsObs.mode` = auto, the list drops
+the Threads part. Bot buttons `dt_ok|dt_skip|igc_ok` — admins in DM only. Test: `npx tsx src/application/use-cases/marketing/daily-tasks.test.ts`.

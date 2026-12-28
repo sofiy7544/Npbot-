@@ -199,6 +199,7 @@ async function main() {
         allowedChatIds: cfg.ALLOWED_CHAT_IDS,
         chats: container.telegramChats,
         content: container.content,
+        tasks: container.dailyTasks,
         shop: { queries: container.shopQueries, siteUrl: () => cfg.SITE_URL, shopUrl: () => miniAppUrl(container.config.PUBLIC_URL) },
         threads: container.threadsBot,
         inventory: container.inventory,
@@ -327,6 +328,12 @@ async function main() {
         await container.dailyReport.runIfDue();
       });
     stage10Timers.push(setInterval(daily, 10 * 60_000));
+    // 29.12.2026: «Завдання дня» (11:00, раз на день) і нові коментарі під нашими постами Instagram (вдень).
+    const tasks = () => void withLock("daily-tasks", 120, () => container.dailyTasks.tick());
+    stage10Timers.push(setInterval(tasks, 10 * 60_000));
+    const igComments = () => void withLock("ig-comments", 120, () => container.dailyTasks.checkComments());
+    stage10Timers.push(setInterval(igComments, 20 * 60_000));
+    setTimeout(igComments, 2 * 60_000).unref();
     const restock = () => void withLock("waitlist", 120, () => container.waitlist.checkRestock());
     stage10Timers.push(setInterval(restock, 15 * 60_000));
     const segments = () => void withLock("client-segments", 600, () => container.clients.recomputeStale());
