@@ -1,0 +1,738 @@
+{
+ "products": [
+  {
+   "id": "q40-ash",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Попелястий",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-ash.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-ash-front.webp",
+    "https://stanleybrand.com.ua/img/q40-ash-back.webp",
+    "https://stanleybrand.com.ua/img/q40-ash-lid.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Попелястий",
+   "price": 2200,
+   "inStock": true
+  },
+  {
+   "id": "q40-black",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Чорний",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-black.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-black-front.webp",
+    "https://stanleybrand.com.ua/img/q40-black-back.webp",
+    "https://stanleybrand.com.ua/img/q40-black-lid.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Чорний",
+   "price": 2200,
+   "inStock": true
+  },
+  {
+   "id": "q40-cream",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Ваніль",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-cream.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-cream-front.webp",
+    "https://stanleybrand.com.ua/img/q40-cream-back.webp",
+    "https://stanleybrand.com.ua/img/q40-cream-lid.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Ваніль",
+   "price": 2200,
+   "inStock": true
+  },
+  {
+   "id": "q40-daffodil",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Нарцис",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-daffodil.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-daffodil-front.webp",
+    "https://stanleybrand.com.ua/img/q40-daffodil-back.webp",
+    "https://stanleybrand.com.ua/img/q40-daffodil-lid.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Нарцис",
+   "price": 2200,
+   "inStock": true
+  },
+  {
+   "id": "q40-frost",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Іній",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-frost.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-frost-front.webp",
+    "https://stanleybrand.com.ua/img/q40-frost-back.webp",
+    "https://stanleybrand.com.ua/img/q40-frost-lid.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Іній",
+   "price": 2200,
+   "inStock": false
+  },
+  {
+   "id": "q40-peach",
+   "title": "Термокухоль Stanley Quencher H2.0 FlowState 40oz (1,18 л), Персиковий",
+   "description": "Культовий термокухоль Stanley Quencher H2.0 на 1.18 л з ручкою, трубочкою та кришкою FlowState. Тримає холод до 11 годин і тепло до 7 годин.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Вакуумна ізоляція",
+    "Холод до 11 годин / тепло до 7 годин",
+    "Кришка FlowState 3-в-1",
+    "Підходить у тримач авто",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/q40-peach.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/q40-peach-front.webp",
+    "https://stanleybrand.com.ua/img/q40-peach-back.webp"
+   ],
+   "group": "stanley-quencher-40",
+   "type": "Термокухлі",
+   "color": "Персиковий",
+   "price": 2200,
+   "inStock": true
+  },
+  {
+   "id": "pt30-chili",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Чилі",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-chili.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-chili-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-chili-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Чилі",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-cream",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Ваніль",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-cream.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-cream-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-cream-back.webp",
+    "https://stanleybrand.com.ua/img/pt30-cream-lid.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Ваніль",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-daffodil",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Нарцис",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-daffodil.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-daffodil-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-daffodil-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Нарцис",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-frost",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Іній",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-frost.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-frost-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-frost-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Іній",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-mocha",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Мокко",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-mocha.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-mocha-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-mocha-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Мокко",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-orchid",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Орхідея",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-orchid.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-orchid-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-orchid-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Орхідея",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-peach",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Персиковий",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-peach.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-peach-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-peach-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Персиковий",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-pine",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Сосна",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-pine.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-pine-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-pine-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Сосна",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-rose",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Рожевий кварц",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-rose.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-rose-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-rose-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Рожевий кварц",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-seaglass",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Морське скло",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-seaglass.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-seaglass-front.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Морське скло",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt30-spiral",
+   "title": "Термокухоль Stanley ProTour Flip Straw 30oz (0,88 л), Спіраль",
+   "description": "Stanley ProTour 0.88 л з відкидною трубочкою та кнопкою-фіксатором. Ідеальна для спорту й авто.",
+   "facts": [
+    "Об’єм 0.88 л (30oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Кнопка-фіксатор трубочки",
+    "Антипротікання"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt30-spiral.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt30-spiral-front.webp",
+    "https://stanleybrand.com.ua/img/pt30-spiral-back.webp"
+   ],
+   "group": "stanley-protour-30",
+   "type": "Термокухлі",
+   "color": "Спіраль",
+   "price": 2999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-cream",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Ваніль",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-cream.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-cream-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-cream-back.webp",
+    "https://stanleybrand.com.ua/img/pt20-cream-lid.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Ваніль",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-daffodil",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Нарцис",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-daffodil.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-daffodil-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-daffodil-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Нарцис",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-frost",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Іній",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-frost.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-frost-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-frost-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Іній",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-juniper",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Ялівець",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-juniper.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-juniper-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-juniper-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Ялівець",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-orchid",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Орхідея",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-orchid.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-orchid-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-orchid-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Орхідея",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-peach",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Персиковий",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-peach.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-peach-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-peach-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Персиковий",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-pine",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Сосна",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-pine.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-pine-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-pine-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Сосна",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "pt20-rose",
+   "title": "Термокухоль Stanley ProTour 20oz (0,59 л), Рожевий кварц",
+   "description": "Компактна Stanley ProTour 0.59 л — легка, вміщується в підсклянник, можна взяти з собою куди завгодно.",
+   "facts": [
+    "Об’єм 0.59 л (20oz)",
+    "Нержавіюча сталь 18/8",
+    "Вакуумна ізоляція",
+    "Компактний формат"
+   ],
+   "link": "https://stanleybrand.com.ua/p/pt20-rose.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/pt20-rose-front.webp",
+    "https://stanleybrand.com.ua/img/pt20-rose-back.webp"
+   ],
+   "group": "stanley-protour-20",
+   "type": "Термокухлі",
+   "color": "Рожевий кварц",
+   "price": 1999,
+   "inStock": true
+  },
+  {
+   "id": "lsf-blue",
+   "title": "Термокухоль Stanley × LoveShackFancy Quencher 40oz (1,18 л), Блакитний",
+   "description": "Лімітована колаборація Stanley × LoveShackFancy — квітковий дизайн, обмежений тираж. Колекційний предмет.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Лімітована серія",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Ексклюзивний принт",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/lsf-blue.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/lsf-blue-front.webp",
+    "https://stanleybrand.com.ua/img/lsf-blue-back.webp",
+    "https://stanleybrand.com.ua/img/lsf-blue-detail.webp"
+   ],
+   "group": "stanley-lsf-holiday",
+   "type": "Термокухлі",
+   "color": "Блакитний",
+   "price": 2499,
+   "inStock": true
+  },
+  {
+   "id": "lsf-chantilly",
+   "title": "Термокухоль Stanley × LoveShackFancy Quencher 40oz (1,18 л), Шантильї",
+   "description": "Лімітована колаборація Stanley × LoveShackFancy — квітковий дизайн, обмежений тираж. Колекційний предмет.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Лімітована серія",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Ексклюзивний принт",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/lsf-chantilly.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/lsf-chantilly-front.webp",
+    "https://stanleybrand.com.ua/img/lsf-chantilly-back.webp",
+    "https://stanleybrand.com.ua/img/lsf-chantilly-lid.webp"
+   ],
+   "group": "stanley-lsf-holiday",
+   "type": "Термокухлі",
+   "color": "Шантильї",
+   "price": 2499,
+   "inStock": true
+  },
+  {
+   "id": "lsf-ice",
+   "title": "Термокухоль Stanley × LoveShackFancy Quencher 40oz (1,18 л), Зимовий лід",
+   "description": "Лімітована колаборація Stanley × LoveShackFancy — квітковий дизайн, обмежений тираж. Колекційний предмет.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Лімітована серія",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Ексклюзивний принт",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/lsf-ice.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/lsf-ice-front.webp",
+    "https://stanleybrand.com.ua/img/lsf-ice-back.webp",
+    "https://stanleybrand.com.ua/img/lsf-ice-detail.webp"
+   ],
+   "group": "stanley-lsf-holiday",
+   "type": "Термокухлі",
+   "color": "Зимовий лід",
+   "price": 2499,
+   "inStock": true
+  },
+  {
+   "id": "lsf-pink",
+   "title": "Термокухоль Stanley × LoveShackFancy Quencher 40oz (1,18 л), Рожевий",
+   "description": "Лімітована колаборація Stanley × LoveShackFancy — квітковий дизайн, обмежений тираж. Колекційний предмет.",
+   "facts": [
+    "Об’єм 1.18 л (40oz)",
+    "Лімітована серія",
+    "Нержавіюча сталь 18/8 (90% перероблена)",
+    "Ексклюзивний принт",
+    "BPA-free"
+   ],
+   "link": "https://stanleybrand.com.ua/p/lsf-pink.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/lsf-pink-front.webp",
+    "https://stanleybrand.com.ua/img/lsf-pink-back.webp",
+    "https://stanleybrand.com.ua/img/lsf-pink-lid.webp"
+   ],
+   "group": "stanley-lsf-holiday",
+   "type": "Термокухлі",
+   "color": "Рожевий",
+   "price": 2499,
+   "inStock": true
+  },
+  {
+   "id": "acc-bootstraw",
+   "title": "Набір Stanley: чохол на дно + накладка на трубочку, Камінь",
+   "description": "Силіконовий чохол захищає дно термокухля від ударів, накладка закриває трубочку від пилу.",
+   "facts": [
+    "Для Quencher 20oz та 30oz",
+    "Харчовий силікон",
+    "Чохол на дно не ковзає"
+   ],
+   "link": "https://stanleybrand.com.ua/p/acc-bootstraw.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/acc/bootstraw-stone-quencher.webp",
+    "https://stanleybrand.com.ua/img/acc/bootstraw-stone-installed.webp",
+    "https://stanleybrand.com.ua/img/acc/bootstraw-stone-front.webp"
+   ],
+   "group": "acc-bootstraw-set",
+   "type": "Аксесуари до термокухлів",
+   "color": "Камінь",
+   "price": 599,
+   "inStock": true
+  },
+  {
+   "id": "acc-carryall",
+   "title": "Сумка Stanley Carry-All для термокухля 30oz, Ваніль",
+   "description": "Сумка-тримач для термокухля з кишенями для телефону й дрібниць і ременем через плече.",
+   "facts": [
+    "Вміщує термокухоль 30oz",
+    "Регульований ремінь через плече",
+    "Відділення на блискавці",
+    "Внутрішні та зовнішні кишені"
+   ],
+   "link": "https://stanleybrand.com.ua/p/acc-carryall.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/acc/carryall-cream-front.webp",
+    "https://stanleybrand.com.ua/img/acc/carryall-cream-open.webp",
+    "https://stanleybrand.com.ua/img/acc/carryall-cream-detail.webp"
+   ],
+   "group": "acc-carryall-30",
+   "type": "Аксесуари до термокухлів",
+   "color": "Ваніль",
+   "price": 1199,
+   "inStock": true
+  },
+  {
+   "id": "acc-ornament",
+   "title": "Ялинкова прикраса Stanley — міні-Quencher, Золото",
+   "description": "Мініатюрна копія Quencher для ялинки або як доповнення до подарунка.",
+   "facts": [
+    "Висота близько 8 см",
+    "Петелька для підвішування"
+   ],
+   "link": "https://stanleybrand.com.ua/p/acc-ornament.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/acc/ornament-gold-1.webp",
+    "https://stanleybrand.com.ua/img/acc/ornament-gold-2.webp",
+    "https://stanleybrand.com.ua/img/acc/ornament-gold-3.webp"
+   ],
+   "group": "acc-ornament-mini",
+   "type": "Аксесуари до термокухлів",
+   "color": "Золото",
+   "price": 449,
+   "inStock": true
+  },
+  {
+   "id": "acc-straws",
+   "title": "Набір запасних трубочок Stanley, Нейтральні",
+   "description": "Багаторазові трубочки на заміну — кілька штук в упаковці.",
+   "facts": [
+    "Для Quencher 30oz",
+    "Кілька трубочок в упаковці"
+   ],
+   "link": "https://stanleybrand.com.ua/p/acc-straws.html",
+   "images": [
+    "https://stanleybrand.com.ua/img/acc/straws-neutral-front.webp",
+    "https://stanleybrand.com.ua/img/acc/straws-neutral-pack.webp"
+   ],
+   "group": "acc-straws-pack",
+   "type": "Аксесуари до термокухлів",
+   "color": "Нейтральні",
+   "price": 379,
+   "inStock": true
+  }
+ ]
+}

@@ -30,6 +30,7 @@
  *   GET  /api/integrations/meta/callback      повернення з Facebook (state — захист від CSRF)
  *   GET  /api/integrations/threads/callback   повернення з Threads (етап 7, state — захист від CSRF)
  *   GET  /api/public/catalog                  ціни/наявність/видимість товарів для сайту (CORS, кеш 60 с)
+ *   GET  /api/public/google-feed.xml          товарний файл для Google Merchant Center
  *   POST /api/public/track                    анонімні події сайту, ліміт запитів
  */
 import { isSellable } from "../../domain/stock.js";
@@ -433,6 +434,13 @@ export async function registerPublicStage5Routes(app: FastifyInstance, d: Integr
   app.get("/api/public/catalog", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (_req, reply) => {
     const items = await d.site.publicCatalog();
     return reply.header("cache-control", "public, max-age=60").send({ ok: true, updatedAt: new Date().toISOString(), items });
+  });
+
+  app.get("/api/public/google-feed.xml", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (_req, reply) => {
+    const body = await d.site.googleFeed().catch(() => null);
+    // 503 — Google лишає попередню версію; порожній файл прибрав би всі товари з показу.
+    if (!body) return reply.code(503).send({ ok: false, error: "Список товарів сайту зараз недоступний" });
+    return reply.header("cache-control", "public, max-age=300").type("application/xml; charset=utf-8").send(body);
   });
 
   app.post("/api/public/track", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (req, reply) => {

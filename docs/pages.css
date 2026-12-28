@@ -39,6 +39,7 @@ hr{border:0;border-top:1px solid var(--line);margin:40px 0}
   .nav a{padding:12px 8px;font-size:.875rem}
   .nav .nav__wide{display:none}
 }
+@media (max-width:350px){.logo{font-size:1.15rem}.nav{margin-left:auto}.nav a{padding:12px 5px;font-size:.8125rem}}
 
 .page{flex:1;padding-top:24px;padding-bottom:40px}
 .page__in{max-width:760px}

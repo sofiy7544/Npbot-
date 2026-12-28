@@ -13,7 +13,9 @@ import type { PrismaClient } from "@prisma/client";
 import type { Redis } from "ioredis";
 import { z } from "zod";
 import { addDays, kyivDate, kyivMidnight } from "../../../shared/kyiv-time.js";
+import { makeLogger } from "../../../shared/logger.js";
 import { shownOldPrice } from "../../../domain/product-specs.js";
+import { googleFeedXml, type FeedProduct } from "../../../domain/google-feed.js";
 
 export const TRACK_EVENTS = ["page_view", "product_view", "add_to_cart", "checkout_start", "order_sent"] as const;
 export type TrackEvent = (typeof TRACK_EVENTS)[number];
@@ -30,14 +32,36 @@ export type TrackInput = z.infer<typeof TrackSchema>;
 
 export type PublicCatalogItem = { id: string; slug: string; price: number; oldPrice: number | null; inStock: boolean; visible: boolean };
 
+/** docs/p/products.json — тексти й фото сторінок товарів (зайві поля файлу відкидаємо). */
+const FeedFileSchema = z.object({
+  products: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(50),
+        title: z.string().min(1).max(150),
+        description: z.string().min(1).max(5000),
+        link: z.string().url(),
+        images: z.array(z.string().url()).min(1),
+        group: z.string().max(50),
+        type: z.string(),
+        color: z.string(),
+        gtin: z.string().regex(/^\d{8,14}$/).optional(),
+      }),
+    )
+    .min(1),
+});
+
 export type Funnel = { day: string; views: number; visitors: number; products: number; carts: number; checkouts: number; orders: number };
 
+const log = makeLogger("site");
+const FEED_REFRESH_MS = 3_600_000;
 const TTL_S = 40 * 86_400;
 const ONLINE_MS = 5 * 60_000;
 const SESSION_LIMIT_PER_MIN = 60;
 
 export class SiteService {
   private catalogCache: { at: number; items: PublicCatalogItem[] } | null = null;
+  private feedCache: { at: number; products: FeedProduct[] } | null = null;
 
   constructor(
     private readonly d: {
@@ -74,6 +98,22 @@ export class SiteService {
 
   invalidateCatalog(): void {
     this.catalogCache = null;
+  }
+
+  /** Товарний файл Google: сторінки сайту + ціни й наявність із CRM. Сайт не відповів — беремо попередню копію, без неї — помилка. */
+  async googleFeed(): Promise<string> {
+    const site = this.d.siteUrl().replace(/\/+$/, "");
+    if (!this.feedCache || this.now().getTime() - this.feedCache.at > FEED_REFRESH_MS) {
+      try {
+        const res = await (this.d.fetchImpl ?? fetch)(`${site}/p/products.json`, { signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        this.feedCache = { at: this.now().getTime(), products: FeedFileSchema.parse(await res.json()).products };
+      } catch (e) {
+        log.warn({ err: String(e) }, "site.google_feed_products_failed");
+        if (!this.feedCache) throw e;
+      }
+    }
+    return googleFeedXml(this.feedCache.products, await this.publicCatalog(), `${site}/`);
   }
 
   /** Повертає false, якщо сесія шле забагато подій (тоді подія ігнорується). */

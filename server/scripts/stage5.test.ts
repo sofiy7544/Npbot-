@@ -424,6 +424,25 @@ async function main() {
   assert(newO.headers["access-control-allow-origin"] === "https://new.example.com", "нове джерело CORS діє одразу, без перезапуску");
   await c.runtime.reset(["SITE_ORIGINS"], "test");
 
+  // Товарний файл Google: тексти — з docs/p/products.json, ціна — з бази; сайт недоступний — 503, а не порожній файл.
+  const realFetch = globalThis.fetch;
+  let siteUp = false;
+  globalThis.fetch = (async (u: string | URL | Request, o?: RequestInit) =>
+    String(u).endsWith("/p/products.json")
+      ? new Response(siteUp ? readFileSync(resolve(ROOT, "../docs/p/products.json"), "utf8") : "", { status: siteUp ? 200 : 502 })
+      : realFetch(u, o)) as typeof fetch;
+  const feedDown = await call("GET", "/api/public/google-feed.xml", null);
+  siteUp = true;
+  const feed = await app.inject({ method: "GET", url: "/api/public/google-feed.xml" });
+  globalThis.fetch = realFetch;
+  const black = cat.json.items.find((x: { id: string }) => x.id === "q40-black");
+  assert(feedDown.status === 503, "файл Google: сайт недоступний → 503", feedDown.status);
+  assert(
+    feed.statusCode === 200 && String(feed.headers["content-type"]).startsWith("application/xml") && feed.body.includes("<g:id>q40-black</g:id>") && feed.body.includes(`<g:price>${black?.price}.00 UAH</g:price>`),
+    "файл Google: XML з цінами CRM",
+    feed.body.slice(0, 300),
+  );
+
   const sid = "sessA_" + "x".repeat(10);
   const bad1 = await call("POST", "/api/public/track", null, JSON.stringify({ e: "hack", sid }), { "content-type": "text/plain" });
   const bad2 = await call("POST", "/api/public/track", null, JSON.stringify({ e: "page_view", sid, email: "a@b.c" }), { "content-type": "text/plain" });

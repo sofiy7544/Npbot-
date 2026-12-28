@@ -1,0 +1,29 @@
+/* Сторінки товарів /p/ (генерує scripts/build-product-pages.mjs). Кольори й кнопки — з /pages.css. */
+.crumbs{font-size:.875rem;color:var(--muted);margin:0 0 12px}
+.crumbs a{display:inline-block;padding:6px 0}
+.pp{display:grid;gap:20px}
+.pp h1{font-size:clamp(1.35rem,1.1rem + 1.2vw,2rem);margin-bottom:10px}
+.pp__gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 calc(-1 * var(--pad));padding:0 var(--pad);scroll-padding:0 var(--pad)}
+.pp__gal img{flex:0 0 88%;width:88%;height:auto;aspect-ratio:1;object-fit:contain;background:var(--sand);border-radius:var(--r);scroll-snap-align:start}
+.pp__gal img:only-child{flex-basis:100%;width:100%}
+.pp__price{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:14px}
+.pp__price b{font-size:1.6rem}
+.stock{font-weight:600;color:var(--accent)}
+.stock--out{color:var(--muted)}
+.pp__buy{width:100%}
+.pp__terms{list-style:none;padding:0;margin:18px 0;border-top:1px solid var(--line)}
+.pp__terms li{margin:0;padding:12px 0;border-bottom:1px solid var(--line);font-size:.94rem}
+.pp__more h2:first-child{margin-top:0}
+.pp__list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px 10px}
+.pp__list li{margin:0}
+.pp__list a{display:flex;flex-direction:column;gap:4px;height:100%;color:var(--ink);text-decoration:none;font-size:.94rem}
+.pp__list a:hover span{text-decoration:underline}
+.pp__list img{width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:var(--sand);border-radius:var(--r)}
+.pp__list b{margin-top:auto}
+.pp__list--row{display:flex;overflow-x:auto;margin:0 calc(-1 * var(--pad));padding:0 var(--pad) 8px}
+.pp__list--row li{flex:0 0 140px}
+@media (min-width:900px){
+  .pp{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px 48px;align-items:start}
+  .pp__gal{margin:0;padding:0;scroll-padding:0}
+  .pp__info{grid-row:span 2}
+}
