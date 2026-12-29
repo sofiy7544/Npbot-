@@ -25,6 +25,8 @@ import { makeLogger } from "../../../shared/logger.js";
 import type { SettingsService } from "../admin/SettingsService.js";
 import { aiHandoffReason, handoffReason, replyProblem, withReplyUtm } from "./auto-reply-rules.js";
 import { shownOldPrice } from "../../../domain/product-specs.js";
+import { inviteHint, withInvite } from "../../../domain/reply-invite.js";
+import { PREPAY_MIN } from "../../../domain/shop-rules.js";
 import { deletionAlertText, deletionScope, maskThreadsId, type DeletionScope } from "./data-deletion.js";
 
 const log = makeLogger("threads");
@@ -162,11 +164,14 @@ export const REPLY_SYSTEM = `Ти — SMM-менеджер магазину ор
 
 Правила:
 - Мова — та сама, що в коментарі (українська, російська або англійська).
-- Коротко й по-людськи: 1–2 речення, до 300 символів, максимум 1 емодзі. Без канцеляриту.
+- Коротко й по-людськи: 2–3 речення, до 300 символів, максимум 1 емодзі. Без канцеляриту.
+- Відповідь читають усі, хто відкрив пост, тож вона має зацікавити й решту: спершу відповідь по суті з однією корисною чи живою деталлю, потім одне м'яке запрошення (куди — сказано нижче). Без «купуйте», «встигніть», капсу й тиску.
+- На похвалу чи балачку можна коротко перепитати людину — розмова під постом піднімає його вище.
 - Питання про ціну: назви ціну ЛИШЕ якщо модель є в наданому списку каталогу — точно як там (грн). Інакше не називай — запроси в Telegram @StanSmayBot або на сайт.
 - Посилання — лише https://stanleybrand.com.ua (можна /go/) або https://t.me/StanSmayBot. Жодних інших посилань і @згадок.
 - Похвала — щиро подякуй. Питання — коротко відповідай по суті.
-- Скарга, негатив, проблема з ІСНУЮЧИМ замовленням чи доставкою, повернення / обмін / гроші назад, лайка, спам — НЕ відповідай по суті: handoff=true (відповість менеджер), reply — коротка ввічлива чернетка для менеджера.
+- Про магазин: фізичного магазину немає, працюємо лише онлайн; відправка з Одеси Новою Поштою за 1–2 дні; передоплата ${PREPAY_MIN} грн і решта при отриманні або повна оплата карткою онлайн.
+- Скарга, негатив, проблема з ІСНУЮЧИМ замовленням чи доставкою, повернення / обмін / гроші назад, лайка, спам — НЕ відповідай по суті: handoff=true (відповість менеджер), reply — коротка ввічлива чернетка для менеджера, без запрошень.
 - Не проси й не пиши персональних даних (телефон, адреса, ТТН, картка) публічно.
 - Не вигадуй знижок, подарунків, термінів. Не обіцяй того, чого немає в пості чи каталозі.
 - confidence — чесно: < 0.7, якщо сумніваєшся в доречності чи фактах.
@@ -639,6 +644,8 @@ export class ThreadsService {
     let confidence: number | null = null;
     let aiFlag: { handoff?: boolean; reason?: string } = {};
     const ruleReason = handoffReason(comment);
+    // Недавні відповіді: запрошення й формулювання не повторюються.
+    const recent = await this.recentReplies();
     const ai = this.d.llm();
     if (ai) {
       try {
@@ -653,6 +660,8 @@ export class ThreadsService {
         }
         const mem = this.d.memory ? await this.d.memory(["відповідь", "коментар"]).catch(() => "") : "";
         if (mem) extra.push({ text: mem });
+        if (!ruleReason) extra.push({ text: inviteHint(comment) });
+        if (recent.length) extra.push({ text: `Наші недавні відповіді (не повторюй формулювань):\n${recent.map((r) => `- ${r.replace(/\s+/g, " ").slice(0, 160)}`).join("\n")}` });
         const res = await ai.client.chat({
           model: ai.model,
           maxTokens: 1500,
@@ -662,7 +671,8 @@ export class ThreadsService {
           messages: [{ role: "user", content: `Наш пост: «${postText.slice(0, 500)}»\n\nКоментар @${(ctx.username ?? conv.title ?? "").replace(/^@/, "")}: «${comment.slice(0, 800)}»` }],
         });
         const parsed = ReplySchema.parse(JSON.parse(res.text));
-        text = clipThreads(withReplyUtm(parsed.reply));
+        const calm = !ruleReason && !aiHandoffReason({ intent: parsed.intent, confidence: 1, handoff: parsed.handoff, reason: parsed.reason });
+        text = clipThreads(withReplyUtm(calm ? withInvite(parsed.reply, comment, recent) : parsed.reply));
         by = "ai";
         intent = parsed.intent;
         confidence = parsed.confidence ?? null;
@@ -704,6 +714,17 @@ export class ThreadsService {
       this.emit("handoff", `Threads: потрібен менеджер (${handoff})`, false);
     }
     return draft;
+  }
+
+  /** Наші останні відповіді в Threads, новіші першими. */
+  private async recentReplies(): Promise<string[]> {
+    const rows = await this.d.prisma.message.findMany({
+      where: { direction: "OUT", conversation: { channel: "THREADS" } },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      select: { text: true },
+    });
+    return rows.map((r) => r.text);
   }
 
   /** Ціни й старі ціни каталогу — дозволені в публічних відповідях. */

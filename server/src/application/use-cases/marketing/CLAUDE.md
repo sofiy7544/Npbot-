@@ -67,4 +67,5 @@ copy button (same text not sooner than 10 days), Threads searches; key `tasks.da
 `comments_count` of OUR Instagram posts (needs only `instagram_basic`, webhooks not required) → DM at once; state in `tasks.ig_comments`; the count
 includes our own replies, so «✅ Відповів» re-reads it. The server NEVER likes or comments on other people's Instagram posts: there is no official
 API, and browser bots get accounts blocked. When Threads search really returns other people's posts and `threadsObs.mode` = auto, the list drops
-the Threads part. Bot buttons `dt_ok|dt_skip|igc_ok` — admins in DM only. Test: `npx tsx src/application/use-cases/marketing/daily-tasks.test.ts`.
+the Threads part. The «Новий коментар в Instagram» message carries ready replies as copy buttons (`IG_REPLIES`: each one invites to the
+profile / Direct; links are not clickable in Instagram comments). Bot buttons `dt_ok|dt_skip|igc_ok` — admins in DM only. Test: `npx tsx src/application/use-cases/marketing/daily-tasks.test.ts`.

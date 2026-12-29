@@ -9,10 +9,10 @@
 import assert from "node:assert/strict";
 import { DailyTasksService, COMMENTS_KEY, type DailyTasksNotifier, type TaskRef } from "./DailyTasksService.js";
 import { draftProblem } from "../threads/observer-rules.js";
-import { commentText, planKeyboard, planText } from "../../../infrastructure/telegram/TelegramTasksNotifier.js";
+import { commentKeyboard, commentText, planKeyboard, planText } from "../../../infrastructure/telegram/TelegramTasksNotifier.js";
 import { recentInstagramMedia } from "../../../infrastructure/meta/instagram-media.js";
 import { addDays } from "../../../shared/kyiv-time.js";
-import { freshComments, type IgMedia, mergeOpen, planDay, postTitle, SCENES, tasksDue, tasksKey, THREADS_QUERIES } from "../../../domain/daily-tasks.js";
+import { freshComments, IG_REPLIES, type IgMedia, mergeOpen, planDay, postTitle, SCENES, tasksDue, tasksKey, THREADS_QUERIES } from "../../../domain/daily-tasks.js";
 
 const kyiv = (h: number, day = "2026-12-29") => new Date(`${day}T${String(h).padStart(2, "0")}:05:00+02:00`);
 
@@ -179,6 +179,13 @@ for (let i = 0; i < 20; i++) {
   assert.match(planText(p, [], { auto: true, yesterday: 4 }), /За минулу добу: 4/);
   const t = commentText({ id: "1", url: "https://www.instagram.com/p/x/", title: "<b>Rose</b>", n: 2 });
   assert.match(t, /&lt;b&gt;Rose/);
+  const kb = commentKeyboard({ id: "18091234567890123", url: "https://www.instagram.com/p/x/", title: "Rose", n: 1 }).inline_keyboard.flat() as Btn[];
+  assert.deepEqual(kb.filter((b) => b.copy_text).map((b) => b.copy_text!.text), IG_REPLIES.map((r) => r.text), "готові відповіді — кнопками «📋»");
+  assert.ok(kb.some((b) => b.url === "https://www.instagram.com/p/x/") && kb.some((b) => b.callback_data === "igc_ok:18091234567890123"));
+  for (const r of IG_REPLIES) {
+    assert.ok(r.text.length <= 256 && /профіл/.test(r.text), `відповідь запрошує в профіль: ${r.label}`);
+    assert.doesNotMatch(r.text, /https?:|\d+\s?грн/, "посилання в коментарях не натискаються, ціни змінюються");
+  }
   assert.match(planText(p, [{ id: "1", url: "https://www.instagram.com/p/x/", title: "Rose", n: 1 }], { auto: false, yesterday: 0 }), /Спершу/);
 }
 console.log("daily-tasks: ok");

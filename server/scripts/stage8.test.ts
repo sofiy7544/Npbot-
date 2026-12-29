@@ -173,6 +173,12 @@ async function main() {
   assert(!!replyProblem("Quencher 40oz зараз 999 грн!", ctx)?.includes("не з каталогу") && replyProblem("Quencher 40oz — 1490 грн, 30oz — 1290 грн", ctx) === null, "ціни — лише з каталогу");
   assert(!!replyProblem("Наберіть нас: +380 67 123 45 67", ctx)?.includes("персональні") && !!replyProblem("ТТН 20450000000001 вже в дорозі", ctx), "без персональних даних (телефон, ТТН)");
   assert(!!replyProblem("Дякуємо! Quencher 40oz — 1490 грн, замовити можна на сайті 🙌!", ctx)?.includes("повтор"), "майже повтор недавньої відповіді — ні");
+  assert(replyProblem("Відправимо з Одеси, передоплата 200 грн, решта при отриманні", ctx) === null && !!replyProblem("Кухоль за 200 грн!", ctx) && !!replyProblem("Передоплата 300 грн", ctx), "«передоплата 200 грн» — умова магазину, а не ціна; інші суми — ні");
+  {
+    const line = "\n\nУсі кольори й ціни тут: https://stanleybrand.com.ua/go/?utm_source=threads&utm_medium=reply";
+    const c2 = { ...ctx, recent: [`Так, доставка у Львів є 🙌${line}`] };
+    assert(replyProblem(`Рожевий зараз є${line}`, c2) === null && !!replyProblem(`Так, доставка у Львів є!${line}`, c2)?.includes("повтор"), "спільне запрошення — не повтор, та сама відповідь — повтор");
+  }
   const t0 = NOON;
   assert(canAutoSend({ now: t0, sentToday: AUTO_DAILY_CAP, lastAt: null, nextAllowedAt: null }).ok === false && AUTO_DAILY_CAP === 100, "≤ 100 авто-відповідей на добу");
   assert(!canAutoSend({ now: t0, sentToday: 1, lastAt: new Date(t0.getTime() - 59_000), nextAllowedAt: null }).ok, "≥ 60 с між відповідями");
@@ -261,6 +267,7 @@ async function main() {
   const by = (u: string) => drafts.find((d) => d.conversation.title === `@${u}`)!;
   assert(fresh === 4 && drafts.length === 4, "4 нові коментарі під нашим постом (наш власний пропущено)", { fresh, n: drafts.length });
   const p1 = posts(fake);
+  const wantInvite = (t: string) => /stanleybrand\.com\.ua|StanSmayBot|профіл/.test(t);
   assert(p1.length === 1 && p1[0]!.params.reply_to_id === "c1" && p1[0]!.params.text.includes("utm_source=threads&utm_medium=reply"), "безпечне питання про ціну → ШІ відповів сам (reply_to_id, сайт з utm)", p1);
   const d1 = by("olena.k");
   assert(d1.status === "SENT" && d1.approvedBy === "auto" && d1.auto && d1.intent === "price", "чернетка → SENT, підтвердив «auto»", d1);
@@ -276,8 +283,9 @@ async function main() {
   const sent = tgCalls.filter((x) => x.method === "sendMessage");
   assert(sent.length === 4 && sent.every((x) => ADMINS.includes(Number(x.chat))) && sent.some((x) => x.text.includes("потрібен менеджер") && x.text.includes("ivan.p")), "сповіщення — лише в особисті чати адмінів 6967457696 і 6194446543", sent);
   assert(!tgCalls.some((x) => [-1002422353912, -4855060591, -1002611951728].includes(Number(x.chat))), "у робочі групи Posta / Чеки / ПОСТАВКИ — нічого");
+  assert(wantInvite(d1.text) && wantInvite(d4.text) && !/\n\n/.test(d2.text), "кожна звичайна відповідь запрошує (сайт / бот / профіль); скарга — без реклами", [d1.text, d4.text, d2.text]);
   const replyPrompt = lf.calls.find((x) => x.json?.name === "threads_reply")!.system.map((s) => s.text).join("\n");
-  assert(/1490 грн/.test(replyPrompt) && /Пам'ять Threads/.test(replyPrompt) && /handoff=true/.test(replyPrompt), "ШІ отримує ціни з каталогу, «Пам'ять Threads» і правило передачі менеджеру");
+  assert(/1490 грн/.test(replyPrompt) && /Пам'ять Threads/.test(replyPrompt) && /handoff=true/.test(replyPrompt) && /Запрошення в цій відповіді: на сайт/.test(replyPrompt) && /фізичного магазину немає/.test(replyPrompt), "ШІ отримує ціни з каталогу, «Пам'ять Threads» і правило передачі менеджеру");
 
   // Пауза: через 30 с — ні; через 60 с (+ випадкова пауза 0) — так.
   fake.reqs.length = 0;

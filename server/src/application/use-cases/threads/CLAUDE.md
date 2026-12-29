@@ -22,3 +22,9 @@ Migration `7_threads_auto_links`. Test: `npm run test:stage8`.
 
 **29.12.2026**: autopilot posts carry one topic (`topic_tag`) chosen by pure `domain/threads-topic.ts`; a post with its own
 #tag gets none. If Threads rejects the topic (400) the container is created again without it. Replies never carry a topic.
+
+**29.12.2026**: every public reply under OUR posts also invites (owner's request): pure `domain/reply-invite.ts` picks where — price/stock/
+delivery → site, "which one?" → bot, praise/chat → our profile (no link: a link in every reply looks like spam). The AI gets `inviteHint`;
+if it forgot, `withInvite` appends a rotating line. Complaints / hand-offs get no invitation. Near-duplicate check compares replies
+without the invitation (`withoutInvite`). «передоплата 200 грн» (`PREPAY_MIN`) is the only non-catalog amount allowed. Under OTHER
+people's posts still no ads/links (`draftProblem`).

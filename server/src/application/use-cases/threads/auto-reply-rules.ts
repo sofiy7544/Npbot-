@@ -8,6 +8,8 @@
  *     або https://t.me/StanSmayBot, ціни — лише з каталогу, без персональних даних, не повтор недавніх;
  *   - ≤ 100 відповідей на добу, ≥ 60 с між ними + випадкова пауза, одна відповідь ШІ на коментар.
  */
+import { withoutInvite } from "../../../domain/reply-invite.js";
+import { PREPAY_MIN } from "../../../domain/shop-rules.js";
 import { similarity } from "./observer-rules.js";
 
 /** Автор повідомлень, які надіслала система сама (CRM показує «ШІ (авто)»). */
@@ -168,6 +170,9 @@ export function threadsLength(s: string): number {
   return [...s].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? Buffer.byteLength(ch) : 1), 0);
 }
 
+/** «передоплата 200 грн» — умова магазину, а не ціна товару (лише рівно PREPAY_MIN і лише поруч зі словом «передоплата»). */
+const PREPAY = new RegExp(`(?:(?:перед|пред)оплат\\p{L}*\\s+(?:[ув]\\s+)?${PREPAY_MIN}\\s?(?:грн|₴)|(?<!\\d\\s?)${PREPAY_MIN}\\s?(?:грн\\.?|₴)\\s+(?:перед|пред)оплат|(?<!\\d\\s?)${PREPAY_MIN}\\s?(?:uah|₴)\\s+prepay)`, "giu");
+
 /** Причина, чому текст НЕ можна надіслати автоматично, або null. */
 export function replyProblem(text: string, ctx: ReplyCheckCtx): string | null {
   const t = text.trim();
@@ -175,13 +180,15 @@ export function replyProblem(text: string, ctx: ReplyCheckCtx): string | null {
   if (threadsLength(t) > AUTO_MAX_LEN) return `задовга (${threadsLength(t)} > ${AUTO_MAX_LEN})`;
   const links = badLinks(t);
   if (links.length) return `стороннє посилання або згадка: ${links[0]!.slice(0, 60)}`;
-  const prices = mentionedPrices(t);
+  const prices = mentionedPrices(t.replace(PREPAY, " "));
   const known = new Set(ctx.catalogPrices.map((p) => Math.round(p)));
   const unknown = prices.find((p) => !known.has(Math.round(p)));
   if (unknown !== undefined) return `ціна ${unknown} грн не з каталогу`;
   const pd = personalData(t);
   if (pd) return `персональні дані (${pd})`;
-  if (ctx.recent.slice(0, AUTO_DUP_WINDOW).some((r) => similarity(t, r) >= AUTO_DUP_THRESHOLD)) return "майже повтор недавньої відповіді";
+  // Порівнюємо саму відповідь: спільне запрошення й посилання (з utm) — не повтор.
+  const core = withoutInvite(t);
+  if (ctx.recent.slice(0, AUTO_DUP_WINDOW).some((r) => similarity(core, withoutInvite(r)) >= AUTO_DUP_THRESHOLD)) return "майже повтор недавньої відповіді";
   return null;
 }
 

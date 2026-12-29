@@ -4,7 +4,7 @@
  */
 import { type Api, InlineKeyboard } from "grammy";
 import type { DailyTasksNotifier, TaskRef, ThreadsState } from "../../application/use-cases/marketing/DailyTasksService.js";
-import { COMMENTS_PER_DAY, type DayPlan, LIKES_PER_DAY, type OpenComment } from "../../domain/daily-tasks.js";
+import { COMMENTS_PER_DAY, type DayPlan, IG_REPLIES, LIKES_PER_DAY, type OpenComment } from "../../domain/daily-tasks.js";
 import { esc } from "../../shared/html.js";
 import { makeLogger } from "../../shared/logger.js";
 import { isChatUnreachable } from "./AdminReach.js";
@@ -46,7 +46,14 @@ export function planKeyboard(plan: DayPlan, threads: ThreadsState): InlineKeyboa
 }
 
 export function commentText(c: OpenComment): string {
-  return `💬 <b>Новий коментар в Instagram</b>${c.n > 1 ? ` (${c.n})` : ""}\nПід постом: ${link(c)}\n\nВідкрийте пост, дайте відповідь і натисніть «✅ Відповів».`;
+  return `💬 <b>Новий коментар в Instagram</b>${c.n > 1 ? ` (${c.n})` : ""}\nПід постом: ${link(c)}\n\nСкопіюйте готову відповідь кнопкою «📋» (за змістом коментаря), відкрийте пост, вставте й натисніть «✅ Відповів».`;
+}
+
+export function commentKeyboard(c: OpenComment): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const r of IG_REPLIES) kb.copyText(`📋 ${r.label}`, r.text).row();
+  if (/^https:\/\//.test(c.url)) kb.url("↗️ Відкрити пост", c.url);
+  return kb.text("✅ Відповів", `igc_ok:${c.id}`);
 }
 
 export class TelegramTasksNotifier implements DailyTasksNotifier {
@@ -77,9 +84,7 @@ export class TelegramTasksNotifier implements DailyTasksNotifier {
   }
 
   async sendComment(c: OpenComment): Promise<number> {
-    const kb = new InlineKeyboard();
-    if (/^https:\/\//.test(c.url)) kb.url("↗️ Відкрити пост", c.url);
-    return (await this.each(commentText(c), kb.text("✅ Відповів", `igc_ok:${c.id}`))).length;
+    return (await this.each(commentText(c), commentKeyboard(c))).length;
   }
 
   async closePlan(refs: TaskRef[], done: boolean): Promise<void> {
