@@ -45,10 +45,19 @@ const api = http.createServer((req, res) => {
   if (method !== "getUpdates") return send(true);
   polling++;
   maxPolling = Math.max(maxPolling, polling);
-  const t = setTimeout(() => send([]), 60);
+  // Опитування закінчилось, щойно ми відповіли: «close» під навантаженням приходить уже після наступного запиту.
+  let open = true;
+  const done = () => {
+    if (open) polling--;
+    open = false;
+  };
+  const t = setTimeout(() => {
+    done();
+    send([]);
+  }, 60);
   res.on("close", () => {
     clearTimeout(t);
-    polling--;
+    done();
   });
 });
 await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
@@ -97,8 +106,12 @@ await until("після відновлення попередження зник
   const s = sup.state().silentSince;
   return !s || Date.now() - Date.parse(s) < 200;
 });
-await sup.stop();
+// До stop(): зупиняючись, grammY скасовує опитування й одразу шле останній короткий getUpdates («прочитано») —
+// під навантаженням сервер помічає скасування пізніше за нього, хоча polling один.
 assert.equal(maxPolling, 1, "ніколи не більше одного polling");
+await sup.stop();
+await until("старий polling завершено", () => polling === 0);
+maxPolling = 0;
 
 console.log("— Telegram прийняв з'єднання й мовчить");
 mode = "silent";
@@ -122,8 +135,10 @@ mode = "ok";
 const t2 = Date.now();
 await swap.sync();
 assert.ok(Date.now() - t2 < 3_000 && swap.state().running, "новий токен не чекає на старий запуск");
+await until("опитування з новим токеном", () => maxPolling > 0);
+await sleep(200);
+assert.equal(maxPolling, 1, "старий запуск не лишив другого polling");
 await swap.stop();
-assert.equal(maxPolling, 1);
 console.log("  ✓ бот із новим токеном працює");
 
 api.closeAllConnections();
